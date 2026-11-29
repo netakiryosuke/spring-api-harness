@@ -31,6 +31,7 @@ Maven実行環境はJDK 25を優先する。Java 17・8は検査対象として�
 - PR差分用のActionと同じコマンドを `python3 scripts/test-pr-dependencies.py` で検証した（事前に `./mvnw -Dinvoker.skip install`）。別クローンでも承認済みAだけなら成功し、B追加・Aの再変更・承認撤回で失敗する。未コミットの台帳、壊れた台帳、浅い履歴も試験する。
 - Linux（Corretto 25）とWindowsネイティブ（Temurin 25.0.5.1）で、それぞれ `./mvnw verify` と `mvnw.cmd verify` が成功。4つの利用側ビルドを実行し、独自の `java/main`・クラス出力パスを持つリアクターで親はSKIPPED、両モジュールのワイルドカードimportを許容し、Domainの検査を実行することを確認した。
 
+- Javaに埋め込んだSQLは `check-java-sql` で検査する。Spring JDBC・JPAネイティブクエリの固定SQLを対象に、JPQLとの区別、Javaの違反行、動的なSQLのERROR、該当呼び出しのないモジュールのSKIPPEDを試験する。[対応APIと限界](resource-checks.md#javaに直接書いたsqlを検査する)
 - 任意のSQL・OpenAPI検査は実ツールで確認。SQLの両規約は申請不可として違反を報告し、OpenAPIの承認は対象の操作を変更すると失効する。SQLの構文エラーとOpenAPIの外部参照はERRORになる。[設定と再現手順](resource-checks.md)
 - PR #1のhead `2df7bbb` でGitHub ActionsのPR用5ジョブがすべて成功した。Ubuntu・Windowsで各12件の単体試験と4件の利用側ビルドが成功し、PRの依存差分は承認済みの7件がWAIVEDとなった。[GitHub Actionsの実行結果](https://github.com/netakiryosuke/spring-api-harness/actions/runs/46251060833)
 - 2026年11月30日、同じheadのプラグインを空のMavenローカルリポジトリにインストールし、独立したSpring Boot 4.2.0のREST APIに[POM設定例](architecture.md#mavenとの接続)を適用した。利用側の `./mvnw verify` で準拠時はPASS、DomainからInfrastructureの型を参照するとFAIL、その参照を取り除くと再びPASS。Bootの配布JARにもハーネスとArchUnitが含まれないことを確認した。
@@ -59,8 +60,8 @@ Maven実行環境はJDK 25を優先する。Java 17・8は検査対象として�
 | --- | --- | --- |
 | 利用者 | OpenAPI検査を採用する場合の `spectral.operation-operationId` の例外可否 | 現在は暫定的に申請可。OpenAPIを使用しない利用側にはこの判断は不要 |
 | 利用者 | 実際の例外申請があった場合、その違反・理由を確認 | 同意を記録するか、実装修正を指示。規約自体に不備があれば規約変更として扱う |
-| 開発・利用者 | 次の規約を追加するときに対象を決める | DDDではEntity・Value Object・Repositoryを何で識別するかを決める。SQLの埋め込み文やOpenAPIの外部参照は拡張候補。OpenAPIの仕様書は、使うプロジェクトが検査対象を明示した場合にだけ検査する |
-| 公開担当 | Maven Centralで使用する名前空間、正式版番号、署名・公開 | 本体・sources・JavadocのJARはローカル生成済み。[公開手順](releasing.md)に沿って名前空間と初版の番号を確認し、署名・Portalでの公開を判断 |
+| 開発・利用者 | 次の規約を追加するときに対象を決める | DDDではEntity・Value Object・Repositoryを何で識別するかを決める。OpenAPIの外部参照は拡張候補。OpenAPIの仕様書は、使うプロジェクトが検査対象を明示した場合にだけ検査する |
+| 公開担当 | Maven Centralで使用する名前空間、正式版番号、署名・公開 | 本体・sources・JavadocのJARはローカル生成済み。[公開手順](releasing.md)に沿って名前空間と初版の番号を確認し、署名・Portalでの公開を判断。CDを採用する場合はリリースジョブの追加と自動公開の範囲を決める |
 
 マージ制限の有無と承認者の権限は利用側プロジェクトが決める。人間のレビュー待ちでも、合意済みの部分の開発・検証は続行できる。
 

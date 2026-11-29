@@ -6,12 +6,9 @@ Spring BootのAPIで採用した規約をビルド時に検証するMavenプラ�
 
 ## 自分のプロジェクトで使う
 
-1. **開発版をインストールする。** 現在はMaven Centralでの正式公開前です。JDK 25で次のコマンドを実行すると、PR #1で検証したコードからローカルのMavenリポジトリに `0.1.0-SNAPSHOT` が入ります。Windowsでは `./mvnw` を `.\mvnw.cmd` に読み替えてください。
+1. **開発版をインストールする。** 現在はMaven Centralでの正式公開前です。利用したい検査を含むハーネスのチェックアウトで次のコマンドをJDK 25で実行すると、ローカルのMavenリポジトリに `0.1.0-SNAPSHOT` が入ります。Windowsでは `./mvnw` を `.\mvnw.cmd` に読み替えてください。
 
    ```sh
-   git clone https://github.com/netakiryosuke/spring-api-harness.git
-   cd spring-api-harness
-   git checkout 2df7bbb0bddbbd055586c4d702294f90517f9e99
    ./mvnw install
    ```
 
@@ -37,9 +34,19 @@ Spring BootのAPIで採用した規約をビルド時に検証するMavenプラ�
 
 3. **アプリをビルドする。** アプリのルートでMaven Wrapper 3.10.2とJDK 25を使い、`./mvnw verify` を実行します。たとえば `domain.Order` が `infrastructure.OrderDao` を参照するとビルドが失敗し、該当モジュールの `target/spring-api-harness/results.sarif` に規約と診断が残ります。Java 8・17向けのクラスも、MavenをJDK 25で起動して検証しています。
 
-### SQLファイルを検査する
+### Javaに書いたSQL・外部SQLファイルを検査する
 
-同じプラグインの `executions` に次の設定を追加します。SQLだけを検査する場合はこのexecution一つで使えます。方言は使っているデータベースに合わせ、対象ファイルはモジュールのPOMからの相対パスで指定してください。
+Spring JDBCに渡すSQLやJPAのネイティブクエリを検査するには、プラグインの `executions` に次を追加します。各モジュールのmain Javaソースを走査します。たとえば `jdbcClient.sql("select a.id FROM accounts AS a")` はSQLの2規約に違反し、`target/spring-api-harness/java-sql.sarif` にJavaファイルと行が出ます。JPQLは対象外です。
+
+```xml
+<execution>
+  <id>check-java-sql</id>
+  <goals><goal>check-java-sql</goal></goals>
+  <configuration><sqlDialect>postgres</sqlDialect></configuration>
+</execution>
+```
+
+独立したSQLファイルも検査したい場合は、次のexecutionを使います。どちらか単独でも、両方一緒でも使えます。方言はデータベースに合わせ、SQLファイルはモジュールのPOMからの相対パスで指定してください。
 
 ```xml
 <execution>
@@ -68,6 +75,7 @@ python3 -m venv .venv
 | Goal | 検査・生成するもの | 出力先（`target/spring-api-harness/` 以下） |
 | --- | --- | --- |
 | `check` | `layered` 選択時のDomainから他層への依存 | `results.sarif` |
+| `check-java-sql` | main Javaソースに書かれたSpring JDBC・JPAネイティブSQL | `java-sql.sarif` |
 | `check-resources` | 指定したSQLファイルまたはOpenAPI文書 | `sql.sarif` または `openapi.sarif` |
 | `check-diff` | Gitの2コミット間でのMavenの直接依存の変更 | `diff.sarif` |
 | `catalog` | 規約ID、説明、修正指針 | `catalog.md` |

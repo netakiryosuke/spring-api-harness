@@ -6,12 +6,9 @@ A Maven plugin that checks Spring Boot API conventions during a build. Developer
 
 ## Use it in your project
 
-1. **Install the development build.** There is no Maven Central release yet. Use JDK 25. The commands below select the revision tested in PR #1. This installs `0.1.0-SNAPSHOT` into your local Maven repository. On Windows, use `.\mvnw.cmd` in place of `./mvnw`.
+1. **Install the development build.** There is no Maven Central release yet. From a checkout containing the checks you want to use, run Maven on JDK 25. This installs `0.1.0-SNAPSHOT` into your local Maven repository. On Windows, use `.\mvnw.cmd` in place of `./mvnw`.
 
    ```sh
-   git clone https://github.com/netakiryosuke/spring-api-harness.git
-   cd spring-api-harness
-   git checkout 2df7bbb0bddbbd055586c4d702294f90517f9e99
    ./mvnw install
    ```
 
@@ -37,9 +34,19 @@ A Maven plugin that checks Spring Boot API conventions during a build. Developer
 
 3. **Run the application's build.** From the application root, run `./mvnw verify` using Maven Wrapper 3.10.2 and JDK 25. A reference from `domain.Order` to `infrastructure.OrderDao`, for example, fails the build. Inspect `target/spring-api-harness/results.sarif` in the affected module for the rule and diagnostic. Applications targeting Java 8 and 17 are also tested with Maven running on JDK 25.
 
-### Check SQL files
+### Check SQL in Java or in SQL files
 
-Add this execution under the same plugin's `executions`. For SQL alone, use it as the only execution. Set your SQL dialect and list the files to check, relative to the module's POM.
+For SQL embedded in Spring JDBC calls or JPA native queries, add the execution below under the plugin’s `executions`. Maven scans the module’s main Java sources. For example, `jdbcClient.sql("select a.id FROM accounts AS a")` fails both SQL rules and points to the Java source in `target/spring-api-harness/java-sql.sarif`. JPQL is outside the SQL check.
+
+```xml
+<execution>
+  <id>check-java-sql</id>
+  <goals><goal>check-java-sql</goal></goals>
+  <configuration><sqlDialect>postgres</sqlDialect></configuration>
+</execution>
+```
+
+For standalone SQL files, use the following execution. You can enable either execution or both. Set the dialect for your database and list files relative to the module POM.
 
 ```xml
 <execution>
@@ -68,6 +75,7 @@ For example, `select a.id FROM accounts AS a;` fails both CP01 (lowercase keywor
 | Goal | Checks or generates | Output under `target/spring-api-harness/` |
 | --- | --- | --- |
 | `check` | Domain dependencies when the `layered` set is selected | `results.sarif` |
+| `check-java-sql` | Spring JDBC and JPA native SQL in main Java sources | `java-sql.sarif` |
 | `check-resources` | Explicitly selected SQL files or OpenAPI documents | `sql.sarif` or `openapi.sarif` |
 | `check-diff` | Direct Maven dependency changes between two full Git commit IDs | `diff.sarif` |
 | `catalog` | Rule IDs, descriptions and remediation guidance | `catalog.md` |

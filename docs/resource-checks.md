@@ -1,5 +1,35 @@
 # SQLとOpenAPIの追加検査
 
+## Javaに直接書いたSQLを検査する
+
+アプリのプラグインの `executions` に次を追加し、SQLFluff 4.5.0のPythonを指定して `./mvnw verify` を実行する。`check-java-sql` はモジュールのコンパイル用クラスパスとJDKのコンパイラAPIで呼び出し先・アノテーションの型を解決する。ファイル一覧の指定は不要。処理対象はmainのJavaソースで、テストとビルドディレクトリ内の生成ソースは除く。[JDKコンパイラAPI](https://docs.oracle.com/en/java/javase/25/docs/api/jdk.compiler/com/sun/source/util/JavacTask.html)
+
+```xml
+<execution>
+  <id>check-java-sql</id>
+  <goals><goal>check-java-sql</goal></goals>
+  <configuration><sqlDialect>postgres</sqlDialect></configuration>
+</execution>
+```
+
+| JavaでSQLを書く場所 | 対象になる例 |
+| --- | --- |
+| Spring JDBC | `JdbcClient.sql(...)`、`JdbcTemplate` / `JdbcOperations` または `NamedParameterJdbcTemplate` / `NamedParameterJdbcOperations` のSQL文字列を取るAPI。複数のSQLを直接渡す `batchUpdate` にも対応。[JdbcClient](https://docs.spring.io/spring-framework/docs/current/javadoc-api/org/springframework/jdbc/core/simple/JdbcClient.html)・[JdbcOperations](https://docs.spring.io/spring-framework/docs/current/javadoc-api/org/springframework/jdbc/core/JdbcOperations.html) |
+| JPA | `EntityManager.createNativeQuery(...)`、`@NamedNativeQuery(query = ...)`（Jakartaと従来のjavax）。 |
+| Spring Data JPA | `@Query(nativeQuery = true, value = ..., countQuery = ...)`、`@NativeQuery(...)`。通常のJPQLや独自クラスの同名メソッドは対象外。[Spring Data JPAのクエリ定義](https://docs.spring.io/spring-data/jpa/reference/jpa/query-methods.html) |
+
+たとえば下のテキストブロックなら、CP01は `select` の行、AL06は `AS o` の行を指す。`:id`、`?`、`?1` などのバインドパラメーターはSQLFluffの方言とplaceholderテンプレーターを使って検査する。[SQLFluffのplaceholder](https://docs.sqlfluff.com/en/stable/configuration/templating/placeholder.html)
+
+```java
+jdbcClient.sql("""
+        select o.id
+        FROM orders AS o
+        WHERE o.id = :id
+        """).param("id", id);
+```
+
+結果は `target/spring-api-harness/java-sql.sarif`。文字列・テキストブロックや定数参照、初期化後に再代入しないローカル変数を扱う。エスケープや定数参照でSQLとJavaの行が1対1にならない場合は、Javaの引数・属性の行とSQL内の位置を報告する。対象APIに実行時に組み立てたSQLが渡る場合や、Javaの型解決・SQLの構文解析ができない場合はERROR。対応APIの直接呼び出し・アノテーションがないモジュールはSKIPPED。アノテーションプロセッサーは起動しない。Lombokなどの生成メンバーや特殊なコンパイルオプションを必要とし、ソースの型を再解決できないプロジェクトはERRORを返す。DB接続やアプリの実行は不要。JPQLの検証や実行時SQLの収集は行わない。[統合試験のJavaコード](../scripts/fixtures/java-sql/Queries.java)
+
 ## CP01とAL06をレビューする
 
 どちらもSQLFluffの規約ID。下の設定値は、このハーネスのSQL検査を選んだときに適用する。SQLFluffの標準設定から変更している。[ハーネスが渡す設定](../src/main/resources/io/github/netakiryosuke/harness/sql.py)・[SQLFluffの標準設定](https://docs.sqlfluff.com/en/stable/configuration/defaults)

@@ -62,7 +62,7 @@ Actionは自身の固定版のWrapperとPOMでハーネスをビルドし、対�
 
 ## Consumer workflow example
 
-次は**利用するアプリのリポジトリ**に置くGitHub Actionsの例。アプリのPOMでSQL検査を有効にしてあり、Maven Wrapper 3.10.2をコミットしている場合を想定する。最初のcheckoutはアプリ、2回目は開発版プラグインの取得用で、PR #1で検証したコミットに固定している。正式版がCentralで取得できるようになったら、アプリのPOMをその版に更新し、2回目のcheckoutとインストール手順を外せる。
+次は**利用するアプリのリポジトリ**に置くGitHub Actionsの例。アプリのPOMでSQL検査を有効にしてあり、Maven Wrapper 3.10.2をコミットしている場合を想定する。最初のcheckoutはアプリ、2回目は開発版プラグインの取得用で、PR #1で検証したコミットに固定している。この固定版は外部SQLファイルの検査用。Java内のSQLを検査するアプリでは、下記の2回目のcheckoutの `ref` を、`check-java-sql` を含むコミット（初出 `01d59aa470fe7ff86861c8a2b2c60bcdea9d170c`）がGitHubから取得可能になった時点でそのSHAに変更する。アプリ側のPOMでGoalを有効にすれば、最後の `verify` とSQLFluffの準備は共通で使える。正式版がCentralで取得できるようになったら、アプリのPOMをその版に更新し、2回目のcheckoutとインストール手順を外せる。
 
 ```yaml
 name: Verify application

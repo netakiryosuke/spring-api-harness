@@ -41,7 +41,7 @@
 ```
 
 1. `check` Mojoは各対象モジュールで `MavenProject` から基底ディレクトリ、compile source roots、main resources、コンパイル出力、解決済みcompile classpathを取得する。Maven API・アノテーションはprovided、解析エンジンはプラグイン依存。利用アプリのクラスをプラグインJVMにロードして実行しない。[MavenProject API](https://maven.apache.org/ref/3.10.2/maven-core/apidocs/org/apache/maven/project/MavenProject.html)・[Mavenのクラスローダー](https://maven.apache.org/guides/mini/guide-maven-classloading.html)
-2. 設定から期待する検査と入力の一覧を作る。MVPはmainの通常Javaソースとクラスを対象とし、Bootの実行可能JARから逆算せず、再パッケージ前のコンパイル出力を使う。依存JARは型の解決のみに使用する。外部型を解決できず規約の意味が変わる場合はERROR。テスト、生成ソース、リソースは種類を区別し、SQL等に将来対応するときも元ファイルとの対応を保持する。
+2. 設定から期待する検査と入力の一覧を作る。MVPはmainの通常Javaソースとクラスを対象とし、Bootの実行可能JARから逆算せず、再パッケージ前のコンパイル出力を使う。依存JARは型の解決のみに使用する。外部型を解決できず規約の意味が変わる場合はERROR。Java内のSQLは独立したGoalでmainのJavaソースを型解決し、検出箇所を元のファイルに対応付ける。[SQLの検査範囲](resource-checks.md)
 3. ArchUnitのクラス集合はモジュールごとに一度作る。結果をメモリで集め、規約ID・対象別に並べる。エンジンが失敗しても、独立した他の検査結果を可能な限り返す。
 4. 予定した検査との照合後、モジュールのビルドディレクトリ下の `spring-api-harness/results.sarif` に今回の結果を出す。途中失敗で以前の成功結果を再利用しないよう一時出力から置き換え、書き込み失敗もERRORにする。各Mojoの状態は実行単位に閉じ、並列ビルドで出力先を共有しない。
 5. 承認照合と集約はMaven APIに依存しない処理にまとめる。違反なら `MojoFailureException`、設定・解析・出力が不成立なら `MojoExecutionException` を返す。差分検証は別Goal案 `check-diff` とし、リポジトリ単位で明示した2コミットに一度だけ実行する。GitHub APIはMojoに組み込まない。
