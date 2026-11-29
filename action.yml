@@ -1,0 +1,24 @@
+name: Check Maven dependency changes
+description: Compare direct dependencies between the pull request commits and apply reviewed exceptions.
+inputs:
+  base:
+    description: Full pull request base commit SHA
+    required: true
+  head:
+    description: Full pull request head commit SHA
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Build the pinned harness on JDK 25
+      shell: bash
+      run: |
+        cd "$GITHUB_ACTION_PATH"
+        ./mvnw -B -ntp -DskipTests -Dinvoker.skip install
+    - name: Check dependency changes
+      shell: bash
+      env:
+        BASE_SHA: ${{ inputs.base }}
+        HEAD_SHA: ${{ inputs.head }}
+      run: |
+        "$GITHUB_ACTION_PATH/scripts/check-pr-dependencies.sh" "$GITHUB_WORKSPACE" "$BASE_SHA" "$HEAD_SHA"

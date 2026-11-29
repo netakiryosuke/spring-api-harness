@@ -44,7 +44,7 @@ Domainの依存方向は申請不可。ほかの同梱規約は可否のレビ�
 
 | 手法 | 得られる範囲 | 採用判断 |
 | --- | --- | --- |
-| 行の差分 | 各種ファイルの変更 | 保護対象パスの変更通知。POMの書式差も拾う |
+| 行の差分 | 各種ファイルの変更 | POMの書式差も拾うため、対象パスの列挙までに使う |
 | 名前空間を考慮したXML比較 | 直接依存の追加・削除・版変更、同じPOMの単純なプロパティ | 初期実装。座標と変更前後の値を報告 |
 | Effective POM | 親、BOM、プロファイルを反映 | 解決環境の固定と複数ビルドの費用が発生 |
 | 解決済みグラフ | 推移依存や競合解決後の変化も含む | 解決元・キャッシュ・動的バージョンの統制が必要 |
@@ -52,3 +52,10 @@ Domainの依存方向は申請不可。ほかの同梱規約は可否のレビ�
 ## 利用プロジェクトの運用
 
 ハーネスが提供するのは診断、レポート、終了コードである。組織・リポジトリでチェックを必須にするか、誰にマージを許すかは利用プロジェクトが決める。Required Status Checks、Rulesets、CODEOWNERSはそのための選択肢で、ハーネス導入の前提やMVPの受け入れ条件には含めない。CIを採用する場合はサンプルworkflowで始められ、複数リポジトリで共有する場合はReusable Workflowが候補になる。[GitHub Rulesets](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets)・[Workflowの再利用](https://docs.github.com/en/actions/concepts/workflows-and-actions/reusing-workflow-configurations)
+
+
+## PRの依存差分ワークフロー
+
+[このリポジトリの実行例](../.github/workflows/verify.yml) の `dependency-diff` ジョブを利用できる。Git履歴全体を取得し、JDK 25を用意してから、利用側では `uses: ./` を `uses: netakiryosuke/spring-api-harness@<公開済みの完全なコミットSHA>` に置き換える。Actionに渡す入力は `base: ${{ github.event.pull_request.base.sha }}` と `head: ${{ github.event.pull_request.head.sha }}`。このActionはLinuxのBashで試験する。読み取り権限だけで動作する。[GitHub Actionsのコンテキスト](https://docs.github.com/en/actions/reference/workflows-and-actions/contexts)
+
+Actionは自身の固定版のWrapperとPOMでハーネスをビルドし、対象プロジェクトのGitオブジェクトからPOMとheadの台帳を読む。対象のMavenビルドは起動しない。結果は対象リポジトリの `target/spring-api-harness/diff.sarif` に保存する。親・BOM・プロファイル等によって直接依存の差を確定できない場合はERRORとなる。依存に関係しないPOMの説明、workflowやWrapperの編集自体はこの規約の対象外。静的検査は通常の `verify` に残せる。

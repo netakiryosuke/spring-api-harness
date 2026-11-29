@@ -25,8 +25,9 @@ public final class DiffMojo extends AbstractMojo {
     private String head;
     @Parameter(property = "harness.repository", defaultValue = "${project.basedir}", required = true)
     private File directory;
-    @Parameter(defaultValue = "${project.build.directory}", readonly = true, required = true)
-    private File buildDirectory;
+    @Parameter(property = "harness.diffReport", defaultValue = "${project.build.directory}/spring-api-harness/diff.sarif",
+            required = true)
+    private File report;
 
     @Override
     public void execute() throws MojoExecutionException, MojoFailureException {
@@ -80,7 +81,7 @@ public final class DiffMojo extends AbstractMojo {
             result = CheckResult.error(Rule.DEPENDENCIES, e.toString());
         }
         var scope = new Approvals.Scope(".", approvals);
-        Reports.finish(buildDirectory.toPath().resolve(Reports.DIRECTORY).resolve("diff.sarif"),
+        Reports.finish(report.toPath(),
                 List.of(result), inputs, () -> scope, getLog());
     }
 

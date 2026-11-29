@@ -50,6 +50,15 @@ class PomDependenciesTest {
     }
 
     @Test
+    void comparesNewAndRemovedPomsAndIgnoresUnrelatedMetadata() throws Exception {
+        var before = model("<description>Hello</description>", dependency("lib", "1"));
+        var edited = model("<description>Updated</description>", dependency("lib", "1"));
+        assertEquals(0, before.changesTo("pom.xml", edited).size());
+        assertEquals(1, PomDependencies.absent().changesTo("module/pom.xml", before).size());
+        assertEquals(1, before.changesTo("module/pom.xml", PomDependencies.absent()).size());
+    }
+
+    @Test
     void rejectsDuplicateOrUnresolvedDeclarations() {
         String a = dependency("a", "1");
         assertThrows(IllegalArgumentException.class, () -> model("", a + a));

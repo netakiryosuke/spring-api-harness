@@ -20,10 +20,10 @@ final class PomDependencies {
     private static final List<String> COORDINATES = List.of("groupId", "artifactId", "type", "classifier", "version");
     private final Map<String, String> versions = new TreeMap<>();
     private final Map<String, String> options = new TreeMap<>();
-    private final String remainingModel;
+    private final String dependencyContext;
 
     private PomDependencies() {
-        remainingModel = null;
+        dependencyContext = null;
     }
 
     static PomDependencies absent() {
@@ -66,18 +66,38 @@ final class PomDependencies {
             }
             project.removeChild(dependencies);
         }
-        for (String key : versionProperties) {
-            Element property = child(properties, key);
-            // 親やプラグインでも使われるプロパティは、直接依存の例外で許可できない。
-            if (!canonical(project).contains("${" + key + "}") &&
-                    options.values().stream().noneMatch(v -> v.contains("${" + key + "}"))) {
-                properties.removeChild(property);
+        // 親・BOM・プロファイルが変わったときは、未解決の版を同一だと判定できない。
+        var context = new StringBuilder();
+        for (String name : List.of("parent", "dependencyManagement", "profiles")) {
+            Element element = child(project, name);
+            if (element != null) {
+                token(context, canonical(element));
             }
         }
-        if (properties != null && children(properties).isEmpty()) {
-            project.removeChild(properties);
+        var requiredProperties = new TreeSet<String>();
+        collectProperties(context.toString(), requiredProperties);
+        options.values().forEach(value -> collectProperties(value, requiredProperties));
+        String model = canonical(project);
+        versionProperties.stream().filter(key -> model.contains("${" + key + "}")).forEach(requiredProperties::add);
+        var shared = new TreeMap<String, String>();
+        var visited = new TreeSet<String>();
+        while (!requiredProperties.isEmpty()) {
+            String key = requiredProperties.pollFirst();
+            if (visited.add(key)) {
+                Element property = child(properties, key);
+                if (property != null) {
+                    String value = canonical(property);
+                    shared.put(key, value);
+                    collectProperties(value, requiredProperties);
+                }
+            }
         }
-        remainingModel = canonical(project);
+        shared.forEach((key, value) -> { token(context, key); token(context, value); });
+        dependencyContext = context.toString();
+    }
+
+    private static void collectProperties(String text, java.util.Set<String> keys) {
+        PROPERTY.matcher(text).results().forEach(match -> keys.add(match.group(1)));
     }
 
     static PomDependencies read(byte[] bytes) throws Exception {
@@ -90,8 +110,8 @@ final class PomDependencies {
     }
 
     List<CheckResult.Finding> changesTo(String file, PomDependencies after) {
-        if (remainingModel != null && after.remainingModel != null && !remainingModel.equals(after.remainingModel)) {
-            throw new IllegalArgumentException(file + ": 直接依存の範囲外にあるPOM要素が変更されました");
+        if (dependencyContext != null && after.dependencyContext != null && !dependencyContext.equals(after.dependencyContext)) {
+            throw new IllegalArgumentException(file + ": 親・BOM・プロファイル・共有プロパティを含む依存解決の確認が必要です");
         }
         var changes = new ArrayList<CheckResult.Finding>();
         var keys = new TreeSet<>(versions.keySet());
