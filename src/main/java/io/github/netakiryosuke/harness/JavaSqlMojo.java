@@ -19,7 +19,6 @@ import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Properties;
 import java.util.TreeSet;
 import java.util.stream.Stream;
 
@@ -57,7 +56,7 @@ public final class JavaSqlMojo extends AbstractMojo {
                 }
                 List<Path> classpath = project.getCompileClasspathElements().stream().map(Path::of).toList();
                 Charset charset = encoding == null ? StandardCharsets.UTF_8 : Charset.forName(encoding);
-                JavaSqlScanner.Scan scan = JavaSqlScanner.scan(base.toRealPath(), sources(base, build), classpath, charset, languageOptions());
+                JavaSqlScanner.Scan scan = JavaSqlScanner.scan(base.toRealPath(), sources(base, build), classpath, charset, JavaLanguage.options(project, false));
                 errors.addAll(scan.errors());
                 count = scan.statements().size();
                 for (int start = 0; start < count; start += BATCH_SIZE) {
@@ -83,16 +82,6 @@ public final class JavaSqlMojo extends AbstractMojo {
         Reports.finish(build.resolve(Reports.DIRECTORY).resolve("java-sql.sarif"), checks,
                 Map.of("sqlDialect", String.valueOf(sqlDialect), "statements", Integer.toString(count)),
                 () -> Approvals.workingTree(base), getLog());
-    }
-
-    private List<String> languageOptions() {
-        Properties properties = project.getProperties();
-        String release = properties.getProperty("maven.compiler.release");
-        String source = properties.getProperty("maven.compiler.source");
-        if (release != null) {
-            return List.of("--release", release);
-        }
-        return source == null ? List.of() : List.of("--source", source);
     }
 
     private List<Path> sources(Path base, Path build) throws IOException {

@@ -26,6 +26,7 @@
   <version>0.1.0-SNAPSHOT</version>
   <configuration>
     <ruleSets>
+      <ruleSet>java</ruleSet>
       <ruleSet>layered</ruleSet>
     </ruleSets>
     <basePackage>com.example.orders</basePackage>
@@ -34,7 +35,9 @@
     <execution>
       <id>verify-project-rules</id>
       <phase>verify</phase>
-      <goals><goal>check</goal></goals>
+      <goals>
+        <goal>check</goal>
+      </goals>
     </execution>
   </executions>
 </plugin>

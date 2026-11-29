@@ -12,7 +12,7 @@ Spring BootのAPIで採用した規約をビルド時に検証するMavenプラ�
    ./mvnw install
    ```
 
-2. **アプリのPOMで検査を選ぶ。** レイヤードアーキテクチャを採用する場合は、次の設定をアプリの `build/plugins` に追加します。`com.example.orders` は、アプリの `domain`、`application`、`infrastructure`、`presentation` が属する親パッケージに置き換えてください。検査にはコンパイル済みのDomainクラスが必要です。
+2. **アプリのPOMで検査を選ぶ。** レイヤードアーキテクチャを採用する場合は、次の設定をアプリの `build/plugins` に追加します。`com.example.orders` は、アプリの `domain`、`application`、`infrastructure`、`presentation` が属する親パッケージに置き換えてください。レイヤーの検査にはコンパイル済みのDomainクラスが必要です。既定の `java` セットだけを使う場合は `configuration` 全体を省略できます。
 
    ```xml
    <plugin>
@@ -22,9 +22,14 @@ Spring BootのAPIで採用した規約をビルド時に検証するMavenプラ�
      <executions>
        <execution>
          <id>check-layers</id>
-         <goals><goal>check</goal></goals>
+         <goals>
+           <goal>check</goal>
+         </goals>
          <configuration>
-           <ruleSets><ruleSet>layered</ruleSet></ruleSets>
+           <ruleSets>
+             <ruleSet>java</ruleSet>
+             <ruleSet>layered</ruleSet>
+           </ruleSets>
            <basePackage>com.example.orders</basePackage>
          </configuration>
        </execution>
@@ -41,8 +46,12 @@ Spring JDBCに渡すSQLやJPAのネイティブクエリを検査するには、
 ```xml
 <execution>
   <id>check-java-sql</id>
-  <goals><goal>check-java-sql</goal></goals>
-  <configuration><sqlDialect>postgres</sqlDialect></configuration>
+  <goals>
+    <goal>check-java-sql</goal>
+  </goals>
+  <configuration>
+    <sqlDialect>postgres</sqlDialect>
+  </configuration>
 </execution>
 ```
 
@@ -51,11 +60,15 @@ Spring JDBCに渡すSQLやJPAのネイティブクエリを検査するには、
 ```xml
 <execution>
   <id>check-sql</id>
-  <goals><goal>check-resources</goal></goals>
+  <goals>
+    <goal>check-resources</goal>
+  </goals>
   <configuration>
     <resourceSet>sql</resourceSet>
     <sqlDialect>postgres</sqlDialect>
-    <files><file>src/main/resources/sql/orders.sql</file></files>
+    <files>
+      <file>src/main/resources/sql/orders.sql</file>
+    </files>
   </configuration>
 </execution>
 ```
@@ -74,7 +87,7 @@ python3 -m venv .venv
 
 | Goal | 検査・生成するもの | 出力先（`target/spring-api-harness/` 以下） |
 | --- | --- | --- |
-| `check` | `layered` 選択時のDomainから他層への依存 | `results.sarif` |
+| `check` | 本番・テストのJavaソースの型の明示（既定の `java`）とDomainから他層への依存（`layered`） | `results.sarif` |
 | `check-java-sql` | main Javaソースに書かれたSpring JDBC・JPAネイティブSQL | `java-sql.sarif` |
 | `check-resources` | 指定したSQLファイルまたはOpenAPI文書 | `sql.sarif` または `openapi.sarif` |
 | `check-diff` | Gitの2コミット間でのMavenの直接依存の変更 | `diff.sarif` |
@@ -87,7 +100,7 @@ python3 -m venv .venv
   "-Dharness.base=$BASE_SHA" "-Dharness.head=$HEAD_SHA"
 ```
 
-未承認のBlocking違反（`FAIL`）や検証エラー（`ERROR`）はビルドを失敗させます。対象外の検査は `SKIPPED` として記録します。申請可能な違反を人間がチャットやPRで承認したら、エージェントがGit管理の `.harness/exceptions.json` に転記できます。一致した違反だけが `WAIVED` になり、新しい違反は検出されます。Domainの依存方向とSQLの2規約は申請不可、直接依存変更は個別に申請できます。任意のOpenAPI検査では、operationId規約の方針をレビューするまで暫定的に申請を受け付けます。[例外台帳の登録例](docs/ci-governance.md#承認した一件を再実行でも許可する)
+未承認のBlocking違反（`FAIL`）や検証エラー（`ERROR`）はビルドを失敗させます。対象外の検査は `SKIPPED` として記録します。申請可能な違反を人間がチャットやPRで承認したら、エージェントがGit管理の `.harness/exceptions.json` に転記できます。一致した違反だけが `WAIVED` になり、新しい違反は検出されます。Domainの依存方向とSQLの2規約は申請不可、直接依存変更と `java.no-var` の個々の違反は申請できます。この規約はラムダ引数やレコードパターンを含めて、型推論に書いた `var` を検出します。任意のOpenAPI検査では、operationId規約の方針をレビューするまで暫定的に申請を受け付けます。[例外台帳の登録例](docs/ci-governance.md#承認した一件を再実行でも許可する)
 
 ## CIは何を確かめるのか
 

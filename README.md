@@ -12,7 +12,7 @@ A Maven plugin that checks Spring Boot API conventions during a build. Developer
    ./mvnw install
    ```
 
-2. **Choose a check in the application POM.** For a layered application, add this plugin under `build/plugins`. Replace `com.example.orders` with the parent package of your application's `domain`, `application`, `infrastructure` and `presentation` packages. The check requires a compiled domain class.
+2. **Choose a check in the application POM.** For a layered application, add this plugin under `build/plugins`. Replace `com.example.orders` with the parent package of your application's `domain`, `application`, `infrastructure` and `presentation` packages. The layered check requires a compiled domain class. With only the default `java` rule set, you can omit the entire configuration block.
 
    ```xml
    <plugin>
@@ -22,9 +22,14 @@ A Maven plugin that checks Spring Boot API conventions during a build. Developer
      <executions>
        <execution>
          <id>check-layers</id>
-         <goals><goal>check</goal></goals>
+         <goals>
+           <goal>check</goal>
+         </goals>
          <configuration>
-           <ruleSets><ruleSet>layered</ruleSet></ruleSets>
+           <ruleSets>
+             <ruleSet>java</ruleSet>
+             <ruleSet>layered</ruleSet>
+           </ruleSets>
            <basePackage>com.example.orders</basePackage>
          </configuration>
        </execution>
@@ -41,8 +46,12 @@ For SQL embedded in Spring JDBC calls or JPA native queries, add the execution b
 ```xml
 <execution>
   <id>check-java-sql</id>
-  <goals><goal>check-java-sql</goal></goals>
-  <configuration><sqlDialect>postgres</sqlDialect></configuration>
+  <goals>
+    <goal>check-java-sql</goal>
+  </goals>
+  <configuration>
+    <sqlDialect>postgres</sqlDialect>
+  </configuration>
 </execution>
 ```
 
@@ -51,11 +60,15 @@ For standalone SQL files, use the following execution. You can enable either exe
 ```xml
 <execution>
   <id>check-sql</id>
-  <goals><goal>check-resources</goal></goals>
+  <goals>
+    <goal>check-resources</goal>
+  </goals>
   <configuration>
     <resourceSet>sql</resourceSet>
     <sqlDialect>postgres</sqlDialect>
-    <files><file>src/main/resources/sql/orders.sql</file></files>
+    <files>
+      <file>src/main/resources/sql/orders.sql</file>
+    </files>
   </configuration>
 </execution>
 ```
@@ -74,7 +87,7 @@ For example, `select a.id FROM accounts AS a;` fails both CP01 (lowercase keywor
 
 | Goal | Checks or generates | Output under `target/spring-api-harness/` |
 | --- | --- | --- |
-| `check` | Domain dependencies when the `layered` set is selected | `results.sarif` |
+| `check` | Explicit types in main and test Java sources (`java`, the default set) and domain dependencies (`layered`) | `results.sarif` |
 | `check-java-sql` | Spring JDBC and JPA native SQL in main Java sources | `java-sql.sarif` |
 | `check-resources` | Explicitly selected SQL files or OpenAPI documents | `sql.sarif` or `openapi.sarif` |
 | `check-diff` | Direct Maven dependency changes between two full Git commit IDs | `diff.sarif` |
@@ -87,7 +100,7 @@ After installation, run `./mvnw io.github.netakiryosuke:spring-api-harness-maven
   "-Dharness.base=$BASE_SHA" "-Dharness.head=$HEAD_SHA"
 ```
 
-An unresolved blocking finding (`FAIL`) or an analysis error (`ERROR`) fails the build. An explicitly skipped check is recorded as `SKIPPED`. A human can approve an eligible finding in chat or PR review. An agent can record that decision in the version-controlled `.harness/exceptions.json`. Only the matching finding becomes `WAIVED`. New violations still fail. The domain dependency rule and both SQL rules prohibit exceptions. Direct dependency changes allow individual exceptions. The optional OpenAPI operation ID rule currently allows requests pending policy review. [Ledger example](docs/ci-governance.md#承認した一件を再実行でも許可する)
+An unresolved blocking finding (`FAIL`) or an analysis error (`ERROR`) fails the build. An explicitly skipped check is recorded as `SKIPPED`. A human can approve an eligible finding in chat or PR review. An agent can record that decision in the version-controlled `.harness/exceptions.json`. Only the matching finding becomes `WAIVED`. New violations still fail. The domain dependency rule and both SQL rules prohibit exceptions. The `java.no-var` rule flags explicit uses of `var`, including lambda parameters and record patterns. You can request an exception for a single declaration. Direct dependency changes also allow individual exceptions. The optional OpenAPI operation ID rule currently allows requests pending policy review. [Ledger example](docs/ci-governance.md#承認した一件を再実行でも許可する)
 
 ## What runs in CI?
 

@@ -7,6 +7,8 @@ import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
 
 enum Rule {
+    NO_VAR("java", "java.no-var", "javac", true, 1, "Javaの型宣言でvarを使用しない",
+            "変数やパターンには型を明示してください。ラムダ引数はvarを外して型を省略することもできます。"),
     DOMAIN("layered", "layered.domain-dependency", "ArchUnit", false, 1, "Domainから他のアプリケーション層への静的依存を禁止する",
             "Domainが必要とするインターフェースをDomain側に置き、実装を外側の層に移してください。"),
     DEPENDENCIES("dependencies", "maven.direct-dependency-change", "Git / Maven POM", 2, "直接依存の変更には個別承認を要する",

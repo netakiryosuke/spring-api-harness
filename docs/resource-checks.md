@@ -7,8 +7,12 @@
 ```xml
 <execution>
   <id>check-java-sql</id>
-  <goals><goal>check-java-sql</goal></goals>
-  <configuration><sqlDialect>postgres</sqlDialect></configuration>
+  <goals>
+    <goal>check-java-sql</goal>
+  </goals>
+  <configuration>
+    <sqlDialect>postgres</sqlDialect>
+  </configuration>
 </execution>
 ```
 
@@ -56,19 +60,27 @@ OpenAPIは任意。API仕様書をクライアント生成や利用者向けの�
 ```xml
 <execution>
   <id>lint-sql</id>
-  <goals><goal>check-resources</goal></goals>
+  <goals>
+    <goal>check-resources</goal>
+  </goals>
   <configuration>
     <resourceSet>sql</resourceSet>
     <sqlDialect>postgres</sqlDialect>
-    <files><file>src/main/resources/sql/orders.sql</file></files>
+    <files>
+      <file>src/main/resources/sql/orders.sql</file>
+    </files>
   </configuration>
 </execution>
 <execution>
   <id>lint-openapi</id>
-  <goals><goal>check-resources</goal></goals>
+  <goals>
+    <goal>check-resources</goal>
+  </goals>
   <configuration>
     <resourceSet>openapi</resourceSet>
-    <files><file>src/main/resources/openapi.yaml</file></files>
+    <files>
+      <file>src/main/resources/openapi.yaml</file>
+    </files>
   </configuration>
 </execution>
 ```
