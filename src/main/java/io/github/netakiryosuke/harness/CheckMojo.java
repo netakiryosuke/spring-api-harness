@@ -11,7 +11,6 @@ import org.apache.maven.project.MavenProject;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -37,42 +36,37 @@ public final class CheckMojo extends AbstractMojo {
 
     @Override
     public void execute() throws MojoExecutionException, MojoFailureException {
-        var results = new ArrayList<CheckResult>();
         Path base = project.getBasedir().toPath().toAbsolutePath().normalize();
         Path build = base.resolve(project.getBuild().getDirectory()).normalize();
         var inputs = Map.of("module", project.getArtifactId(), "javaVersion", System.getProperty("java.version"));
+        CheckResult result;
         try {
-            var selected = ruleSets == null ? Set.of("java") : Set.copyOf(ruleSets);
-            var disabled = disabledRules == null ? Set.<String>of() : Set.copyOf(disabledRules);
-            if (selected.isEmpty() || !Set.of("java", "layered").containsAll(selected)) {
-                throw new IllegalArgumentException("未対応または空の規約セット: " + selected);
-            }
-            var activeRules = List.of(Rule.IMPORTS, Rule.DOMAIN).stream()
-                    .filter(rule -> selected.contains(rule.set)).toList();
-            if (!activeRules.stream().map(rule -> rule.id).toList().containsAll(disabled)
-                    || disabled.size() == activeRules.size()) {
-                throw new IllegalArgumentException("無効なdisabledRules: " + disabled);
-            }
-            var roots = project.getCompileSourceRoots().stream().map(base::resolve).map(Path::normalize)
-                    .filter(root -> !root.startsWith(build)).distinct().sorted().toList();
-            for (Rule rule : activeRules) {
-                if (project.getPackaging().equals("pom") || disabled.contains(rule.id)) {
-                    results.add(CheckResult.skipped(rule, project.getPackaging().equals("pom") ? "POM module" : "disabledRules"));
-                } else {
-                    try {
-                        List<Path> sources = sources(roots);
-                        results.add(rule == Rule.IMPORTS ? ImportCheck.evaluate(base, sources)
-                                : DomainCheck.evaluate(base, base.resolve(project.getBuild().getOutputDirectory()).normalize(),
-                                        roots, sources, basePackage));
-                    } catch (Exception e) {
-                        results.add(CheckResult.error(rule, e.toString()));
-                    }
-                }
-            }
-        } catch (IllegalArgumentException e) {
-            results.add(CheckResult.error(Rule.IMPORTS, e.toString()));
+            result = check(base, build);
+        } catch (Exception e) {
+            result = CheckResult.error(Rule.DOMAIN, e.toString());
         }
-        Reports.finish(build.resolve(Reports.DIRECTORY).resolve("results.sarif"), results, inputs, () -> Approvals.workingTree(base), getLog());
+        Reports.finish(build.resolve(Reports.DIRECTORY).resolve("results.sarif"), List.of(result),
+                inputs, () -> Approvals.workingTree(base), getLog());
+    }
+
+    private CheckResult check(Path base, Path build) throws IOException {
+        var selected = ruleSets == null ? Set.of("java") : Set.copyOf(ruleSets);
+        if (selected.isEmpty() || !Set.of("java", "layered").containsAll(selected)) {
+            throw new IllegalArgumentException("未対応または空の規約セット: " + selected);
+        }
+        if (disabledRules != null && disabledRules.stream().anyMatch(id -> !Rule.RETIRED_IMPORT_RULE.equals(id))) {
+            throw new IllegalArgumentException("静的検査の規約が不明、またはすべて無効です: " + disabledRules);
+        }
+        if (!selected.contains(Rule.DOMAIN.set)) {
+            return CheckResult.skipped(Rule.DOMAIN, "layered規約セット未選択");
+        }
+        if (project.getPackaging().equals("pom")) {
+            return CheckResult.skipped(Rule.DOMAIN, "POM module");
+        }
+        var roots = project.getCompileSourceRoots().stream().map(base::resolve).map(Path::normalize)
+                .filter(root -> !root.startsWith(build)).distinct().sorted().toList();
+        return DomainCheck.evaluate(base, base.resolve(project.getBuild().getOutputDirectory()).normalize(),
+                roots, sources(roots), basePackage);
     }
 
     private List<Path> sources(List<Path> roots) throws IOException {

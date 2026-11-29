@@ -26,7 +26,6 @@
   <version>0.1.0-SNAPSHOT</version>
   <configuration>
     <ruleSets>
-      <ruleSet>java</ruleSet>
       <ruleSet>layered</ruleSet>
     </ruleSets>
     <basePackage>com.example.orders</basePackage>
@@ -43,13 +42,13 @@
 
 1. `check` Mojoは各対象モジュールで `MavenProject` から基底ディレクトリ、compile source roots、main resources、コンパイル出力、解決済みcompile classpathを取得する。Maven API・アノテーションはprovided、解析エンジンはプラグイン依存。利用アプリのクラスをプラグインJVMにロードして実行しない。[MavenProject API](https://maven.apache.org/ref/3.9.16/maven-core/apidocs/org/apache/maven/project/MavenProject.html)・[Mavenのクラスローダー](https://maven.apache.org/guides/mini/guide-maven-classloading.html)
 2. 設定から期待する検査と入力の一覧を作る。MVPはmainの通常Javaソースとクラスを対象とし、Bootの実行可能JARから逆算せず、再パッケージ前のコンパイル出力を使う。依存JARは型の解決のみに使用する。外部型を解決できず規約の意味が変わる場合はERROR。テスト、生成ソース、リソースは種類を区別し、SQL等に将来対応するときも元ファイルとの対応を保持する。
-3. ArchUnitのクラス集合はモジュールごとに一度作る。Checkstyleには同じモジュールの対象Javaソースを渡す。結果をメモリで集め、規約ID・対象別に並べる。エンジンが失敗しても、独立した他の検査結果を可能な限り返す。
+3. ArchUnitのクラス集合はモジュールごとに一度作る。結果をメモリで集め、規約ID・対象別に並べる。エンジンが失敗しても、独立した他の検査結果を可能な限り返す。
 4. 予定した検査との照合後、モジュールのビルドディレクトリ下の `spring-api-harness/results.sarif` に今回の結果を出す。途中失敗で以前の成功結果を再利用しないよう一時出力から置き換え、書き込み失敗もERRORにする。各Mojoの状態は実行単位に閉じ、並列ビルドで出力先を共有しない。
 5. 承認照合と集約はMaven APIに依存しない処理にまとめる。違反なら `MojoFailureException`、設定・解析・出力が不成立なら `MojoExecutionException` を返す。差分検証は別Goal案 `check-diff` とし、リポジトリ単位で明示した2コミットに一度だけ実行する。GitHub APIはMojoに組み込まない。
 
 POMだけの親モジュールのクラス検査はSKIPPEDと記録し、親自身のPOM差分は対象に残す。既存の複数モジュールでは選択したjarごとに静的検査を行う案とし、リアクター全体の循環やモジュールをまたぐ完全な解析は追加段階に置く。親POM継承の二重実行と、選択漏れはfixtureで確認する。CIでの運用は [ローカル開発、CI、例外の扱い](ci-governance.md) を参照。
 
-例の `layered` セットは、指定したベースパッケージの下の `domain`、`application`、`infrastructure`、`presentation` を既定の層とする案。たとえば `com.example.orders.domain.Order` が `com.example.orders.infrastructure.OrderDao` を型参照するとFAILになる。層名が異なるアプリには明示マッピングを許す。パッケージ名から役割を推定できないプロジェクトでは、Javaの規約セットだけを先に導入できる。
+例の `layered` セットは、指定したベースパッケージの下の `domain`、`application`、`infrastructure`、`presentation` を既定の層とする案。たとえば `com.example.orders.domain.Order` が `com.example.orders.infrastructure.OrderDao` を型参照するとFAILになる。層名が異なるアプリには明示マッピングを許す。`layered` を選ばない場合（従来の `java` 単独指定・既定設定を含む）、依存方向の検査はSKIPPEDになる。
 
 ## 規約選択と設定の解決
 

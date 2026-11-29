@@ -5,13 +5,12 @@ def runs = { module ->
     new JsonSlurper().parse(report).runs.collectEntries { [(it.tool.driver.rules[0].id): it] }
 }
 assert runs(".").values().every { it.properties.status == "SKIPPED" }
-["orders": "WAIVED", "billing": "FAIL"].each { module, status ->
+["orders", "billing"].each { module ->
     def checks = runs(module)
-    assert checks["layered.domain-dependency"].properties.status == "PASS"
-    def imports = checks["checkstyle.AvoidStarImport"]
-    assert imports.properties.status == status
-    assert imports.properties.approvalModule == module
-    assert imports.results.size() == 1
-    assert imports.results[0].properties.status == status
+    assert checks.keySet() == ["layered.domain-dependency"] as Set
+    def domain = checks["layered.domain-dependency"]
+    assert domain.properties.status == "PASS"
+    assert domain.properties.approvalModule == module
+    assert domain.results.isEmpty()
 }
 return true

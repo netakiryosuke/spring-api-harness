@@ -7,8 +7,6 @@ import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
 
 enum Rule {
-    IMPORTS("java", "checkstyle.AvoidStarImport", "Checkstyle", 1, "ワイルドカードimportを禁止する",
-            "使用する型またはstaticメンバーを個別にimportしてください。"),
     DOMAIN("layered", "layered.domain-dependency", "ArchUnit", false, 1, "Domainから他のアプリケーション層への静的依存を禁止する",
             "Domainが必要とするインターフェースをDomain側に置き、実装を外側の層に移してください。"),
     DEPENDENCIES("dependencies", "maven.direct-dependency-change", "Git / Maven POM", 2, "直接依存の変更には個別承認を要する",
@@ -19,6 +17,8 @@ enum Rule {
             "参照箇所を含めて表別名を変更してください。"),
     OPERATION_ID("openapi", "spectral.operation-operationId", "Spectral", 1, "各API操作にoperationIdを付ける",
             "該当する操作にoperationIdを追加してください。");
+
+    static final String RETIRED_IMPORT_RULE = "checkstyle.AvoidStarImport";
 
     final String set;
     final String id;

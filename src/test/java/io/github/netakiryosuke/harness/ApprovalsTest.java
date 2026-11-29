@@ -31,49 +31,29 @@ class ApprovalsTest {
         return Approvals.read(new ByteArrayInputStream(data));
     }
 
-    private CheckResult imports(Path path, String text) throws Exception {
-        Files.writeString(path, text);
-        return ImportCheck.evaluate(directory, List.of(path));
-    }
-
     @Test
-    void persistsOneImportAcrossRunsAndLineMovesButNotTargetChanges() throws Exception {
-        Path file = directory.resolve("Api.java");
-        String one = "import java.util.*;\nclass Api {}";
-        var initial = imports(file, one);
-        var store = approvals(Rule.IMPORTS, initial.findings().getFirst());
-        assertEquals("WAIVED", store.apply(PROJECT, imports(file, "\n\n" + one)).status());
-        assertEquals("FAIL", store.apply("/other", initial).status());
-        assertEquals("FAIL", store.apply(PROJECT, imports(directory.resolve("Other.java"), one)).status());
-        assertEquals("FAIL", store.apply(PROJECT, imports(file, one.replace("util", "io"))).status());
-
-        var mixed = store.apply(PROJECT, imports(file, "import java.io.*;\n" + one));
-        assertEquals("FAIL", mixed.status());
-        assertEquals(1, mixed.findings().stream().filter(f -> f.approval() != null).count());
+    void reportsOnlyTheApprovedDependencyInAMixedResult() throws Exception {
+        var findings = pom("").changesTo("pom.xml", pom("<dependency><groupId>example</groupId>"
+                + "<artifactId>a</artifactId><version>1</version></dependency>"
+                + "<dependency><groupId>example</groupId><artifactId>b</artifactId><version>1</version></dependency>"));
+        var store = approvals(Rule.DEPENDENCIES, findings.getFirst());
+        var mixed = store.apply(PROJECT, CheckResult.completed(Rule.DEPENDENCIES, findings));
         Path report = directory.resolve("mixed.sarif");
         assertThrows(MojoFailureException.class,
                 () -> Reports.report(report, List.of(mixed), Map.of(), store, new SystemStreamLog()));
         var results = JSON.readTree(report.toFile()).at("/runs/0/results");
-        assertEquals("FAIL", results.get(0).at("/properties/status").asText());
-        assertEquals("accepted", results.get(1).at("/suppressions/0/status").asText());
-
-        var waived = store.apply(PROJECT, initial);
-        Reports.report(report, List.of(waived), Map.of(), store, new SystemStreamLog());
-        assertEquals("WAIVED", JSON.readTree(report.toFile()).at("/runs/0/properties/status").asText());
-        assertEquals("FAIL", Approvals.EMPTY.apply(PROJECT, initial).status());
+        assertEquals("accepted", results.get(0).at("/suppressions/0/status").asText());
+        assertEquals("FAIL", results.get(1).at("/properties/status").asText());
     }
 
     @Test
-    void distinguishesStaticImportsAndRejectsAmbiguousDuplicates() throws Exception {
-        Path file = directory.resolve("Api.java");
-        String declaration = "import java.util.Map.*;\n";
-        var initial = imports(file, declaration + "class Api {}");
-        var store = approvals(Rule.IMPORTS, initial.findings().getFirst());
-        var duplicate = store.apply(PROJECT, imports(file, declaration.repeat(2) + "class Api {}"));
-        assertEquals("FAIL", duplicate.status());
-        assertTrue(duplicate.findings().stream().allMatch(f -> f.fingerprint() == null));
-        var changed = imports(file, "import static java.util.Map.*;\nclass Api {}");
-        assertEquals("FAIL", store.apply(PROJECT, changed).status());
+    void rejectsAmbiguousDuplicateFindings() throws Exception {
+        var finding = pom("").changesTo("pom.xml", pom("", "2")).getFirst();
+        var store = approvals(Rule.DEPENDENCIES, finding);
+        var duplicated = CheckResult.completed(Rule.DEPENDENCIES, List.of(finding, finding));
+        var result = store.apply(PROJECT, duplicated);
+        assertEquals("FAIL", result.status());
+        assertTrue(result.findings().stream().allMatch(f -> f.fingerprint() == null));
     }
 
     @Test
@@ -82,12 +62,12 @@ class ApprovalsTest {
                 .identifiedBy("edge", Rule.DOMAIN.fingerprint("Order.java", "edge"));
         assertThrows(IOException.class, () -> approvals(Rule.DOMAIN, hard));
         var store = Approvals.read(bytes("""
-                {"version":1,"nonWaivableRules":["checkstyle.AvoidStarImport"],"exceptions":[]}
+                {"version":1,"nonWaivableRules":["sqlfluff.CP01"],"exceptions":[]}
                 """));
-        assertFalse(store.waivable(Rule.IMPORTS));
+        assertFalse(store.waivable(Rule.KEYWORDS));
         assertFalse(store.waivable(Rule.DOMAIN));
         assertTrue(store.waivable(Rule.DEPENDENCIES));
-        assertEquals("ERROR", store.apply(PROJECT, CheckResult.error(Rule.IMPORTS, "解析不能")).status());
+        assertEquals("ERROR", store.apply(PROJECT, CheckResult.error(Rule.KEYWORDS, "解析不能")).status());
     }
 
     @Test

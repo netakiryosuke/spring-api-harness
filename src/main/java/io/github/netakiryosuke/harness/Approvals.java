@@ -76,6 +76,9 @@ final class Approvals {
         Set<String> denied = new HashSet<>();
         if (ledger.nonWaivableRules() != null) {
             for (String id : ledger.nonWaivableRules()) {
+                if (Rule.RETIRED_IMPORT_RULE.equals(id)) {
+                    continue;
+                }
                 rule(id);
                 if (!denied.add(id)) {
                     throw new IOException("申請不可の規約IDが重複しています: " + id);
@@ -89,6 +92,9 @@ final class Approvals {
                     || !Set.of("accepted", "false-positive").contains(e.disposition())
                     || e.fingerprint() == null || !e.fingerprint().matches("[0-9a-f]{64}")) {
                 throw new IOException("台帳の対象・指紋・区分・承認者・理由を確認してください");
+            }
+            if (Rule.RETIRED_IMPORT_RULE.equals(e.ruleId())) {
+                continue;
             }
             Rule rule = rule(e.ruleId());
             if (!rule.waivable || denied.contains(rule.id)) {
