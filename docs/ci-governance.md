@@ -11,7 +11,7 @@
 
 ## 承認した一件を再実行でも許可する
 
-Domainの依存方向、SQLのCP01・AL06は申請不可。直接依存変更は個別に申請できる。OpenAPIのoperationId規約は可否のレビューまで暫定的に申請できる。利用側は台帳の `nonWaivableRules` に規約IDを追加して申請不可にできる。個別の承認、誤検知の報告、規約の恒久的な修正はそれぞれ別の判断として扱う。
+Domainの依存方向、SQLのCP01・AL06は申請不可。直接依存変更と `java.no-var` は個別に申請できる。`var` では所属クラス・メソッドと宣言を含む文を照合する。別の文を加えても承認は維持され、当該文を変えると再承認が必要になる。OpenAPIのoperationId規約は可否のレビューまで暫定的に申請できる。利用側は台帳の `nonWaivableRules` に規約IDを追加して申請不可にできる。個別の承認、誤検知の報告、規約の恒久的な修正はそれぞれ別の判断として扱う。
 
 1. エージェントはSARIFの `results[].properties.waivable` を確かめ、修正が難しい一件を人間に示す。人間が承認した場合、エージェントがその判断をGitルートの `.harness/exceptions.json` に転記できる。チャットまたはPRで誰がどの対象に同意したかをレビューする。台帳の自己申告から本人確認はできない。
 2. 下例の `module` は該当runの `properties.approvalModule`、`ruleId` はresultの同名欄、`file` と `target` はresultの `properties`、`fingerprint` は `partialFingerprints["harnessFinding/v1"]` から転記する。`disposition` は意図した例外なら `accepted`、解析器の誤検知なら `false-positive`。レビュー用の理由と承認者も記録する。
@@ -62,28 +62,31 @@ Actionは自身の固定版のWrapperとPOMでハーネスをビルドし、対�
 
 ## Consumer workflow example
 
-次は**利用するアプリのリポジトリ**に置くGitHub Actionsの例。アプリのPOMでSQL検査を有効にしてあり、Maven Wrapper 3.10.2をコミットしている場合を想定する。最初のcheckoutはアプリ、2回目は開発版プラグインの取得用で、PR #1で検証したコミットに固定している。この固定版は外部SQLファイルの検査用。Java内のSQLを検査するアプリでは、下記の2回目のcheckoutの `ref` を、`check-java-sql` を含むコミット（初出 `01d59aa470fe7ff86861c8a2b2c60bcdea9d170c`）がGitHubから取得可能になった時点でそのSHAに変更する。アプリ側のPOMでGoalを有効にすれば、最後の `verify` とSQLFluffの準備は共通で使える。正式版がCentralで取得できるようになったら、アプリのPOMをその版に更新し、2回目のcheckoutとインストール手順を外せる。
+次は**利用するアプリのリポジトリ**に置くGitHub Actionsの例。PRと `main` へのpushでCorretto 25を使う。アプリのPOMで検査を選び、Maven Wrapper 3.10.2をコミットしておく。1回目のcheckoutでアプリ、2回目で開発版プラグインを取得する。`ref` には必要な規約を含むGitHubから取得可能な完全なコミットSHAを指定する。下例の版は `java.no-var` とJava内SQLの両方に対応する。正式版をCentralから取得できるようになったら、POMをその版に更新し、2回目のcheckoutとプラグインのインストール手順を外せる。
 
 ```yaml
 name: Verify application
-on: [push, pull_request]
+on:
+  pull_request:
+  push:
+    branches: [main]
 permissions:
   contents: read
 jobs:
   verify:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
         with:
-          distribution: temurin
+          distribution: corretto
           java-version: '25'
-      - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: netakiryosuke/spring-api-harness
-          ref: 2df7bbb0bddbbd055586c4d702294f90517f9e99
+          ref: 5d44d0148d8021551f80889809b4ba9c318c212e
           path: .ci/spring-api-harness
           persist-credentials: false
       - name: Install the development plugin
