@@ -127,7 +127,7 @@ final class PomDependencies {
                         + (before == null ? "(追加前)" : before) + " → " + (next == null ? "(削除)" : next);
                 changes.add(new CheckResult.Finding(file, 0, 0, target)
                         .identifiedBy(target, Rule.DEPENDENCIES.fingerprint(file, key, before, next,
-                                options.get(key), after.options.get(key))));
+                                options.get(key), after.options.get(key), dependencyContext, after.dependencyContext)));
             }
         }
         return changes;

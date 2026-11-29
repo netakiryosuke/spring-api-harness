@@ -11,7 +11,7 @@ enum Rule {
             "使用する型またはstaticメンバーを個別にimportしてください。"),
     DOMAIN("layered", "layered.domain-dependency", "ArchUnit", false, 1, "Domainから他のアプリケーション層への静的依存を禁止する",
             "Domainが必要とするインターフェースをDomain側に置き、実装を外側の層に移してください。"),
-    DEPENDENCIES("dependencies", "maven.direct-dependency-change", "Git / Maven POM", 1, "直接依存の変更には個別承認を要する",
+    DEPENDENCIES("dependencies", "maven.direct-dependency-change", "Git / Maven POM", 2, "直接依存の変更には個別承認を要する",
             "依存変更を確認し、必要な場合は対象の座標と変更理由をレビューに提示してください。"),
     KEYWORDS("sql", "sqlfluff.CP01", "SQLFluff", 1, "SQLキーワードを大文字にする",
             "キーワードを大文字にしてください。"),

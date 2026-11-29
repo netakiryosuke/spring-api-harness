@@ -59,6 +59,16 @@ class PomDependenciesTest {
     }
 
     @Test
+    void rechecksManagedAdditionWhenTheNewModulesParentVersionChanges() throws Exception {
+        String parent = "<parent><groupId>example</groupId><artifactId>parent</artifactId><version>1</version></parent>";
+        String managed = "<dependency><groupId>example</groupId><artifactId>lib</artifactId></dependency>";
+        var first = PomDependencies.absent().changesTo("app/pom.xml", model(parent, managed)).getFirst();
+        var next = PomDependencies.absent().changesTo("app/pom.xml",
+                model(parent.replace(">1<", ">2<"), managed)).getFirst();
+        assertNotEquals(first.fingerprint(), next.fingerprint());
+    }
+
+    @Test
     void rejectsDuplicateOrUnresolvedDeclarations() {
         String a = dependency("a", "1");
         assertThrows(IllegalArgumentException.class, () -> model("", a + a));
