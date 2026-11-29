@@ -32,6 +32,8 @@ Maven実行環境はJDK 25を優先する。Java 17・8は検査対象として�
 - Linux（Corretto 25）とWindowsネイティブ（Temurin 25.0.5.1）で、それぞれ `./mvnw verify` と `mvnw.cmd verify` が成功。4つの利用側ビルドを実行し、独自の `java/main`・クラス出力パスを持つリアクターで親はSKIPPED、両モジュールのワイルドカードimportを許容し、Domainの検査を実行することを確認した。
 
 - 任意のSQL・OpenAPI検査は実ツールで確認。SQLの両規約は申請不可として違反を報告し、OpenAPIの承認は対象の操作を変更すると失効する。SQLの構文エラーとOpenAPIの外部参照はERRORになる。[設定と再現手順](resource-checks.md)
+- PR #1のhead `2df7bbb` でGitHub ActionsのPR用5ジョブがすべて成功した。Ubuntu・Windowsで各12件の単体試験と4件の利用側ビルドが成功し、PRの依存差分は承認済みの7件がWAIVEDとなった。[GitHub Actionsの実行結果](https://github.com/netakiryosuke/spring-api-harness/actions/runs/46251060833)
+- 2026年11月30日、同じheadのプラグインを空のMavenローカルリポジトリにインストールし、独立したSpring Boot 4.2.0のREST APIに[POM設定例](architecture.md#mavenとの接続)を適用した。利用側の `./mvnw verify` で準拠時はPASS、DomainからInfrastructureの型を参照するとFAIL、その参照を取り除くと再びPASS。Bootの配布JARにもハーネスとArchUnitが含まれないことを確認した。
 
 ## レビュー待ちと引き継ぎ
 
@@ -51,14 +53,13 @@ Maven実行環境はJDK 25を優先する。Java 17・8は検査対象として�
 
 ### 継続して追跡する項目
 
-現在のMVPについて、利用者の判断を待っている個別の例外申請は0件。初期依存7件はすべて承認済み。直近の残作業は、`add-harness` のPRでGitHub Actionsの実行結果を確認すること。
+現在のMVPについて、利用者の判断を待っている個別の例外申請は0件。初期依存7件はすべて承認済み。開発版はソースからインストールして他プロジェクトで利用できる。正式配布に向けてPRのマージとリリース判断が残る。
 
 | 担当 | 残っている判断・作業 | 完了の目安 |
 | --- | --- | --- |
 | 利用者 | OpenAPI検査を採用する場合の `spectral.operation-operationId` の例外可否 | 現在は暫定的に申請可。OpenAPIを使用しない利用側にはこの判断は不要 |
 | 利用者 | 実際の例外申請があった場合、その違反・理由を確認 | 同意を記録するか、実装修正を指示。規約自体に不備があれば規約変更として扱う |
 | 開発・利用者 | 次の規約を追加するときに対象を決める | DDDではEntity・Value Object・Repositoryを何で識別するかを決める。SQLの埋め込み文やOpenAPIの外部参照は拡張候補。OpenAPIの仕様書は、使うプロジェクトが検査対象を明示した場合にだけ検査する |
-| 開発 | GitHubホストのCIで初回実行結果を確認 | pushまたはPR後にLinux・Windowsと依存差分ジョブを確認 |
 | 公開担当 | Maven Centralで使用する名前空間、正式版番号、署名・公開 | 本体・sources・JavadocのJARはローカル生成済み。名前空間の権限を確認し、正式版の署名・公開を判断 |
 
 マージ制限の有無と承認者の権限は利用側プロジェクトが決める。人間のレビュー待ちでも、合意済みの部分の開発・検証は続行できる。
