@@ -1,0 +1,34 @@
+package io.github.netakiryosuke.harness;
+
+import org.apache.maven.plugin.AbstractMojo;
+import org.apache.maven.plugin.MojoExecutionException;
+import org.apache.maven.plugins.annotations.Mojo;
+import org.apache.maven.plugins.annotations.Parameter;
+
+import java.io.File;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+
+/** 有効化できる規約の説明を出力する。 */
+@Mojo(name = "catalog", threadSafe = true)
+public final class CatalogMojo extends AbstractMojo {
+    @Parameter(defaultValue = "${project.build.directory}", readonly = true, required = true)
+    private File buildDirectory;
+
+    @Override
+    public void execute() throws MojoExecutionException {
+        var text = new StringBuilder("# 規約一覧\n");
+        for (var rule : Rule.values()) {
+            text.append("\n## ").append(rule.id).append("\n\n")
+                    .append(rule.description).append("。").append(rule.guidance).append("\n\n")
+                    .append("規約セット: ").append(rule.set).append(" / 検証手段: ").append(rule.tool)
+                    .append(" / 例外申請: ").append(rule.waivable ? "可" : "不可").append('\n');
+        }
+        var path = buildDirectory.toPath().resolve(Reports.DIRECTORY).resolve("catalog.md");
+        try {
+            Reports.write(path, text.toString().getBytes(StandardCharsets.UTF_8));
+        } catch (IOException e) {
+            throw new MojoExecutionException("規約一覧を保存できません: " + path, e);
+        }
+    }
+}

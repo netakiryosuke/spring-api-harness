@@ -1,0 +1,136 @@
+package io.github.netakiryosuke.harness;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import org.apache.maven.plugin.MojoExecutionException;
+import org.apache.maven.plugin.MojoFailureException;
+import org.apache.maven.plugin.logging.Log;
+
+import java.io.IOException;
+import java.net.URI;
+import java.net.URISyntaxException;
+import java.nio.file.AtomicMoveNotSupportedException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+
+final class Reports {
+    private static final ObjectMapper JSON = new ObjectMapper();
+    static final String DIRECTORY = "spring-api-harness";
+
+    static void finish(Path output, List<CheckResult> checks, Map<String, String> inputs, Path project, Log log)
+            throws MojoExecutionException, MojoFailureException {
+        if (checks.stream().anyMatch(c -> c.rule().waivable && "FAIL".equals(c.status()))) {
+            try {
+                String scope = project.toRealPath().toString();
+                var approvals = Approvals.load();
+                inputs = new TreeMap<>(inputs);
+                inputs.put("approvalProject", scope);
+                checks = checks.stream().map(c -> approvals.apply(scope, c)).toList();
+            } catch (IOException e) {
+                checks = checks.stream().map(c -> c.rule().waivable && "FAIL".equals(c.status())
+                        ? new CheckResult(c.rule(), "ERROR", c.findings(), e.toString()) : c).toList();
+            }
+        }
+        report(output, checks, inputs, log);
+    }
+
+    static void report(Path output, List<CheckResult> checks, Map<String, String> inputs, Log log)
+            throws MojoExecutionException, MojoFailureException {
+        var report = JSON.createObjectNode().put("version", "2.1.0");
+        var runs = report.putArray("runs");
+        for (CheckResult check : checks) {
+            var run = runs.addObject();
+            var driver = run.putObject("tool").putObject("driver").put("name", check.rule().tool);
+            var definition = driver.putArray("rules").addObject().put("id", check.rule().id);
+            definition.putObject("properties").put("waivable", check.rule().waivable)
+                    .put("revision", check.rule().revision);
+            definition.putObject("shortDescription").put("text", check.rule().description);
+            definition.putObject("help").put("text", check.rule().guidance);
+            var properties = run.putObject("properties").put("status", check.status()).put("reason", check.reason());
+            inputs.forEach(properties::put);
+            var invocation = run.putArray("invocations").addObject().put("executionSuccessful", !"ERROR".equals(check.status()));
+            if ("ERROR".equals(check.status())) {
+                invocation.putArray("toolExecutionNotifications").addObject().put("level", "error")
+                        .putObject("message").put("text", check.reason());
+            }
+            var results = run.putArray("results");
+            for (var finding : check.findings()) {
+                var result = results.addObject().put("ruleId", check.rule().id).put("level", "error");
+                result.putObject("message").put("text", finding.message());
+                if (!finding.file().isEmpty()) {
+                    location(result, finding);
+                }
+                boolean eligible = check.rule().waivable && finding.fingerprint() != null
+                        && !"ERROR".equals(check.status());
+                var detail = result.putObject("properties").put("waivable", eligible);
+                String diagnostic = check.rule().id + " " + finding.file() + " " + finding.message();
+                if (eligible) {
+                    result.putObject("partialFingerprints").put("harnessFinding/v1", finding.fingerprint());
+                }
+                if (eligible && finding.approval() != null) {
+                    var approval = finding.approval();
+                    result.putArray("suppressions").addObject().put("kind", "external")
+                            .put("status", "accepted").put("justification", approval.reason())
+                            .putObject("properties").put("approvedBy", approval.approvedBy());
+                    detail.put("status", "WAIVED");
+                    log.info("WAIVED " + diagnostic + " (" + approval.approvedBy() + ")");
+                } else {
+                    detail.put("status", "FAIL");
+                    log.error(diagnostic + (eligible ? " [修正優先・例外申請可 " + finding.fingerprint() + "]"
+                            : " [例外申請不可・修正が必要]"));
+                }
+            }
+            log.info(check.status() + " " + check.rule().id + " " + check.reason());
+            if ("FAIL".equals(check.status())) {
+                log.info(check.rule().guidance);
+            }
+        }
+        try {
+            write(output, JSON.writerWithDefaultPrettyPrinter().writeValueAsBytes(report));
+        } catch (IOException e) {
+            throw new MojoExecutionException("検証結果を保存できません: " + output, e);
+        }
+        if (checks.stream().anyMatch(c -> "ERROR".equals(c.status()))) {
+            throw new MojoExecutionException("検査を完了できません: " + output);
+        }
+        if (checks.stream().anyMatch(c -> "FAIL".equals(c.status()))) {
+            throw new MojoFailureException("未解決の規約違反があります: " + output);
+        }
+    }
+
+    private static void location(ObjectNode result, CheckResult.Finding finding) {
+        var physical = result.putArray("locations").addObject().putObject("physicalLocation");
+        try {
+            physical.putObject("artifactLocation").put("uri", new URI(null, null, finding.file(), null).toASCIIString());
+        } catch (URISyntaxException e) {
+            throw new IllegalArgumentException("不正なファイル名: " + finding.file(), e);
+        }
+        if (finding.line() > 0) {
+            var region = physical.putObject("region").put("startLine", finding.line());
+            if (finding.column() > 0) {
+                region.put("startColumn", finding.column());
+            }
+        }
+    }
+
+    static void write(Path path, byte[] bytes) throws IOException {
+        Files.createDirectories(path.getParent());
+        Path temporary = Files.createTempFile(path.getParent(), "harness-", ".tmp");
+        try {
+            Files.write(temporary, bytes);
+            try {
+                Files.move(temporary, path, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            } catch (AtomicMoveNotSupportedException e) {
+                Files.move(temporary, path, StandardCopyOption.REPLACE_EXISTING);
+            }
+        } finally {
+            Files.deleteIfExists(temporary);
+        }
+    }
+
+    private Reports() {}
+}
