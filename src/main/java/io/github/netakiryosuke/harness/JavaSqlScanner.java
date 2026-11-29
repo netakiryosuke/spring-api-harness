@@ -1,0 +1,257 @@
+package io.github.netakiryosuke.harness;
+
+import com.sun.source.tree.*;
+import com.sun.source.util.JavacTask;
+import com.sun.source.util.TreePath;
+import com.sun.source.util.TreePathScanner;
+import com.sun.source.util.Trees;
+
+import javax.lang.model.element.ElementKind;
+import javax.lang.model.element.ExecutableElement;
+import javax.lang.model.element.TypeElement;
+import javax.lang.model.element.VariableElement;
+import javax.lang.model.type.ArrayType;
+import javax.tools.Diagnostic;
+import javax.tools.DiagnosticCollector;
+import javax.tools.JavaFileObject;
+import javax.tools.StandardLocation;
+import javax.tools.ToolProvider;
+import java.io.IOException;
+import java.nio.charset.Charset;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+
+final class JavaSqlScanner extends TreePathScanner<Void, Void> {
+    private static final Set<String> JDBC_METHODS = Set.of("execute", "query", "queryForList", "queryForMap",
+            "queryForObject", "queryForRowSet", "queryForStream", "update", "batchUpdate");
+    private static final Map<String, Set<String>> API_METHODS = Map.of(
+            "org.springframework.jdbc.core.simple.JdbcClient", Set.of("sql"),
+            "org.springframework.jdbc.core.JdbcOperations", JDBC_METHODS,
+            "org.springframework.jdbc.core.namedparam.NamedParameterJdbcOperations", JDBC_METHODS,
+            "jakarta.persistence.EntityManager", Set.of("createNativeQuery"),
+            "javax.persistence.EntityManager", Set.of("createNativeQuery"));
+    private static final String SPRING_QUERY = "org.springframework.data.jpa.repository.Query";
+    private static final String SPRING_NATIVE = "org.springframework.data.jpa.repository.NativeQuery";
+    private static final Set<String> JPA_NATIVE = Set.of("jakarta.persistence.NamedNativeQuery", "javax.persistence.NamedNativeQuery");
+
+    record Statement(String file, int expressionLine, boolean plainTextBlock, String sql) {
+        int javaLine(int sqlLine) {
+            return plainTextBlock ? expressionLine + sqlLine : expressionLine;
+        }
+    }
+
+    record Scan(List<Statement> statements, List<String> errors) {}
+
+    private final JavacTask task;
+    private final Trees trees;
+    private final CompilationUnitTree unit;
+    private final String file;
+    private final CharSequence source;
+    private final Scan scan;
+    private final Set<ExecutableElement> apiMethods;
+    private final Set<VariableElement> reassigned;
+
+    private JavaSqlScanner(JavacTask task, CompilationUnitTree unit, Path base, Scan scan,
+                           Set<ExecutableElement> apiMethods) throws IOException {
+        this.task = task;
+        this.trees = Trees.instance(task);
+        this.unit = unit;
+        this.file = base.relativize(Path.of(unit.getSourceFile().toUri())).toString().replace('\\', '/');
+        this.source = unit.getSourceFile().getCharContent(false);
+        this.scan = scan;
+        this.apiMethods = apiMethods;
+        this.reassigned = reassignedVariables(unit, trees);
+    }
+
+    private static Set<VariableElement> reassignedVariables(CompilationUnitTree unit, Trees trees) {
+        var reassigned = new HashSet<VariableElement>();
+        new TreePathScanner<Void, Void>() {
+            private void recordWrite(ExpressionTree variable) {
+                if (trees.getElement(new TreePath(getCurrentPath(), variable)) instanceof VariableElement written) {
+                    reassigned.add(written);
+                }
+            }
+
+            @Override
+            public Void visitAssignment(AssignmentTree assignment, Void unused) {
+                recordWrite(assignment.getVariable());
+                return super.visitAssignment(assignment, unused);
+            }
+
+            @Override
+            public Void visitCompoundAssignment(CompoundAssignmentTree assignment, Void unused) {
+                recordWrite(assignment.getVariable());
+                return super.visitCompoundAssignment(assignment, unused);
+            }
+        }.scan(unit, null);
+        return reassigned;
+    }
+
+    static Scan scan(Path base, List<Path> sources, List<Path> classpath, Charset encoding,
+                     List<String> languageOptions) throws IOException {
+        var scan = new Scan(new ArrayList<>(), new ArrayList<>());
+        if (sources.isEmpty()) {
+            return scan;
+        }
+        var compiler = ToolProvider.getSystemJavaCompiler();
+        if (compiler == null) {
+            throw new IOException("Java内のSQL検査にはJDKが必要です");
+        }
+        var diagnostics = new DiagnosticCollector<JavaFileObject>();
+        try (var manager = compiler.getStandardFileManager(diagnostics, Locale.ROOT, encoding)) {
+            manager.setLocationFromPaths(StandardLocation.CLASS_PATH, classpath);
+            manager.setLocationFromPaths(StandardLocation.SOURCE_PATH, List.of());
+            var options = new ArrayList<>(List.of("-proc:none", "-implicit:none"));
+            options.addAll(languageOptions);
+            var task = (JavacTask) compiler.getTask(null, manager, diagnostics, options,
+                    null, manager.getJavaFileObjectsFromPaths(sources));
+            var units = task.parse();
+            task.analyze();
+            for (var d : diagnostics.getDiagnostics()) {
+                if (d.getKind() == Diagnostic.Kind.ERROR) {
+                    String location = d.getSource() == null ? "" : d.getSource().getName() + ":" + d.getLineNumber();
+                    scan.errors.add(location + " " + d.getMessage(Locale.ROOT));
+                }
+            }
+            if (!scan.errors.isEmpty()) {
+                return scan;
+            }
+            var methods = new java.util.HashSet<ExecutableElement>();
+            API_METHODS.forEach((type, names) -> {
+                var api = task.getElements().getTypeElement(type);
+                if (api != null) {
+                    for (var e : api.getEnclosedElements()) {
+                        if (e instanceof ExecutableElement m && names.contains(m.getSimpleName().toString())) {
+                            methods.add(m);
+                        }
+                    }
+                }
+            });
+            for (var unit : units) {
+                new JavaSqlScanner(task, unit, base, scan, methods).scan(unit, null);
+            }
+        }
+        return scan;
+    }
+
+    @Override
+    public Void visitMethodInvocation(MethodInvocationTree call, Void unused) {
+        if (!call.getArguments().isEmpty() && trees.getElement(getCurrentPath()) instanceof ExecutableElement method
+                && !method.getParameters().isEmpty() && isSqlMethod(method)) {
+            var first = method.getParameters().getFirst().asType();
+            if (first.toString().equals("java.lang.String")) {
+                capture(call.getArguments().getFirst());
+            } else if (method.isVarArgs() && first instanceof ArrayType array
+                    && array.getComponentType().toString().equals("java.lang.String")) {
+                for (var arg : call.getArguments()) {
+                    if (arg instanceof NewArrayTree values && values.getInitializers() != null) {
+                        values.getInitializers().forEach(this::capture);
+                    } else {
+                        capture(arg);
+                    }
+                }
+            }
+        }
+        return super.visitMethodInvocation(call, unused);
+    }
+
+    private boolean isSqlMethod(ExecutableElement method) {
+        if (apiMethods.contains(method)) {
+            return true;
+        }
+        var owner = (TypeElement) method.getEnclosingElement();
+        return apiMethods.stream().anyMatch(api -> api.getSimpleName().equals(method.getSimpleName())
+                && task.getElements().overrides(method, api, owner));
+    }
+
+    @Override
+    public Void visitAnnotation(AnnotationTree annotation, Void unused) {
+        var type = trees.getElement(new TreePath(getCurrentPath(), annotation.getAnnotationType()));
+        if (type instanceof TypeElement t) {
+            String name = t.getQualifiedName().toString();
+            if (SPRING_QUERY.equals(name) || SPRING_NATIVE.equals(name) || JPA_NATIVE.contains(name)) {
+                var args = new HashMap<String, ExpressionTree>();
+                for (var argument : annotation.getArguments()) {
+                    if (argument instanceof AssignmentTree assignment) {
+                        args.put(assignment.getVariable().toString(), assignment.getExpression());
+                    } else {
+                        args.put("value", argument);
+                    }
+                }
+                if (!SPRING_QUERY.equals(name) || nativeFlag(args.get("nativeQuery"))) {
+                    for (String key : JPA_NATIVE.contains(name) ? List.of("query") : List.of("value", "countQuery")) {
+                        var sql = args.get(key);
+                        if (sql != null && (JPA_NATIVE.contains(name)
+                                || !"".equals(constant(TreePath.getPath(getCurrentPath(), sql))))) {
+                            capture(sql);
+                        }
+                    }
+                }
+            }
+        }
+        return super.visitAnnotation(annotation, unused);
+    }
+
+    private boolean nativeFlag(ExpressionTree flag) {
+        if (flag == null) {
+            return false;
+        }
+        var value = constant(TreePath.getPath(getCurrentPath(), flag));
+        if (!(value instanceof Boolean)) {
+            scan.errors.add(file + ":" + line(flag) + " nativeQueryを静的に判定できません");
+        }
+        return Boolean.TRUE.equals(value);
+    }
+
+    private int line(Tree tree) {
+        return (int) unit.getLineMap().getLineNumber(trees.getSourcePositions().getStartPosition(unit, tree));
+    }
+
+    private void capture(ExpressionTree expression) {
+        int line = line(expression);
+        Object value = constant(TreePath.getPath(getCurrentPath(), expression));
+        if (!(value instanceof String text) || text.isBlank()) {
+            scan.errors.add(file + ":" + line + " SQLを静的に確定できません");
+            return;
+        }
+        var positions = trees.getSourcePositions();
+        String raw = source.subSequence((int) positions.getStartPosition(unit, expression),
+                (int) positions.getEndPosition(unit, expression)).toString();
+        // エスケープや定数参照ではSQLの改行とJavaの改行が一致しないため、式の行を使う。
+        boolean block = expression instanceof LiteralTree && raw.startsWith("\"\"\"")
+                && raw.indexOf("\"\"\"", 3) == raw.length() - 3 && raw.indexOf('\\') < 0;
+        scan.statements.add(new Statement(file, line, block, text));
+    }
+
+    private Object constant(TreePath path) {
+        return switch (path.getLeaf()) {
+            case LiteralTree literal -> literal.getValue();
+            case ParenthesizedTree p -> constant(new TreePath(path, p.getExpression()));
+            case BinaryTree b when b.getKind() == Tree.Kind.PLUS -> {
+                Object left = constant(new TreePath(path, b.getLeftOperand()));
+                Object right = constant(new TreePath(path, b.getRightOperand()));
+                yield left != null && right != null && (left instanceof String || right instanceof String)
+                        ? left.toString() + right : null;
+            }
+            default -> trees.getElement(path) instanceof VariableElement v ? variableValue(v) : null;
+        };
+    }
+
+    private Object variableValue(VariableElement variable) {
+        Object known = variable.getConstantValue();
+        if (known != null || variable.getKind() != ElementKind.LOCAL_VARIABLE || reassigned.contains(variable)) {
+            return known;
+        }
+        var declaration = trees.getPath(variable);
+        if (declaration != null && declaration.getLeaf() instanceof VariableTree local && local.getInitializer() != null) {
+            return constant(new TreePath(declaration, local.getInitializer()));
+        }
+        return null;
+    }
+}

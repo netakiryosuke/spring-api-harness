@@ -18,7 +18,14 @@ min_alias_length = 2
 """
 
 
-def inspect(source, dialect):
+# SQLFluff maps placeholder substitutions back to positions in the original SQL.
+JDBC_PLACEHOLDERS = r"""
+[sqlfluff:templater:placeholder]
+param_regex = (?<![:\w]):[a-zA-Z_]\w*|(?<!\w)\?[0-9]*
+"""
+
+
+def inspect(source, dialect, jdbc=False):
     if version("sqlfluff") != SUPPORTED_VERSION:
         raise ValueError(f"SQLFluff {SUPPORTED_VERSION} is required")
     lines = source.splitlines()
@@ -26,6 +33,11 @@ def inspect(source, dialect):
         raise ValueError("Inline SQLFluff configuration requires review")
     config = FluffConfig.from_string(CONFIG, overrides={"dialect": dialect, "rules": "CP01,AL06"})
     result = Linter(config=config).lint_string(source)
+    if jdbc and ("?" in source or ":" in source) and any(item.rule_code() == "PRS" for item in result.get_violations()):
+        config = FluffConfig.from_string(CONFIG + JDBC_PLACEHOLDERS, overrides={
+            "dialect": dialect, "rules": "CP01,AL06", "templater": "placeholder",
+        })
+        result = Linter(config=config).lint_string(source)
     findings = []
     for diagnostic in result.get_violations():
         code = diagnostic.rule_code()
@@ -39,4 +51,13 @@ def inspect(source, dialect):
 
 if __name__ == "__main__":
     source = Path(sys.argv[1]).read_text(encoding="utf-8")
-    json.dump(inspect(source, sys.argv[2]), sys.stdout, ensure_ascii=True)
+    if sys.argv[3:] == ["java"]:
+        results = []
+        for statement in json.loads(source):
+            try:
+                results.append({"findings": inspect(statement, sys.argv[2], jdbc=True)})
+            except ValueError as error:
+                results.append({"error": str(error)})
+    else:
+        results = inspect(source, sys.argv[2])
+    json.dump(results, sys.stdout, ensure_ascii=True)

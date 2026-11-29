@@ -91,7 +91,55 @@ paths:
     check("openapi", {OAS: "ERROR"})
 
 
+def exercise_java_sql(project, python, spectral):
+    source = project / "src/main/java/example/Queries.java"
+    source.parent.mkdir(parents=True)
+    valid = (Path(__file__).parent / "fixtures/java-sql/Queries.java").read_text(encoding="utf-8")
+    group_id, artifact_id, version = PLUGIN.split(":")
+    (project / "pom.xml").write_text(f"""<project xmlns="http://maven.apache.org/POM/4.0.0">
+      <modelVersion>4.0.0</modelVersion><parent><groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-parent</artifactId><version>4.2.0</version><relativePath/></parent>
+      <groupId>example</groupId><artifactId>java-sql</artifactId><version>1</version>
+      <properties><java.version>25</java.version></properties>
+      <dependencies><dependency><groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-data-jpa</artifactId></dependency></dependencies>
+      <build><plugins><plugin><groupId>{group_id}</groupId><artifactId>{artifact_id}</artifactId>
+      <version>{version}</version><configuration><sqlDialect>postgres</sqlDialect></configuration>
+      <executions><execution><goals><goal>check-java-sql</goal></goals></execution></executions>
+      </plugin></plugins></build></project>""", encoding="utf-8")
+
+    def check(text, status):
+        source.write_text(text, encoding="utf-8")
+        return run(project, "java-sql", python, spectral, {SQL: status, ALIAS: status})
+
+    report = check(valid, "PASS")
+    assert int(report[0]["properties"]["statements"]) == 12, report
+    invalid = valid.replace("SELECT orders.id FROM orders", "select a.id FROM orders AS a")
+    invalid = invalid.replace("SELECT orders.id\n", "select a.id\n").replace("FROM orders\n", "FROM orders AS a\n")
+    invalid = invalid.replace("SELECT COUNT(*) FROM orders", "select COUNT(*) FROM orders AS a")
+    invalid = invalid.replace("UPDATE orders SET id = ", "update orders SET id = (SELECT COUNT(*) FROM orders AS a) + ")
+    report = check(invalid, "FAIL")
+    for rule_run in report:
+        locations = [f["locations"][0]["physicalLocation"] for f in rule_run["results"]]
+        assert all(loc["artifactLocation"]["uri"] == "src/main/java/example/Queries.java" for loc in locations)
+        hit_lines = {loc["region"]["startLine"] for loc in locations}
+        markers = ["@NamedNativeQuery(", "template.queryForList(", "operations.queryForList(", "namedTemplate.queryForList(",
+                   "named.queryForList(", "operations.batchUpdate(", "em.createNativeQuery(", "@Query(value", "countQuery =", "@NativeQuery("]
+        markers.append("select a.id" if rule_run["tool"]["driver"]["rules"][0]["id"] == SQL else "FROM orders AS a")
+        for marker in markers:
+            assert any(n in hit_lines for n, line in enumerate(invalid.splitlines(), 1)
+                       if line.lstrip().startswith(marker)), (marker, hit_lines)
+        assert not any(n in hit_lines for n, line in enumerate(invalid.splitlines(), 1)
+                       if 'from Order o' in line or 'from unrelated x' in line)
+    dynamic = valid.replace("String orderSql = ORDER_IDS;", "String orderSql = ORDER_IDS; orderSql += System.lineSeparator();")
+    report = check(dynamic, "ERROR")
+    assert "Queries.java:" in report[0]["properties"]["reason"]
+    check('package example; class Queries { void sql(String s) {} void f() { sql("select a.id from orders a"); } }', "SKIPPED")
+
+
 if __name__ == "__main__":
     python, spectral = (Path(arg).absolute() for arg in sys.argv[1:])
     with TemporaryDirectory() as work:
         exercise(Path(work), python, spectral)
+    with TemporaryDirectory() as work:
+        exercise_java_sql(Path(work), python, spectral)
