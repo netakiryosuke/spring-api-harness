@@ -59,3 +59,41 @@ Domainの依存方向、SQLのCP01・AL06は申請不可。直接依存変更は
 [このリポジトリの実行例](../.github/workflows/verify.yml) の `dependency-diff` ジョブを利用できる。Git履歴全体を取得し、JDK 25を用意してから、利用側では `uses: ./` を `uses: netakiryosuke/spring-api-harness@<公開済みの完全なコミットSHA>` に置き換える。Actionに渡す入力は `base: ${{ github.event.pull_request.base.sha }}` と `head: ${{ github.event.pull_request.head.sha }}`。このActionはLinuxのBashで試験する。読み取り権限だけで動作する。[GitHub Actionsのコンテキスト](https://docs.github.com/en/actions/reference/workflows-and-actions/contexts)
 
 Actionは自身の固定版のWrapperとPOMでハーネスをビルドし、対象プロジェクトのGitオブジェクトからPOMとheadの台帳を読む。対象のMavenビルドは起動しない。結果は対象リポジトリの `target/spring-api-harness/diff.sarif` に保存する。親・BOM・プロファイル等によって直接依存の差を確定できない場合はERRORとなる。依存に関係しないPOMの説明、workflowやWrapperの編集自体はこの規約の対象外。静的検査は通常の `verify` に残せる。
+
+## Consumer workflow example
+
+次は**利用するアプリのリポジトリ**に置くGitHub Actionsの例。アプリのPOMでSQL検査を有効にしてあり、Maven Wrapper 3.10.2をコミットしている場合を想定する。最初のcheckoutはアプリ、2回目は開発版プラグインの取得用で、PR #1で検証したコミットに固定している。正式版がCentralで取得できるようになったら、アプリのPOMをその版に更新し、2回目のcheckoutとインストール手順を外せる。
+
+```yaml
+name: Verify application
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955
+        with:
+          repository: netakiryosuke/spring-api-harness
+          ref: 2df7bbb0bddbbd055586c4d702294f90517f9e99
+          path: .ci/spring-api-harness
+          persist-credentials: false
+      - name: Install the development plugin
+        working-directory: .ci/spring-api-harness
+        run: ./mvnw -B -ntp -DskipTests -Dinvoker.skip install
+      - name: Verify the application and its SQL files
+        run: |
+          python3 -m venv "$RUNNER_TEMP/sql"
+          "$RUNNER_TEMP/sql/bin/python" -m pip install sqlfluff==4.5.0
+          ./mvnw -B -ntp verify "-Dharness.python=$RUNNER_TEMP/sql/bin/python"
+```
+
+Javaの検査だけなら最後のstepは `run: ./mvnw -B -ntp verify` でよい。PRの依存差分も検査する場合は、上の「PRの依存差分ワークフロー」にある専用ジョブを追加する。

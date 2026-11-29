@@ -1,32 +1,98 @@
 # spring-api-harness
 
-Spring BootのREST APIで採用した規約を、コーディングエージェントと人間が開発中に検証するためのMavenプラグインです。ローカルとCIで同じ検査を実行し、違反箇所、修正指針、終了コードを返します。
+[日本語](README.ja.md)
 
-A Maven plugin for local and CI checks on Java API projects.
+A Maven plugin that checks Spring Boot API conventions during a build. Developers and coding agents get the same rule IDs, findings and build result locally and in CI. The plugin and its analysis libraries stay off the application's runtime classpath.
 
-## 試す
+## Use it in your project
 
-JDK 25で、このリポジトリの `./mvnw verify` を実行してください。プラグイン単体の試験に加えて、Java 8向け、Java 17向け、Spring Boot 4.2.0・Java 25の利用側プロジェクトを実際にビルドします。Java 8・17向けクラスの解析もMavenはJDK 25で起動します。Windowsの入口は `mvnw.cmd verify` です。
+1. **Install the development build.** There is no Maven Central release yet. Use JDK 25. The commands below select the revision tested in PR #1. This installs `0.1.0-SNAPSHOT` into your local Maven repository. On Windows, use `.\mvnw.cmd` in place of `./mvnw`.
 
-別のプロジェクトに導入するには、このリポジトリで `./mvnw install` を実行して開発版をローカルに配置し、利用側の `build/plugins` に [POM設定例](docs/architecture.md) を追加します。利用側のMaven Wrapperも3.10.2以上に設定し、`./mvnw verify` を実行します。
+   ```sh
+   git clone https://github.com/netakiryosuke/spring-api-harness.git
+   cd spring-api-harness
+   git checkout 2df7bbb0bddbbd055586c4d702294f90517f9e99
+   ./mvnw install
+   ```
 
-| Goal | 調べるもの | 出力先（各モジュールのビルドディレクトリ以下） |
+2. **Choose a check in the application POM.** For a layered application, add this plugin under `build/plugins`. Replace `com.example.orders` with the parent package of your application's `domain`, `application`, `infrastructure` and `presentation` packages. The check requires a compiled domain class.
+
+   ```xml
+   <plugin>
+     <groupId>io.github.netakiryosuke</groupId>
+     <artifactId>spring-api-harness-maven-plugin</artifactId>
+     <version>0.1.0-SNAPSHOT</version>
+     <executions>
+       <execution>
+         <id>check-layers</id>
+         <goals><goal>check</goal></goals>
+         <configuration>
+           <ruleSets><ruleSet>layered</ruleSet></ruleSets>
+           <basePackage>com.example.orders</basePackage>
+         </configuration>
+       </execution>
+     </executions>
+   </plugin>
+   ```
+
+3. **Run the application's build.** From the application root, run `./mvnw verify` using Maven Wrapper 3.10.2 and JDK 25. A reference from `domain.Order` to `infrastructure.OrderDao`, for example, fails the build. Inspect `target/spring-api-harness/results.sarif` in the affected module for the rule and diagnostic. Applications targeting Java 8 and 17 are also tested with Maven running on JDK 25.
+
+### Check SQL files
+
+Add this execution under the same plugin's `executions`. For SQL alone, use it as the only execution. Set your SQL dialect and list the files to check, relative to the module's POM.
+
+```xml
+<execution>
+  <id>check-sql</id>
+  <goals><goal>check-resources</goal></goals>
+  <configuration>
+    <resourceSet>sql</resourceSet>
+    <sqlDialect>postgres</sqlDialect>
+    <files><file>src/main/resources/sql/orders.sql</file></files>
+  </configuration>
+</execution>
+```
+
+From the application root on Linux or macOS, install the pinned SQLFluff version and run the check. On Windows, use the virtual environment's `Scripts\python.exe` and the Windows Maven wrapper.
+
+```sh
+python3 -m venv .venv
+.venv/bin/python -m pip install sqlfluff==4.5.0
+./mvnw verify "-Dharness.python=$PWD/.venv/bin/python"
+```
+
+For example, `select a.id FROM accounts AS a;` fails both CP01 (lowercase keyword) and AL06 (one-character table alias). `SELECT accounts.id FROM accounts;` passes both. AL06 checks length, so `accounts AS acc` also passes. The report is in `target/spring-api-harness/sql.sarif`. OpenAPI is a separate opt-in check for projects that maintain a specification. [SQL and OpenAPI configuration](docs/resource-checks.md)
+
+### Goals, results and exceptions
+
+| Goal | Checks or generates | Output under `target/spring-api-harness/` |
 | --- | --- | --- |
-| `check` | `layered` 選択時のDomainから他層への依存 | `spring-api-harness/results.sarif` |
-| `check-diff` | Gitの2コミット間での直接依存の変更 | `spring-api-harness/diff.sarif` |
-| [`check-resources`](docs/resource-checks.md) | 指定したSQLファイル・OpenAPI文書の任意検査 | `spring-api-harness/sql.sarif` または `openapi.sarif` |
-| `catalog` | 同梱の規約と修正指針 | `spring-api-harness/catalog.md` |
+| `check` | Domain dependencies when the `layered` set is selected | `results.sarif` |
+| `check-resources` | Explicitly selected SQL files or OpenAPI documents | `sql.sarif` or `openapi.sarif` |
+| `check-diff` | Direct Maven dependency changes between two full Git commit IDs | `diff.sarif` |
+| `catalog` | Rule IDs, descriptions and remediation guidance | `catalog.md` |
 
-差分は利用側リポジトリのルートで `./mvnw -N spring-api-harness:check-diff -Dharness.base=<base SHA> -Dharness.head=<head SHA>` を実行します。両方に完全なコミットIDを指定してください。このリポジトリで規約カタログを読むには、`./mvnw install` 後に `./mvnw io.github.netakiryosuke:spring-api-harness-maven-plugin:0.1.0-SNAPSHOT:catalog` を実行し、`target/spring-api-harness/catalog.md` を開いてください。SQLの2規約は [CP01・AL06の設定とSQL例](docs/resource-checks.md#cp01とal06をレビューする) から直接確認できます。
+After installation, run `./mvnw io.github.netakiryosuke:spring-api-harness-maven-plugin:0.1.0-SNAPSHOT:catalog` to generate the rule catalog. Run `check-diff` once at the application repository root, with both commits available locally.
 
-エージェントは違反を確認して修正し、準拠が難しい場合だけ、対象と理由を示してチャットで人間に判断を求めます。Domainの依存方向とSQLの2規約は申請不可、直接依存変更は個別申請可です。OpenAPIは仕様書を検査したいプロジェクトの任意機能で、operationId規約はレビューまで暫定的に申請できます。許可できる違反は、人間の承認をエージェントがGit管理の台帳に記録すれば、同じ条件で再実行したときに `WAIVED` として成功できます。マージ制限は利用側のプロジェクト設定です。[例外承認の登録例](docs/ci-governance.md#承認した一件を再実行でも許可する)
+```sh
+./mvnw -N io.github.netakiryosuke:spring-api-harness-maven-plugin:0.1.0-SNAPSHOT:check-diff \
+  "-Dharness.base=$BASE_SHA" "-Dharness.head=$HEAD_SHA"
+```
 
-## 設計とレビュー
+An unresolved blocking finding (`FAIL`) or an analysis error (`ERROR`) fails the build. An explicitly skipped check is recorded as `SKIPPED`. A human can approve an eligible finding in chat or PR review. An agent can record that decision in the version-controlled `.harness/exceptions.json`. Only the matching finding becomes `WAIVED`. New violations still fail. The domain dependency rule and both SQL rules prohibit exceptions. Direct dependency changes allow individual exceptions. The optional OpenAPI operation ID rule currently allows requests pending policy review. [Ledger example](docs/ci-governance.md#承認した一件を再実行でも許可する)
 
-- [残作業と人間のレビュー待ち](docs/mvp.md#レビュー待ちと引き継ぎ)
-- [ローカル開発、CI、例外の扱い](docs/ci-governance.md)
-- [要件とアーキテクチャ](docs/architecture.md)
-- [規約候補の検証方法と限界](docs/rule-design.md)
-- [調査と技術選定](docs/research.md)
+## What runs in CI?
 
-依頼の原文は [PROMPT.md](PROMPT.md) にあります。ライセンスは [MIT](LICENSE) です。
+| Where | What a green build tells you |
+| --- | --- |
+| This repository's [verify workflow](.github/workflows/verify.yml) | The plugin builds and passes its tests. Maven Invoker runs four sample consumer projects in [src/it](src/it), including one expected to fail. A separate job runs real SQLFluff and Spectral against valid and invalid inputs and checks the exit codes and SARIF. On PRs, the workflow also applies the dependency check to this repository's own changes. |
+| Your application's CI | The goals you configure run against your own project. Run the same application `./mvnw verify` command as locally. Until the first Central release, install the plugin on each fresh runner first. Provision SQLFluff when SQL is enabled. The optional dependency-diff action takes the PR base and head SHAs. [Consumer workflow example](docs/ci-governance.md#consumer-workflow-example) |
+
+`src/it` contains integration-test inputs for plugin maintainers. The [resource test script](scripts/test-resources.py) creates its SQL and OpenAPI inputs in a temporary consumer project. Applications only need their own POM configuration, files and selected tools.
+
+## Project documentation
+
+- [Maven Central release guide (Japanese)](docs/releasing.md)
+- [MVP status and decisions pending review](docs/mvp.md#レビュー待ちと引き継ぎ)
+- [Architecture and requirements](docs/architecture.md) · [Rule design](docs/rule-design.md) · [Research](docs/research.md)
+- [Original project brief](PROMPT.md) · [MIT license](LICENSE)
