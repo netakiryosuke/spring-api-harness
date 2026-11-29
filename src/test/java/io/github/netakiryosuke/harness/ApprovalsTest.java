@@ -20,12 +20,14 @@ class ApprovalsTest {
     @TempDir Path directory;
 
     private static final ObjectMapper JSON = new ObjectMapper();
-    private static final String PROJECT = "/checkouts/orders";
+    private static final String PROJECT = "services/orders";
 
     private Approvals approvals(Rule rule, CheckResult.Finding finding) throws Exception {
         String id = finding.fingerprint();
         assertNotNull(id);
-        byte[] data = JSON.writeValueAsBytes(List.of(new Approvals.Entry(PROJECT, rule.id, id, "reviewer", "互換性試験済み")));
+        var entry = new Approvals.Entry(PROJECT, rule.id, finding.file(), finding.target(), id,
+                "accepted", "reviewer", "互換性試験済み");
+        byte[] data = JSON.writeValueAsBytes(new Approvals.Ledger(1, List.of(), List.of(entry)));
         return Approvals.read(new ByteArrayInputStream(data));
     }
 
@@ -50,15 +52,15 @@ class ApprovalsTest {
         assertEquals(1, mixed.findings().stream().filter(f -> f.approval() != null).count());
         Path report = directory.resolve("mixed.sarif");
         assertThrows(MojoFailureException.class,
-                () -> Reports.report(report, List.of(mixed), Map.of(), new SystemStreamLog()));
+                () -> Reports.report(report, List.of(mixed), Map.of(), store, new SystemStreamLog()));
         var results = JSON.readTree(report.toFile()).at("/runs/0/results");
         assertEquals("FAIL", results.get(0).at("/properties/status").asText());
         assertEquals("accepted", results.get(1).at("/suppressions/0/status").asText());
 
         var waived = store.apply(PROJECT, initial);
-        Reports.report(report, List.of(waived), Map.of(), new SystemStreamLog());
+        Reports.report(report, List.of(waived), Map.of(), store, new SystemStreamLog());
         assertEquals("WAIVED", JSON.readTree(report.toFile()).at("/runs/0/properties/status").asText());
-        assertEquals("FAIL", Approvals.read(bytes("[]")).apply(PROJECT, initial).status());
+        assertEquals("FAIL", Approvals.EMPTY.apply(PROJECT, initial).status());
     }
 
     @Test
@@ -77,11 +79,14 @@ class ApprovalsTest {
     @Test
     void neverWaivesHardRuleOrExecutionErrorEvenWithMatchingRecord() throws Exception {
         var hard = new CheckResult.Finding("Order.java", 1, 1, "依存違反")
-                .withFingerprint(Rule.DOMAIN.fingerprint("Order.java", "edge"));
-        var store = approvals(Rule.DOMAIN, hard);
-        var result = store.apply(PROJECT, CheckResult.completed(Rule.DOMAIN, List.of(hard)));
-        assertEquals("FAIL", result.status());
-        assertNull(result.findings().getFirst().approval());
+                .identifiedBy("edge", Rule.DOMAIN.fingerprint("Order.java", "edge"));
+        assertThrows(IOException.class, () -> approvals(Rule.DOMAIN, hard));
+        var store = Approvals.read(bytes("""
+                {"version":1,"nonWaivableRules":["checkstyle.AvoidStarImport"],"exceptions":[]}
+                """));
+        assertFalse(store.waivable(Rule.IMPORTS));
+        assertFalse(store.waivable(Rule.DOMAIN));
+        assertTrue(store.waivable(Rule.DEPENDENCIES));
         assertEquals("ERROR", store.apply(PROJECT, CheckResult.error(Rule.IMPORTS, "解析不能")).status());
     }
 
@@ -116,15 +121,24 @@ class ApprovalsTest {
     }
 
     @Test
-    void missingLedgerLeavesFailureAndAgentOwnedLedgerCannotGrantApproval() throws Exception {
-        var file = directory.resolve("approvals.json");
+    void workingTreeLedgerUsesRepositoryRelativeModuleAndIsReviewable() throws Exception {
+        Files.createDirectory(directory.resolve(".git"));
+        Path module = Files.createDirectories(directory.resolve(PROJECT));
         var finding = new CheckResult.Finding("pom.xml", 0, 0, "lib 1 → 2")
-                .withFingerprint(Rule.DEPENDENCIES.fingerprint("pom.xml", "lib", "1", "2"));
+                .identifiedBy("lib 1 → 2", Rule.DEPENDENCIES.fingerprint("pom.xml", "lib", "1", "2"));
         var check = CheckResult.completed(Rule.DEPENDENCIES, List.of(finding));
-        assertEquals("FAIL", Approvals.load(file, directory).apply(PROJECT, check).status());
-        Files.write(file, JSON.writeValueAsBytes(List.of(new Approvals.Entry(PROJECT, Rule.DEPENDENCIES.id,
-                finding.fingerprint(), "reviewer", "確認済み"))));
-        assertThrows(IOException.class, () -> Approvals.load(file, directory));
+        assertEquals("FAIL", Approvals.workingTree(module).approvals().apply(PROJECT, check).status());
+        var file = directory.resolve(Approvals.FILE);
+        Files.createDirectories(file.getParent());
+        var entry = new Approvals.Entry(PROJECT, Rule.DEPENDENCIES.id, finding.file(), finding.target(),
+                finding.fingerprint(), "false-positive", "reviewer", "確認済み");
+        Files.write(file, JSON.writeValueAsBytes(new Approvals.Ledger(1, List.of(), List.of(entry))));
+        var scope = Approvals.workingTree(module);
+        assertEquals(PROJECT, scope.module());
+        assertEquals("WAIVED", scope.approvals().apply(scope.module(), check).status());
+        assertEquals("FAIL", scope.approvals().apply(".", check).status());
+        Files.write(file, JSON.writeValueAsBytes(new Approvals.Ledger(1, List.of(), List.of(entry, entry))));
+        assertThrows(IOException.class, () -> Approvals.workingTree(module));
     }
 
     private static ByteArrayInputStream bytes(String text) {

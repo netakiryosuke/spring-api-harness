@@ -22,6 +22,14 @@ final class PomDependencies {
     private final Map<String, String> options = new TreeMap<>();
     private final String remainingModel;
 
+    private PomDependencies() {
+        remainingModel = null;
+    }
+
+    static PomDependencies absent() {
+        return new PomDependencies();
+    }
+
     private PomDependencies(Document doc) {
         Element project = doc.getDocumentElement();
         if (!MAVEN.equals(project.getNamespaceURI()) || !"project".equals(project.getLocalName())) {
@@ -82,7 +90,7 @@ final class PomDependencies {
     }
 
     List<CheckResult.Finding> changesTo(String file, PomDependencies after) {
-        if (!remainingModel.equals(after.remainingModel)) {
+        if (remainingModel != null && after.remainingModel != null && !remainingModel.equals(after.remainingModel)) {
             throw new IllegalArgumentException(file + ": 直接依存の範囲外にあるPOM要素が変更されました");
         }
         var changes = new ArrayList<CheckResult.Finding>();
@@ -95,9 +103,10 @@ final class PomDependencies {
                 throw new IllegalArgumentException(file + ": scope、exclusions等が変更されました: " + key);
             }
             if (!java.util.Objects.equals(before, next)) {
-                changes.add(new CheckResult.Finding(file, 0, 0, key + " "
-                        + (before == null ? "(追加前)" : before) + " → " + (next == null ? "(削除)" : next))
-                        .withFingerprint(Rule.DEPENDENCIES.fingerprint(file, key, before, next,
+                String target = key + " "
+                        + (before == null ? "(追加前)" : before) + " → " + (next == null ? "(削除)" : next);
+                changes.add(new CheckResult.Finding(file, 0, 0, target)
+                        .identifiedBy(target, Rule.DEPENDENCIES.fingerprint(file, key, before, next,
                                 options.get(key), after.options.get(key))));
             }
         }

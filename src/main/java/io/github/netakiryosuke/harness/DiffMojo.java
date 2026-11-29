@@ -6,6 +6,7 @@ import org.apache.maven.plugin.MojoFailureException;
 import org.apache.maven.plugins.annotations.Mojo;
 import org.apache.maven.plugins.annotations.Parameter;
 
+import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -22,7 +23,7 @@ public final class DiffMojo extends AbstractMojo {
     private String base;
     @Parameter(property = "harness.head", required = true)
     private String head;
-    @Parameter(defaultValue = "${project.basedir}", readonly = true, required = true)
+    @Parameter(property = "harness.repository", defaultValue = "${project.basedir}", required = true)
     private File directory;
     @Parameter(defaultValue = "${project.build.directory}", readonly = true, required = true)
     private File buildDirectory;
@@ -32,6 +33,7 @@ public final class DiffMojo extends AbstractMojo {
         var inputs = new TreeMap<String, String>();
         var findings = new ArrayList<CheckResult.Finding>();
         CheckResult result;
+        Approvals approvals = Approvals.EMPTY;
         Path root = directory.toPath();
         try {
             root = Path.of(string(git(root, "rev-parse", "--show-toplevel")).stripTrailing());
@@ -52,16 +54,23 @@ public final class DiffMojo extends AbstractMojo {
             }
             String from = ancestors.getFirst();
             inputs.put("mergeBase", from);
-            String names = string(git(root, "diff", "--no-renames", "--name-only", "-z", from, head, "--"));
-            for (String name : names.split("\u0000")) {
-                if (name.equals("pom.xml") || name.endsWith("/pom.xml")) {
-                    var oldPom = PomDependencies.read(git(root, "show", from + ":" + name));
-                    var newPom = PomDependencies.read(git(root, "show", head + ":" + name));
-                    findings.addAll(oldPom.changesTo(name, newPom));
-                } else if (name.startsWith(".mvn/") || name.startsWith(".github/workflows/")
-                        || name.equals("mvnw") || name.equals("mvnw.cmd")) {
-                    throw new IllegalArgumentException("検証・ビルド設定の変更を確認してください: " + name);
+            approvals = approvalsAt(root, head);
+            String names = string(git(root, "diff", "--no-renames", "--name-status", "-z", from, head, "--"));
+            String[] paths = names.split("\u0000");
+            for (int i = 0; !names.isEmpty() && i < paths.length; i += 2) {
+                String status = paths[i];
+                String name = paths[i + 1];
+                if (!(name.equals("pom.xml") || name.endsWith("/pom.xml"))) {
+                    continue;
                 }
+                if (!List.of("A", "M", "D").contains(status)) {
+                    throw new IOException("POMの変更種別を比較できません: " + status + " " + name);
+                }
+                var oldPom = status.equals("A") ? PomDependencies.absent()
+                        : PomDependencies.read(blob(root, from, name));
+                var newPom = status.equals("D") ? PomDependencies.absent()
+                        : PomDependencies.read(blob(root, head, name));
+                findings.addAll(oldPom.changesTo(name, newPom));
             }
             result = CheckResult.completed(Rule.DEPENDENCIES, findings);
         } catch (InterruptedException e) {
@@ -70,8 +79,31 @@ public final class DiffMojo extends AbstractMojo {
         } catch (Exception e) {
             result = CheckResult.error(Rule.DEPENDENCIES, e.toString());
         }
+        var scope = new Approvals.Scope(".", approvals);
         Reports.finish(buildDirectory.toPath().resolve(Reports.DIRECTORY).resolve("diff.sarif"),
-                List.of(result), inputs, root, getLog());
+                List.of(result), inputs, () -> scope, getLog());
+    }
+
+    private static Approvals approvalsAt(Path root, String sha) throws IOException, InterruptedException {
+        String parent = string(git(root, "ls-tree", sha, "--", ".harness"));
+        if (parent.isEmpty()) {
+            return Approvals.EMPTY;
+        }
+        if (!parent.startsWith("040000 tree ")) {
+            throw new IOException(".harnessにはGitディレクトリが必要です");
+        }
+        if (string(git(root, "ls-tree", sha, "--", Approvals.FILE)).isEmpty()) {
+            return Approvals.EMPTY;
+        }
+        return Approvals.read(new ByteArrayInputStream(blob(root, sha, Approvals.FILE)));
+    }
+
+    private static byte[] blob(Path root, String sha, String name) throws IOException, InterruptedException {
+        var entry = string(git(root, "--literal-pathspecs", "ls-tree", sha, "--", name));
+        if (!entry.startsWith("100644 blob ") && !entry.startsWith("100755 blob ")) {
+            throw new IOException("通常ファイルが必要です: " + name);
+        }
+        return git(root, "show", sha + ":" + name);
     }
 
     private static byte[] git(Path root, String... args) throws IOException, InterruptedException {

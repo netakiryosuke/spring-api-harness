@@ -72,7 +72,7 @@ public final class CheckMojo extends AbstractMojo {
         } catch (IllegalArgumentException e) {
             results.add(CheckResult.error(Rule.IMPORTS, e.toString()));
         }
-        Reports.finish(build.resolve(Reports.DIRECTORY).resolve("results.sarif"), results, inputs, base, getLog());
+        Reports.finish(build.resolve(Reports.DIRECTORY).resolve("results.sarif"), results, inputs, () -> Approvals.workingTree(base), getLog());
     }
 
     private List<Path> sources(List<Path> roots) throws IOException {

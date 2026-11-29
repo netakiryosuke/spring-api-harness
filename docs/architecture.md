@@ -67,6 +67,6 @@ POMだけの親モジュールのクラス検査はSKIPPEDと記録し、親自�
 | ERROR | 必要入力の欠落、対象解決失敗、解析器・出力・承認照会の障害など | 必ず失敗。例外承認の対象外 |
 | SKIPPED | 承認された設定で無効、または宣言済みの適用範囲外 | 理由を表示。必須の検査が未実行ならERROR |
 
-全体は「ERRORあり → 異常終了、未承認blockingあり → 規約違反で終了、それ以外 → 成功」。WAIVEDやSKIPPED件数をPASSに加算しない。有効規約が一つもない必須プロファイル、対象パッケージの指定ミスによる0クラスはERRORとする。ローカルでは保護された台帳を読み、ネットワークなしで個別の承認を再評価する。入力がない場合は未承認とする。[承認登録と再実行](ci-governance.md)
+全体は「ERRORあり → 異常終了、未承認blockingあり → 規約違反で終了、それ以外 → 成功」。WAIVEDやSKIPPED件数をPASSに加算しない。有効規約が一つもない必須プロファイル、対象パッケージの指定ミスによる0クラスはERRORとする。ローカルではGitルートの台帳を読み、ネットワークなしで個別の承認を再評価する。入力がない場合は未承認とする。[承認登録と再実行](ci-governance.md)
 
 SARIF 2.1.0を機械可読の公開形式にする。エンジンごとのrunに `tool.driver.rules`、`results[].ruleId`、相対URI、実際に得られたregion、安定した `partialFingerprints` を載せる。例外は `suppressions`（external、accepted）と承認参照を添える。ツール異常は `invocations[].executionSuccessful` と通知に記録する。規約ごとの実行状態と件数はrunの `properties` に置き、位置のない違反に架空の行番号を付けない。SARIF閲覧サービスへの送信は合否判定に不要。[SARIF 2.1.0](https://docs.oasis-open.org/sarif/sarif/v2.1.0/os/sarif-v2.1.0-os.html)

@@ -15,14 +15,23 @@ public final class CatalogMojo extends AbstractMojo {
     @Parameter(defaultValue = "${project.build.directory}", readonly = true, required = true)
     private File buildDirectory;
 
+    @Parameter(defaultValue = "${project.basedir}", readonly = true, required = true)
+    private File directory;
+
     @Override
     public void execute() throws MojoExecutionException {
+        Approvals policy;
+        try {
+            policy = Approvals.workingTree(directory.toPath()).approvals();
+        } catch (IOException e) {
+            throw new MojoExecutionException("例外台帳を読み込めません", e);
+        }
         var text = new StringBuilder("# 規約一覧\n");
         for (var rule : Rule.values()) {
             text.append("\n## ").append(rule.id).append("\n\n")
                     .append(rule.description).append("。").append(rule.guidance).append("\n\n")
                     .append("規約セット: ").append(rule.set).append(" / 検証手段: ").append(rule.tool)
-                    .append(" / 例外申請: ").append(rule.waivable ? "可" : "不可").append('\n');
+                    .append(" / 例外申請: ").append(policy.waivable(rule) ? "可" : "不可").append('\n');
         }
         var path = buildDirectory.toPath().resolve(Reports.DIRECTORY).resolve("catalog.md");
         try {

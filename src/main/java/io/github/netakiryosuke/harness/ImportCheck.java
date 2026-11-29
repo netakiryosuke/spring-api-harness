@@ -65,7 +65,7 @@ final class ImportCheck implements AuditListener {
         // 行・列は同じ解析結果のASTとの照合だけに使い、承認の識別子には含めない。
         String subject = imports.computeIfAbsent(source, ImportCheck::importSubjects).get(
                 new Position(event.getLine(), event.getViolation().getColumnCharIndex()));
-        findings.add(subject == null ? finding : finding.withFingerprint(Rule.IMPORTS.fingerprint(path, subject)));
+        findings.add(subject == null ? finding : finding.identifiedBy(subject, Rule.IMPORTS.fingerprint(path, subject)));
     }
 
     private static Map<Position, String> importSubjects(Path source) {

@@ -7,11 +7,11 @@ import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
 
 enum Rule {
-    IMPORTS("java", "checkstyle.AvoidStarImport", "Checkstyle", true, 1, "ワイルドカードimportを禁止する",
+    IMPORTS("java", "checkstyle.AvoidStarImport", "Checkstyle", 1, "ワイルドカードimportを禁止する",
             "使用する型またはstaticメンバーを個別にimportしてください。"),
     DOMAIN("layered", "layered.domain-dependency", "ArchUnit", false, 1, "Domainから他のアプリケーション層への静的依存を禁止する",
             "Domainが必要とするインターフェースをDomain側に置き、実装を外側の層に移してください。"),
-    DEPENDENCIES("dependencies", "maven.direct-dependency-change", "Git / Maven POM", true, 1, "直接依存の変更には個別承認を要する",
+    DEPENDENCIES("dependencies", "maven.direct-dependency-change", "Git / Maven POM", 1, "直接依存の変更には個別承認を要する",
             "依存変更を確認し、必要な場合は対象の座標と変更理由をレビューに提示してください。");
 
     final String set;
@@ -21,6 +21,11 @@ enum Rule {
     final int revision;
     final String description;
     final String guidance;
+
+    // 未レビューの規約は個別申請を許す。確定した禁止規約だけ明示して上書きする。
+    Rule(String set, String id, String tool, int revision, String description, String guidance) {
+        this(set, id, tool, true, revision, description, guidance);
+    }
 
     Rule(String set, String id, String tool, boolean waivable, int revision, String description, String guidance) {
         this.set = set;

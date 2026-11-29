@@ -21,24 +21,28 @@ final class Reports {
     private static final ObjectMapper JSON = new ObjectMapper();
     static final String DIRECTORY = "spring-api-harness";
 
-    static void finish(Path output, List<CheckResult> checks, Map<String, String> inputs, Path project, Log log)
-            throws MojoExecutionException, MojoFailureException {
-        if (checks.stream().anyMatch(c -> c.rule().waivable && "FAIL".equals(c.status()))) {
-            try {
-                String scope = project.toRealPath().toString();
-                var approvals = Approvals.load();
-                inputs = new TreeMap<>(inputs);
-                inputs.put("approvalProject", scope);
-                checks = checks.stream().map(c -> approvals.apply(scope, c)).toList();
-            } catch (IOException e) {
-                checks = checks.stream().map(c -> c.rule().waivable && "FAIL".equals(c.status())
-                        ? new CheckResult(c.rule(), "ERROR", c.findings(), e.toString()) : c).toList();
-            }
-        }
-        report(output, checks, inputs, log);
+    @FunctionalInterface
+    interface ApprovalSource {
+        Approvals.Scope load() throws IOException;
     }
 
-    static void report(Path output, List<CheckResult> checks, Map<String, String> inputs, Log log)
+    static void finish(Path output, List<CheckResult> checks, Map<String, String> inputs,
+                       ApprovalSource source, Log log) throws MojoExecutionException, MojoFailureException {
+        Approvals approvals = Approvals.EMPTY;
+        try {
+            var scope = source.load();
+            approvals = scope.approvals();
+            inputs = new TreeMap<>(inputs);
+            inputs.put("approvalModule", scope.module());
+            checks = checks.stream().map(c -> scope.approvals().apply(scope.module(), c)).toList();
+        } catch (IOException e) {
+            checks = checks.stream().map(c -> new CheckResult(c.rule(), "ERROR", c.findings(),
+                    e + (c.reason().isEmpty() ? "" : " / " + c.reason()))).toList();
+        }
+        report(output, checks, inputs, approvals, log);
+    }
+
+    static void report(Path output, List<CheckResult> checks, Map<String, String> inputs, Approvals approvals, Log log)
             throws MojoExecutionException, MojoFailureException {
         var report = JSON.createObjectNode().put("version", "2.1.0");
         var runs = report.putArray("runs");
@@ -46,7 +50,7 @@ final class Reports {
             var run = runs.addObject();
             var driver = run.putObject("tool").putObject("driver").put("name", check.rule().tool);
             var definition = driver.putArray("rules").addObject().put("id", check.rule().id);
-            definition.putObject("properties").put("waivable", check.rule().waivable)
+            definition.putObject("properties").put("waivable", approvals.waivable(check.rule()))
                     .put("revision", check.rule().revision);
             definition.putObject("shortDescription").put("text", check.rule().description);
             definition.putObject("help").put("text", check.rule().guidance);
@@ -64,18 +68,20 @@ final class Reports {
                 if (!finding.file().isEmpty()) {
                     location(result, finding);
                 }
-                boolean eligible = check.rule().waivable && finding.fingerprint() != null
+                boolean eligible = approvals.waivable(check.rule()) && finding.fingerprint() != null
                         && !"ERROR".equals(check.status());
                 var detail = result.putObject("properties").put("waivable", eligible);
                 String diagnostic = check.rule().id + " " + finding.file() + " " + finding.message();
                 if (eligible) {
+                    detail.put("file", finding.file()).put("target", finding.target());
                     result.putObject("partialFingerprints").put("harnessFinding/v1", finding.fingerprint());
                 }
                 if (eligible && finding.approval() != null) {
                     var approval = finding.approval();
                     result.putArray("suppressions").addObject().put("kind", "external")
                             .put("status", "accepted").put("justification", approval.reason())
-                            .putObject("properties").put("approvedBy", approval.approvedBy());
+                            .putObject("properties").put("approvedBy", approval.approvedBy())
+                            .put("disposition", approval.disposition());
                     detail.put("status", "WAIVED");
                     log.info("WAIVED " + diagnostic + " (" + approval.approvedBy() + ")");
                 } else {
