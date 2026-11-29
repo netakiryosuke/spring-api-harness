@@ -1,5 +1,76 @@
 {
   "version": 1,
   "nonWaivableRules": [],
-  "exceptions": []
+  "exceptions": [
+    {
+      "module": ".",
+      "ruleId": "maven.direct-dependency-change",
+      "file": "pom.xml",
+      "target": "com.tngtech.archunit:archunit:jar: (追加前) → 1.5.1",
+      "fingerprint": "469fff039d0e2c5023da0be4c0695b112c28355f1da238951645f539ec3a078a",
+      "disposition": "accepted",
+      "approvedBy": "リポジトリ利用者（チャットで承認）",
+      "reason": "Domainから他層への依存を検査するため。 2026-11-29に安定版と動作を確認し、今回の追加を承認。"
+    },
+    {
+      "module": ".",
+      "ruleId": "maven.direct-dependency-change",
+      "file": "pom.xml",
+      "target": "org.apache.maven.plugin-tools:maven-plugin-annotations:jar: (追加前) → 3.16.0",
+      "fingerprint": "d7be013581ff7c4da9facd63743ae7c68660d94d1a9cf64792ae89b19a591be6",
+      "disposition": "accepted",
+      "approvedBy": "リポジトリ利用者（チャットで承認）",
+      "reason": "検査Goalの記述子を生成するため。providedスコープ。 2026-11-29に安定版と動作を確認し、今回の追加を承認。"
+    },
+    {
+      "module": ".",
+      "ruleId": "maven.direct-dependency-change",
+      "file": "pom.xml",
+      "target": "org.apache.maven:maven-core:jar: (追加前) → 3.10.2",
+      "fingerprint": "cadf7f13bf1638e1732e2a7f4694c90399f1beebf441c5a4b8e5be9d37d3c456",
+      "disposition": "accepted",
+      "approvedBy": "リポジトリ利用者（チャットで承認）",
+      "reason": "コンパイル対象・出力先をMavenProjectから取得するため。providedスコープ。 2026-11-29に安定版と動作を確認し、今回の追加を承認。"
+    },
+    {
+      "module": ".",
+      "ruleId": "maven.direct-dependency-change",
+      "file": "pom.xml",
+      "target": "org.apache.maven:maven-plugin-api:jar: (追加前) → 3.10.2",
+      "fingerprint": "9e05ac693752d8e9de8e5b6269aa39987e49ce35ef0f2ccf4178b000fe667875",
+      "disposition": "accepted",
+      "approvedBy": "リポジトリ利用者（チャットで承認）",
+      "reason": "MojoをMavenライフサイクルから起動するため。providedスコープ。 2026-11-29に安定版と動作を確認し、今回の追加を承認。"
+    },
+    {
+      "module": ".",
+      "ruleId": "maven.direct-dependency-change",
+      "file": "pom.xml",
+      "target": "org.junit.jupiter:junit-jupiter:jar: (追加前) → 6.1.3",
+      "fingerprint": "cbbd3579f34a19b62e16a14daf5ee221af33e93fb6f63a50bf76559edf294e7c",
+      "disposition": "accepted",
+      "approvedBy": "リポジトリ利用者（チャットで承認）",
+      "reason": "品質ゲートの単体試験を実行するため。testスコープ。 2026-11-29に安定版と動作を確認し、今回の追加を承認。"
+    },
+    {
+      "module": ".",
+      "ruleId": "maven.direct-dependency-change",
+      "file": "pom.xml",
+      "target": "tools.jackson.core:jackson-databind:jar: (追加前) → 3.3.0",
+      "fingerprint": "a072bdf267513cbeac344e25718cbf538244fcc3efe8e81023df44925b9e90d0",
+      "disposition": "accepted",
+      "approvedBy": "リポジトリ利用者（チャットで承認）",
+      "reason": "承認台帳の厳格な読み取りとSARIFの入出力に使用するため。 2026-11-29に安定版と動作を確認し、今回の追加を承認。"
+    },
+    {
+      "module": ".",
+      "ruleId": "maven.direct-dependency-change",
+      "file": "src/it/spring-boot/pom.xml",
+      "target": "org.springframework.boot:spring-boot-starter-validation:jar: (追加前) → (managed)",
+      "fingerprint": "27b9d894ccef63b5a05a9b8d0b180c80bea87f25d1ab8fb40f77829d1027a42a",
+      "disposition": "accepted",
+      "approvedBy": "リポジトリ利用者（チャットで承認）",
+      "reason": "DomainでBean Validationを使用する利用側の統合試験用。Bootの親POMから4.2.0が解決されることを確認。 2026-11-29に安定版と動作を確認し、今回の追加を承認。"
+    }
+  ]
 }
