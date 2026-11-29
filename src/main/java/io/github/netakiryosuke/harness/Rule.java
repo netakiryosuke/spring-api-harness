@@ -11,10 +11,10 @@ enum Rule {
             "Domainが必要とするインターフェースをDomain側に置き、実装を外側の層に移してください。"),
     DEPENDENCIES("dependencies", "maven.direct-dependency-change", "Git / Maven POM", 2, "直接依存の変更には個別承認を要する",
             "依存変更を確認し、必要な場合は対象の座標と変更理由をレビューに提示してください。"),
-    KEYWORDS("sql", "sqlfluff.CP01", "SQLFluff", 1, "SQLキーワードを大文字にする",
+    KEYWORDS("sql", "sqlfluff.CP01", "SQLFluff", false, 1, "SQLキーワードを大文字にする",
             "キーワードを大文字にしてください。"),
-    ALIASES("sql", "sqlfluff.AL06", "SQLFluff", 1, "明示した表別名を2文字以上にする",
-            "参照箇所を含めて表別名を変更してください。"),
+    ALIASES("sql", "sqlfluff.AL06", "SQLFluff", false, 1, "明示した表別名を2文字以上にする",
+            "表名を省略せずに参照してください。自己結合で区別が必要な場合は、役割の分かる別名を使ってください。"),
     OPERATION_ID("openapi", "spectral.operation-operationId", "Spectral", 1, "各API操作にoperationIdを付ける",
             "該当する操作にoperationIdを追加してください。");
 

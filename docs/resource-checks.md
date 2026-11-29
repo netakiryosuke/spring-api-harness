@@ -7,9 +7,17 @@
 | 規約と公式説明 | このハーネスでの設定 | 違反例 → 準拠例 |
 | --- | --- | --- |
 | [CP01 · capitalisation.keywords](https://docs.sqlfluff.com/en/stable/reference/rules/capitalisation#cp01) | `capitalisation_policy = upper`。SQLキーワードを大文字にする | `select id from orders` → `SELECT id FROM orders` |
-| [AL06 · aliasing.length](https://docs.sqlfluff.com/en/stable/reference/rules/aliasing#al06) | `min_alias_length = 2`。表に別名を付ける場合は2文字以上にする | `FROM orders AS o` → `FROM orders AS ord`。別名を省いた `FROM orders` も可 |
+| [AL06 · aliasing.length](https://docs.sqlfluff.com/en/stable/reference/rules/aliasing#al06) | `min_alias_length = 2`。表に別名を付ける場合は2文字以上にする | `FROM orders AS o` → `FROM orders`。明示するなら `FROM orders AS orders` |
 
-両規約の例外申請は暫定的に可能。対象のSQLと理由を見て人間が個別に判断する。[レビュー待ち一覧](mvp.md#継続して追跡する項目)
+SQL検査を有効にした場合、CP01とAL06の違反は例外申請不可。以前の台帳にSQLの個別承認があれば、その記録を取り除いて再検証する。申請不可の規約の承認が残る台帳はERRORになる。
+
+表名は省略せず、そのまま参照することを推奨する。たとえば `SELECT orders.id FROM orders` と書ける。自己結合では `employees AS employee` と `employees AS manager` のように役割を区別できる別名を使う。AL06が機械的に調べるのは長さで、`orders AS ord` は通る。SQLFluffのAL07を有効にすると `orders AS orders` まで違反になるため、表名との一致は修正指針に置く。[SQLFluffのAL06](https://docs.sqlfluff.com/en/stable/reference/rules/aliasing#al06)・[AL07](https://docs.sqlfluff.com/en/stable/reference/rules/aliasing#al07)
+
+## OpenAPIを使う場合
+
+OpenAPIは任意。API仕様書をクライアント生成や利用者向けのドキュメントに使うプロジェクトで、仕様書を検査したいときに有効にする。仕様書を管理していないプロジェクトでは `openapi` のexecutionを省略でき、JavaやSQLの検査にNode.jsは不要。
+
+現行の検査は仕様書の構造と各操作の `operationId` の有無を調べる。OpenAPI仕様では `operationId` は任意で、指定時にはAPI内で一意であることを求める。すべての操作にIDを付けることはこの検査で採用した方針。Controllerの実レスポンスとの一致は別途契約テストで確認する。[OpenAPI 3.1のOperation Object](https://spec.openapis.org/oas/v3.1.1.html#operation-object)
 
 ## Mavenで有効にする
 
@@ -37,5 +45,5 @@
 
 - SQLは専用のPython環境に `pip install sqlfluff==4.5.0` で導入し、`-Dharness.python=<Python実行ファイルの絶対パス>` を渡す。方言を明示する。必要ならexecutionの `<resourceRules><resourceRule>sqlfluff.CP01</resourceRule></resourceRules>` のように絞れる。生のSQLファイルを対象にしており、構文解析不能やインライン設定の変更はERRORになる。[SQLFluffの規約](https://docs.sqlfluff.com/en/stable/reference/rules/)
 - OpenAPIはNode.jsと `npm install --prefix <ツール用ディレクトリ> --ignore-scripts @stoplight/spectral-cli@6.17.1` で準備する。`-Dharness.spectralPackage=<ツール用ディレクトリ>/node_modules/@stoplight/spectral-cli/package.json` に絶対パスを渡す。OpenAPI 3.0・3.1の単一JSON/YAML文書について、Spectralの標準規約で各操作のoperationIdを確認する。スキーマや参照解決の失敗はERROR。外部ファイル・URL参照は検査対象外としてERRORを返す。実装との一致は将来の契約テストで扱う。[Spectral](https://github.com/stoplightio/spectral)
-- 利用側の `./mvnw verify` から起動し、`target/spring-api-harness/sql.sarif` と `openapi.sarif` を生成する。例外はJava・依存差分と同じ台帳でレビューする。初版では同一ファイルの別のSQL・別操作に承認が波及しないよう、対象ファイルの内容も指紋に含めた。改行コード以外の編集では再承認が必要になる。
+- 利用側の `./mvnw verify` から起動し、`target/spring-api-harness/sql.sarif` と `openapi.sarif` を生成する。OpenAPIの個別承認は依存差分と同じ台帳でレビューする。別の操作に承認が波及しないよう、指紋には対象ファイルの内容も含めている。改行コード以外の編集では再承認が必要になる。
 - 実ツールを使う回帰試験はプラグインをローカルにインストール後、Linuxで `python3 scripts/test-resources.py <Python実行ファイル> <Spectralのpackage.json>` から実行できる。通常のJava試験とは独立したCIジョブでも実行する。利用側で再現環境を固定する場合はPythonとNode.jsの推移依存もロックする。

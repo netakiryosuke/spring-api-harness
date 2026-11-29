@@ -45,19 +45,19 @@ def exercise(project, python, spectral):
 
     sql = project / "query.sql"
     configure(project, "sql", sql.name)
-    sql.write_text("SELECT ab.id FROM accounts AS ab;", encoding="utf-8")
+    sql.write_text("""SELECT accounts.id FROM accounts;
+SELECT accounts.id FROM accounts AS accounts;
+SELECT buyer.id FROM accounts AS buyer JOIN accounts AS seller ON buyer.id = seller.id;
+""", encoding="utf-8")
     check("sql", {SQL: "PASS", ALIAS: "PASS"})
     sql.write_text("select a.id FROM accounts AS a; -- noqa\n", encoding="utf-8")
     report = check("sql", {SQL: "FAIL", ALIAS: "FAIL"})
-    finding, = report[0]["results"]
-    entry = dict(module=".", ruleId=SQL, file=finding["properties"]["file"], target=finding["properties"]["target"],
-                 fingerprint=finding["partialFingerprints"]["harnessFinding/v1"],
-                 disposition="accepted", approvedBy="Fixture", reason="Integration test")
-    ledger = project / ".harness" / "exceptions.json"
-    ledger.parent.mkdir()
-    ledger.write_text(json.dumps({"version": 1, "exceptions": [entry]}), encoding="utf-8")
-    check("sql", {SQL: "WAIVED", ALIAS: "FAIL"})
-    sql.write_text("select ab.id FROM accounts AS ab;", encoding="utf-8")
+    for rule_run in report:
+        assert rule_run["tool"]["driver"]["rules"][0]["properties"]["waivable"] is False
+        finding, = rule_run["results"]
+        assert finding["properties"]["waivable"] is False
+        assert "partialFingerprints" not in finding and "suppressions" not in finding
+    sql.write_text("select ord.id FROM orders AS ord;", encoding="utf-8")
     check("sql", {SQL: "FAIL", ALIAS: "PASS"})
     sql.write_text("SELECT FROM )", encoding="utf-8")
     check("sql", {SQL: "ERROR", ALIAS: "ERROR"})
@@ -75,6 +75,17 @@ paths:
     spec.write_text(valid, encoding="utf-8")
     check("openapi", {OAS: "PASS"})
     spec.write_text(valid.replace("      operationId: getOrders\n", ""), encoding="utf-8")
+    run_with_violation, = check("openapi", {OAS: "FAIL"})
+    finding, = run_with_violation["results"]
+    entry = dict(module=run_with_violation["properties"]["approvalModule"], ruleId=OAS,
+                 file=finding["properties"]["file"], target=finding["properties"]["target"],
+                 fingerprint=finding["partialFingerprints"]["harnessFinding/v1"],
+                 disposition="accepted", approvedBy="Fixture", reason="Integration test")
+    ledger = project / ".harness" / "exceptions.json"
+    ledger.parent.mkdir()
+    ledger.write_text(json.dumps({"version": 1, "exceptions": [entry]}), encoding="utf-8")
+    check("openapi", {OAS: "WAIVED"})
+    spec.write_text(spec.read_text(encoding="utf-8").replace("/orders", "/accounts"), encoding="utf-8")
     check("openapi", {OAS: "FAIL"})
     spec.write_text(valid.replace("    get:", "    $ref: './absent.yaml#/orders'\n    get:"), encoding="utf-8")
     check("openapi", {OAS: "ERROR"})

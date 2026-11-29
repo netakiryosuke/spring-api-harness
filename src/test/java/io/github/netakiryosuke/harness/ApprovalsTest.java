@@ -58,13 +58,17 @@ class ApprovalsTest {
 
     @Test
     void neverWaivesHardRuleOrExecutionErrorEvenWithMatchingRecord() throws Exception {
-        var hard = new CheckResult.Finding("Order.java", 1, 1, "依存違反")
-                .identifiedBy("edge", Rule.DOMAIN.fingerprint("Order.java", "edge"));
-        assertThrows(IOException.class, () -> approvals(Rule.DOMAIN, hard));
+        for (Rule rule : List.of(Rule.DOMAIN, Rule.KEYWORDS, Rule.ALIASES)) {
+            assertFalse(Approvals.EMPTY.waivable(rule));
+            var diagnostic = new CheckResult.Finding("fixture", 1, 1, rule.description)
+                    .identifiedBy("target", rule.fingerprint("fixture", "target"));
+            assertThrows(IOException.class, () -> approvals(rule, diagnostic));
+        }
         var store = Approvals.read(bytes("""
-                {"version":1,"nonWaivableRules":["sqlfluff.CP01"],"exceptions":[]}
+                {"version":1,"nonWaivableRules":["spectral.operation-operationId"],"exceptions":[]}
                 """));
-        assertFalse(store.waivable(Rule.KEYWORDS));
+        assertTrue(Approvals.EMPTY.waivable(Rule.OPERATION_ID));
+        assertFalse(store.waivable(Rule.OPERATION_ID));
         assertFalse(store.waivable(Rule.DOMAIN));
         assertTrue(store.waivable(Rule.DEPENDENCIES));
         assertEquals("ERROR", store.apply(PROJECT, CheckResult.error(Rule.KEYWORDS, "解析不能")).status());

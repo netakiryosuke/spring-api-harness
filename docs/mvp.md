@@ -23,7 +23,7 @@ Maven実行環境はJDK 25を優先する。Java 17・8は検査対象として�
 ## 例外承認の合意事項
 
 - 人間が承認した違反は、以後の検証でも同一の対象・条件ならWAIVEDとして扱う。他の違反やERRORは引き続きビルドを失敗させる。
-- Domainの依存方向は申請不可、直接依存の変更は個別申請可で合意済み。SQL・OpenAPIの規約はレビューまで暫定的に申請できる。申請可能でも個々の違反を許すには人間の判断が必要。
+- Domainの依存方向、SQLキーワードの大文字、表別名の最短長は申請不可。直接依存変更は個別申請可。OpenAPIのoperationId規約はレビューまで暫定的に申請できる。申請可能でも個々の違反を許すには人間の判断が必要。
 - 人間がチャットやPRで承認した対象を、エージェントがリポジトリの台帳に転記できる。[登録手順と失効条件](ci-governance.md)
 
 ## 動作確認の記録
@@ -31,7 +31,7 @@ Maven実行環境はJDK 25を優先する。Java 17・8は検査対象として�
 - PR差分用のActionと同じコマンドを `python3 scripts/test-pr-dependencies.py` で検証した（事前に `./mvnw -Dinvoker.skip install`）。別クローンでも承認済みAだけなら成功し、B追加・Aの再変更・承認撤回で失敗する。未コミットの台帳、壊れた台帳、浅い履歴も試験する。
 - Linux（Corretto 25）とWindowsネイティブ（Temurin 25.0.5.1）で、それぞれ `./mvnw verify` と `mvnw.cmd verify` が成功。4つの利用側ビルドを実行し、独自の `java/main`・クラス出力パスを持つリアクターで親はSKIPPED、両モジュールのワイルドカードimportを許容し、Domainの検査を実行することを確認した。
 
-- 任意のSQL・OpenAPI検査は実ツールで確認。SQL二規約のうち一件を承認しても別の規約違反はFAILとなる。SQLの構文エラーとOpenAPIの外部参照はERRORになる。[設定と再現手順](resource-checks.md)
+- 任意のSQL・OpenAPI検査は実ツールで確認。SQLの両規約は申請不可として違反を報告し、OpenAPIの承認は対象の操作を変更すると失効する。SQLの構文エラーとOpenAPIの外部参照はERRORになる。[設定と再現手順](resource-checks.md)
 
 ## レビュー待ちと引き継ぎ
 
@@ -53,7 +53,7 @@ Maven実行環境はJDK 25を優先する。Java 17・8は検査対象として�
 
 | 担当 | 残っている判断・作業 | 完了の目安 |
 | --- | --- | --- |
-| 利用者 | 暫定的に申請可能な3規約（[SQLキーワードの大文字・表別名の長さ](resource-checks.md#cp01とal06をレビューする)、OpenAPIのoperationId）のうち、申請不可にするものがあるか | 禁止にする規約IDを特定し、組織固有なら `nonWaivableRules`、共通方針なら規約定義に反映 |
+| 利用者 | OpenAPI検査を採用する場合の `spectral.operation-operationId` の例外可否 | 現在は暫定的に申請可。OpenAPIを使用しない利用側にはこの判断は不要 |
 | 利用者 | 実際の例外申請があった場合、その違反・理由を確認 | 同意を記録するか、実装修正を指示。規約自体に不備があれば規約変更として扱う |
 | 開発・利用者 | SQL/OpenAPIの対象拡大と追加のDDD規約 | 任意検査を既定にするか、外部参照・埋め込みSQLの範囲、Entity/VO/Repositoryを識別するマーカーを決める |
 | 開発 | GitHubホストのCIで初回実行結果を確認 | pushまたはPR後にLinux・Windowsと依存差分ジョブを確認 |
