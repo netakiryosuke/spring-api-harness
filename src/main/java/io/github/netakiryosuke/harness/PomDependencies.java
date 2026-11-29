@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 final class PomDependencies {
@@ -37,14 +38,14 @@ final class PomDependencies {
         }
         Element dependencies = child(project, "dependencies");
         Element properties = child(project, "properties");
-        var versionProperties = new TreeSet<String>();
+        TreeSet<String> versionProperties = new TreeSet<>();
         if (dependencies != null) {
             for (Element dependency : children(dependencies)) {
                 if (!named(dependency, "dependency")) {
                     throw new IllegalArgumentException("未知のdependencies子要素");
                 }
                 String version = value(dependency, "version", "(managed)");
-                var match = PROPERTY.matcher(version);
+                Matcher match = PROPERTY.matcher(version);
                 if (match.matches()) {
                     String key = match.group(1);
                     versionProperties.add(key);
@@ -67,20 +68,20 @@ final class PomDependencies {
             project.removeChild(dependencies);
         }
         // 親・BOM・プロファイルが変わったときは、未解決の版を同一だと判定できない。
-        var context = new StringBuilder();
+        StringBuilder context = new StringBuilder();
         for (String name : List.of("parent", "dependencyManagement", "profiles")) {
             Element element = child(project, name);
             if (element != null) {
                 token(context, canonical(element));
             }
         }
-        var requiredProperties = new TreeSet<String>();
+        TreeSet<String> requiredProperties = new TreeSet<>();
         collectProperties(context.toString(), requiredProperties);
         options.values().forEach(value -> collectProperties(value, requiredProperties));
         String model = canonical(project);
         versionProperties.stream().filter(key -> model.contains("${" + key + "}")).forEach(requiredProperties::add);
-        var shared = new TreeMap<String, String>();
-        var visited = new TreeSet<String>();
+        TreeMap<String, String> shared = new TreeMap<>();
+        TreeSet<String> visited = new TreeSet<>();
         while (!requiredProperties.isEmpty()) {
             String key = requiredProperties.pollFirst();
             if (visited.add(key)) {
@@ -101,7 +102,7 @@ final class PomDependencies {
     }
 
     static PomDependencies read(byte[] bytes) throws Exception {
-        var factory = DocumentBuilderFactory.newInstance();
+        DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
         factory.setNamespaceAware(true);
         factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
         factory.setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD, "");
@@ -113,8 +114,8 @@ final class PomDependencies {
         if (dependencyContext != null && after.dependencyContext != null && !dependencyContext.equals(after.dependencyContext)) {
             throw new IllegalArgumentException(file + ": 親・BOM・プロファイル・共有プロパティを含む依存解決の確認が必要です");
         }
-        var changes = new ArrayList<CheckResult.Finding>();
-        var keys = new TreeSet<>(versions.keySet());
+        List<CheckResult.Finding> changes = new ArrayList<>();
+        TreeSet<String> keys = new TreeSet<>(versions.keySet());
         keys.addAll(after.versions.keySet());
         for (String key : keys) {
             String before = versions.get(key);
@@ -134,7 +135,7 @@ final class PomDependencies {
     }
 
     private static List<Element> children(Element element) {
-        var list = new ArrayList<Element>();
+        List<Element> list = new ArrayList<>();
         for (Node n = element.getFirstChild(); n != null; n = n.getNextSibling()) {
             if (n instanceof Element child) {
                 list.add(child);
@@ -151,7 +152,7 @@ final class PomDependencies {
         if (parent == null) {
             return null;
         }
-        var matches = children(parent).stream().filter(e -> named(e, name)).toList();
+        List<Element> matches = children(parent).stream().filter(e -> named(e, name)).toList();
         if (matches.size() > 1) {
             throw new IllegalArgumentException("POM要素の重複: " + name);
         }
@@ -170,12 +171,12 @@ final class PomDependencies {
     }
 
     private static String canonical(Element element) {
-        var out = new StringBuilder();
+        StringBuilder out = new StringBuilder();
         token(out, element.getNamespaceURI());
         token(out, element.getLocalName());
-        var attributes = new TreeMap<String, String>();
+        TreeMap<String, String> attributes = new TreeMap<>();
         for (int i = 0; i < element.getAttributes().getLength(); i++) {
-            var a = element.getAttributes().item(i);
+            Node a = element.getAttributes().item(i);
             if (!XMLConstants.XMLNS_ATTRIBUTE_NS_URI.equals(a.getNamespaceURI())) {
                 attributes.put(a.getNodeName(), a.getNodeValue());
             }

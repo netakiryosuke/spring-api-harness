@@ -50,12 +50,12 @@ public final class ResourceMojo extends AbstractMojo {
             case "openapi" -> List.of(Rule.OPERATION_ID);
             default -> throw new MojoExecutionException("resourceSetにはsqlまたはopenapiを指定してください");
         };
-        var checks = new ArrayList<CheckResult>();
-        var findings = new EnumMap<Rule, List<CheckResult.Finding>>(Rule.class);
+        List<CheckResult> checks = new ArrayList<>();
+        EnumMap<Rule, List<CheckResult.Finding>> findings = new EnumMap<Rule, List<CheckResult.Finding>>(Rule.class);
         rules.forEach(r -> findings.put(r, new ArrayList<>()));
         Path base = directory.toPath();
         try {
-            var enabled = resourceRules == null ? rules.stream().map(r -> r.id).toList() : resourceRules;
+            List<String> enabled = resourceRules == null ? rules.stream().map(r -> r.id).toList() : resourceRules;
             if (enabled.isEmpty() || !rules.stream().map(r -> r.id).toList().containsAll(enabled)) {
                 throw new IOException("resourceRulesの対象を確認してください: " + enabled);
             }
@@ -83,7 +83,7 @@ public final class ResourceMojo extends AbstractMojo {
                 checks.add(new CheckResult(rule, "ERROR", findings.get(rule), e.toString()));
             }
         }
-        var inputs = Map.of("resourceSet", resourceSet, "configuration", resourceSet.equals("sql")
+        Map<String, String> inputs = Map.of("resourceSet", resourceSet, "configuration", resourceSet.equals("sql")
                 ? String.valueOf(sqlDialect) : "OpenAPI 3.0/3.1");
         Reports.finish(buildDirectory.toPath().resolve(Reports.DIRECTORY).resolve(resourceSet + ".sarif"),
                 checks, inputs, () -> Approvals.workingTree(base), getLog());
@@ -100,12 +100,12 @@ public final class ResourceMojo extends AbstractMojo {
             throw new IOException("空の検証対象です: " + relative);
         }
         boolean sql = resourceSet.equals("sql");
-        var diagnostics = sql
+        ResourceAnalyzer.Diagnostic[] diagnostics = sql
                 ? ResourceAnalyzer.run(ResourceAnalyzer.Diagnostic[].class, relative, content, python, "sql.py", sqlDialect)
                 : ResourceAnalyzer.run(ResourceAnalyzer.Diagnostic[].class, relative, content, node, "openapi.cjs", spectralPackage.getAbsolutePath());
-        var digest = MessageDigest.getInstance("SHA-256").digest(content.getBytes(StandardCharsets.UTF_8));
+        byte[] digest = MessageDigest.getInstance("SHA-256").digest(content.getBytes(StandardCharsets.UTF_8));
         String snapshotId = HexFormat.of().formatHex(digest);
-        for (var item : diagnostics) {
+        for (ResourceAnalyzer.Diagnostic item : diagnostics) {
             Rule rule = findings.keySet().stream().filter(r -> r.id.equals(item.code())).findFirst()
                     .orElseThrow(() -> new IOException("未知の診断: " + item.code()));
             if (item.line() < 1 || item.column() < 1 || item.target() == null || item.target().isBlank()

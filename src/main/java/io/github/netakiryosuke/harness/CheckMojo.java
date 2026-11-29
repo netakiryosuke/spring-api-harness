@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.stream.Stream;
 
 /** 選択した規約セットをmainソース・コンパイル出力に対して実行する。 */
 @Mojo(name = "check", defaultPhase = LifecyclePhase.VERIFY, threadSafe = true)
@@ -38,7 +39,7 @@ public final class CheckMojo extends AbstractMojo {
     public void execute() throws MojoExecutionException, MojoFailureException {
         Path base = project.getBasedir().toPath().toAbsolutePath().normalize();
         Path build = base.resolve(project.getBuild().getDirectory()).normalize();
-        var inputs = Map.of("module", project.getArtifactId(), "javaVersion", System.getProperty("java.version"));
+        Map<String, String> inputs = Map.of("module", project.getArtifactId(), "javaVersion", System.getProperty("java.version"));
         CheckResult result;
         try {
             result = check(base, build);
@@ -50,7 +51,7 @@ public final class CheckMojo extends AbstractMojo {
     }
 
     private CheckResult check(Path base, Path build) throws IOException {
-        var selected = ruleSets == null ? Set.of("java") : Set.copyOf(ruleSets);
+        Set<String> selected = ruleSets == null ? Set.of("java") : Set.copyOf(ruleSets);
         if (selected.isEmpty() || !Set.of("java", "layered").containsAll(selected)) {
             throw new IllegalArgumentException("未対応または空の規約セット: " + selected);
         }
@@ -63,7 +64,7 @@ public final class CheckMojo extends AbstractMojo {
         if (project.getPackaging().equals("pom")) {
             return CheckResult.skipped(Rule.DOMAIN, "POM module");
         }
-        var roots = project.getCompileSourceRoots().stream().map(base::resolve).map(Path::normalize)
+        List<Path> roots = project.getCompileSourceRoots().stream().map(base::resolve).map(Path::normalize)
                 .filter(root -> !root.startsWith(build)).distinct().sorted().toList();
         return DomainCheck.evaluate(base, base.resolve(project.getBuild().getOutputDirectory()).normalize(),
                 roots, sources(roots), basePackage);
@@ -73,7 +74,7 @@ public final class CheckMojo extends AbstractMojo {
         Set<Path> sources = new TreeSet<>();
         for (Path root : roots) {
             if (Files.isDirectory(root)) {
-                try (var paths = Files.walk(root)) {
+                try (Stream<Path> paths = Files.walk(root)) {
                     paths.filter(Files::isRegularFile).filter(path -> path.toString().endsWith(".java"))
                             .forEach(sources::add);
                 }

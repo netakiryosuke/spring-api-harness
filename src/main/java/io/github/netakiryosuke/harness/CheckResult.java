@@ -19,7 +19,7 @@ record CheckResult(Rule rule, String status, List<Finding> findings, String reas
     }
 
     static CheckResult completed(Rule rule, List<Finding> findings) {
-        var ordered = findings.stream().sorted(Comparator.comparing(Finding::file)
+        List<Finding> ordered = findings.stream().sorted(Comparator.comparing(Finding::file)
                 .thenComparingInt(Finding::line).thenComparingInt(Finding::column)
                 .thenComparing(Finding::message)).toList();
         return new CheckResult(rule, ordered.isEmpty() ? "PASS" : "FAIL", ordered, "");

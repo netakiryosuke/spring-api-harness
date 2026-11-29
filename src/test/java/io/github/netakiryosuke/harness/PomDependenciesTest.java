@@ -3,6 +3,7 @@ package io.github.netakiryosuke.harness;
 import org.junit.jupiter.api.Test;
 
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -21,9 +22,9 @@ class PomDependenciesTest {
     @Test
     void reportsAdditionRemovalAndPropertyVersionChangeIndividually() throws Exception {
         String lib = dependency("shared", "${lib.version}");
-        var before = model("<properties><lib.version>1</lib.version></properties>", lib + dependency("old", "1"));
-        var after = model("<properties><lib.version>2</lib.version></properties>", lib + dependency("new", "3"));
-        var changes = before.changesTo("app/pom.xml", after);
+        PomDependencies before = model("<properties><lib.version>1</lib.version></properties>", lib + dependency("old", "1"));
+        PomDependencies after = model("<properties><lib.version>2</lib.version></properties>", lib + dependency("new", "3"));
+        List<CheckResult.Finding> changes = before.changesTo("app/pom.xml", after);
         assertEquals(3, changes.size());
         assertTrue(changes.stream().allMatch(c -> c.file().equals("app/pom.xml")));
         assertTrue(changes.stream().anyMatch(c -> c.message().contains("1 → 2")));
@@ -39,20 +40,20 @@ class PomDependenciesTest {
     @Test
     void failsWhenSharedPropertyAlsoChangesPluginOrScope() throws Exception {
         String extra = "<build><finalName>${v}</finalName></build>";
-        var before = model("<properties><v>1</v></properties>" + extra, dependency("a", "${v}"));
-        var after = model("<properties><v>2</v></properties>" + extra, dependency("a", "${v}"));
+        PomDependencies before = model("<properties><v>1</v></properties>" + extra, dependency("a", "${v}"));
+        PomDependencies after = model("<properties><v>2</v></properties>" + extra, dependency("a", "${v}"));
         assertThrows(IllegalArgumentException.class, () -> before.changesTo("pom.xml", after));
 
         String original = dependency("a", "1");
-        var normal = model("", original);
-        var testScope = model("", original.replace("</dependency>", "<scope>test</scope></dependency>"));
+        PomDependencies normal = model("", original);
+        PomDependencies testScope = model("", original.replace("</dependency>", "<scope>test</scope></dependency>"));
         assertThrows(IllegalArgumentException.class, () -> normal.changesTo("pom.xml", testScope));
     }
 
     @Test
     void comparesNewAndRemovedPomsAndIgnoresUnrelatedMetadata() throws Exception {
-        var before = model("<description>Hello</description>", dependency("lib", "1"));
-        var edited = model("<description>Updated</description>", dependency("lib", "1"));
+        PomDependencies before = model("<description>Hello</description>", dependency("lib", "1"));
+        PomDependencies edited = model("<description>Updated</description>", dependency("lib", "1"));
         assertEquals(0, before.changesTo("pom.xml", edited).size());
         assertEquals(1, PomDependencies.absent().changesTo("module/pom.xml", before).size());
         assertEquals(1, before.changesTo("module/pom.xml", PomDependencies.absent()).size());
@@ -62,8 +63,8 @@ class PomDependenciesTest {
     void rechecksManagedAdditionWhenTheNewModulesParentVersionChanges() throws Exception {
         String parent = "<parent><groupId>example</groupId><artifactId>parent</artifactId><version>1</version></parent>";
         String managed = "<dependency><groupId>example</groupId><artifactId>lib</artifactId></dependency>";
-        var first = PomDependencies.absent().changesTo("app/pom.xml", model(parent, managed)).getFirst();
-        var next = PomDependencies.absent().changesTo("app/pom.xml",
+        CheckResult.Finding first = PomDependencies.absent().changesTo("app/pom.xml", model(parent, managed)).getFirst();
+        CheckResult.Finding next = PomDependencies.absent().changesTo("app/pom.xml",
                 model(parent.replace(">1<", ">2<"), managed)).getFirst();
         assertNotEquals(first.fingerprint(), next.fingerprint());
     }

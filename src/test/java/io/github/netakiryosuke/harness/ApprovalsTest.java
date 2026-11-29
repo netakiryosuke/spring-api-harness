@@ -1,5 +1,6 @@
 package io.github.netakiryosuke.harness;
 
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import org.apache.maven.plugin.MojoFailureException;
 import org.apache.maven.plugin.logging.SystemStreamLog;
@@ -25,7 +26,7 @@ class ApprovalsTest {
     private Approvals approvals(Rule rule, CheckResult.Finding finding) throws Exception {
         String id = finding.fingerprint();
         assertNotNull(id);
-        var entry = new Approvals.Entry(PROJECT, rule.id, finding.file(), finding.target(), id,
+        Approvals.Entry entry = new Approvals.Entry(PROJECT, rule.id, finding.file(), finding.target(), id,
                 "accepted", "reviewer", "互換性試験済み");
         byte[] data = JSON.writeValueAsBytes(new Approvals.Ledger(1, List.of(), List.of(entry)));
         return Approvals.read(new ByteArrayInputStream(data));
@@ -33,25 +34,25 @@ class ApprovalsTest {
 
     @Test
     void reportsOnlyTheApprovedDependencyInAMixedResult() throws Exception {
-        var findings = pom("").changesTo("pom.xml", pom("<dependency><groupId>example</groupId>"
+        List<CheckResult.Finding> findings = pom("").changesTo("pom.xml", pom("<dependency><groupId>example</groupId>"
                 + "<artifactId>a</artifactId><version>1</version></dependency>"
                 + "<dependency><groupId>example</groupId><artifactId>b</artifactId><version>1</version></dependency>"));
-        var store = approvals(Rule.DEPENDENCIES, findings.getFirst());
-        var mixed = store.apply(PROJECT, CheckResult.completed(Rule.DEPENDENCIES, findings));
+        Approvals store = approvals(Rule.DEPENDENCIES, findings.getFirst());
+        CheckResult mixed = store.apply(PROJECT, CheckResult.completed(Rule.DEPENDENCIES, findings));
         Path report = directory.resolve("mixed.sarif");
         assertThrows(MojoFailureException.class,
                 () -> Reports.report(report, List.of(mixed), Map.of(), store, new SystemStreamLog()));
-        var results = JSON.readTree(report.toFile()).at("/runs/0/results");
+        JsonNode results = JSON.readTree(report.toFile()).at("/runs/0/results");
         assertEquals("accepted", results.get(0).at("/suppressions/0/status").asString());
         assertEquals("FAIL", results.get(1).at("/properties/status").asString());
     }
 
     @Test
     void rejectsAmbiguousDuplicateFindings() throws Exception {
-        var finding = pom("").changesTo("pom.xml", pom("", "2")).getFirst();
-        var store = approvals(Rule.DEPENDENCIES, finding);
-        var duplicated = CheckResult.completed(Rule.DEPENDENCIES, List.of(finding, finding));
-        var result = store.apply(PROJECT, duplicated);
+        CheckResult.Finding finding = pom("").changesTo("pom.xml", pom("", "2")).getFirst();
+        Approvals store = approvals(Rule.DEPENDENCIES, finding);
+        CheckResult duplicated = CheckResult.completed(Rule.DEPENDENCIES, List.of(finding, finding));
+        CheckResult result = store.apply(PROJECT, duplicated);
         assertEquals("FAIL", result.status());
         assertTrue(result.findings().stream().allMatch(f -> f.fingerprint() == null));
     }
@@ -60,11 +61,11 @@ class ApprovalsTest {
     void neverWaivesHardRuleOrExecutionErrorEvenWithMatchingRecord() throws Exception {
         for (Rule rule : List.of(Rule.DOMAIN, Rule.KEYWORDS, Rule.ALIASES)) {
             assertFalse(Approvals.EMPTY.waivable(rule));
-            var diagnostic = new CheckResult.Finding("fixture", 1, 1, rule.description)
+            CheckResult.Finding diagnostic = new CheckResult.Finding("fixture", 1, 1, rule.description)
                     .identifiedBy("target", rule.fingerprint("fixture", "target"));
             assertThrows(IOException.class, () -> approvals(rule, diagnostic));
         }
-        var store = Approvals.read(bytes("""
+        Approvals store = Approvals.read(bytes("""
                 {"version":1,"nonWaivableRules":["spectral.operation-operationId"],"exceptions":[]}
                 """));
         assertTrue(Approvals.EMPTY.waivable(Rule.OPERATION_ID));
@@ -76,13 +77,13 @@ class ApprovalsTest {
 
     @Test
     void dependencyApprovalIsBoundToOneChangeIncludingItsScope() throws Exception {
-        var before = pom("");
-        var after = pom("<scope>runtime</scope>", "2");
-        var change = before.changesTo("pom.xml", after);
-        var approvals = approvals(Rule.DEPENDENCIES, change.getFirst());
+        PomDependencies before = pom("");
+        PomDependencies after = pom("<scope>runtime</scope>", "2");
+        List<CheckResult.Finding> change = before.changesTo("pom.xml", after);
+        Approvals approvals = approvals(Rule.DEPENDENCIES, change.getFirst());
         assertEquals("WAIVED", approvals.apply(PROJECT, CheckResult.completed(Rule.DEPENDENCIES, change)).status());
-        for (var other : List.of(pom("<scope>test</scope>", "2"), pom("<scope>runtime</scope>", "3"))) {
-            var changed = CheckResult.completed(Rule.DEPENDENCIES, before.changesTo("pom.xml", other));
+        for (PomDependencies other : List.of(pom("<scope>test</scope>", "2"), pom("<scope>runtime</scope>", "3"))) {
+            CheckResult changed = CheckResult.completed(Rule.DEPENDENCIES, before.changesTo("pom.xml", other));
             assertEquals("FAIL", approvals.apply(PROJECT, changed).status());
         }
     }
@@ -117,16 +118,16 @@ class ApprovalsTest {
     void workingTreeLedgerUsesRepositoryRelativeModuleAndIsReviewable() throws Exception {
         Files.createDirectory(directory.resolve(".git"));
         Path module = Files.createDirectories(directory.resolve(PROJECT));
-        var finding = new CheckResult.Finding("pom.xml", 0, 0, "lib 1 → 2")
+        CheckResult.Finding finding = new CheckResult.Finding("pom.xml", 0, 0, "lib 1 → 2")
                 .identifiedBy("lib 1 → 2", Rule.DEPENDENCIES.fingerprint("pom.xml", "lib", "1", "2"));
-        var check = CheckResult.completed(Rule.DEPENDENCIES, List.of(finding));
+        CheckResult check = CheckResult.completed(Rule.DEPENDENCIES, List.of(finding));
         assertEquals("FAIL", Approvals.workingTree(module).approvals().apply(PROJECT, check).status());
-        var file = directory.resolve(Approvals.FILE);
+        Path file = directory.resolve(Approvals.FILE);
         Files.createDirectories(file.getParent());
-        var entry = new Approvals.Entry(PROJECT, Rule.DEPENDENCIES.id, finding.file(), finding.target(),
+        Approvals.Entry entry = new Approvals.Entry(PROJECT, Rule.DEPENDENCIES.id, finding.file(), finding.target(),
                 finding.fingerprint(), "false-positive", "reviewer", "確認済み");
         Files.write(file, JSON.writeValueAsBytes(new Approvals.Ledger(1, List.of(), List.of(entry))));
-        var scope = Approvals.workingTree(module);
+        Approvals.Scope scope = Approvals.workingTree(module);
         assertEquals(PROJECT, scope.module());
         assertEquals("WAIVED", scope.approvals().apply(scope.module(), check).status());
         assertEquals("FAIL", scope.approvals().apply(".", check).status());

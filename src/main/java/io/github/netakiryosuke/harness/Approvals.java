@@ -64,7 +64,7 @@ final class Approvals {
         String relative = root.relativize(module).toString().replace(File.separatorChar, '/');
         Approvals approvals = EMPTY;
         if (!Files.notExists(file, LinkOption.NOFOLLOW_LINKS)) {
-            try (var stream = Files.newInputStream(file)) {
+            try (InputStream stream = Files.newInputStream(file)) {
                 approvals = read(stream);
             }
         }
@@ -93,7 +93,7 @@ final class Approvals {
                 }
             }
         }
-        var entries = new HashMap<Key, Entry>();
+        Map<Key, Entry> entries = new HashMap<>();
         for (Entry e : ledger.exceptions()) {
             if (e == null || blank(e.module()) || blank(e.file()) || blank(e.target())
                     || blank(e.approvedBy()) || blank(e.reason()) || blank(e.disposition())
@@ -128,15 +128,15 @@ final class Approvals {
         if (!waivable(check.rule()) || !"FAIL".equals(check.status())) {
             return check;
         }
-        var seen = new HashSet<String>();
-        var ambiguous = new HashSet<String>();
-        for (var finding : check.findings()) {
+        Set<String> seen = new HashSet<>();
+        Set<String> ambiguous = new HashSet<>();
+        for (CheckResult.Finding finding : check.findings()) {
             if (!seen.add(finding.fingerprint())) {
                 ambiguous.add(finding.fingerprint());
             }
         }
-        var findings = new ArrayList<CheckResult.Finding>();
-        for (var finding : check.findings()) {
+        List<CheckResult.Finding> findings = new ArrayList<>();
+        for (CheckResult.Finding finding : check.findings()) {
             String id = finding.fingerprint();
             if (id == null || ambiguous.contains(id)) {
                 findings.add(finding.identifiedBy(null, null));

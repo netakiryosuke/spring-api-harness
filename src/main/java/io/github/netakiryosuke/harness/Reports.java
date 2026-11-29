@@ -1,6 +1,7 @@
 package io.github.netakiryosuke.harness;
 
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 import org.apache.maven.plugin.MojoExecutionException;
 import org.apache.maven.plugin.MojoFailureException;
@@ -30,7 +31,7 @@ final class Reports {
                        ApprovalSource source, Log log) throws MojoExecutionException, MojoFailureException {
         Approvals approvals = Approvals.EMPTY;
         try {
-            var scope = source.load();
+            Approvals.Scope scope = source.load();
             approvals = scope.approvals();
             inputs = new TreeMap<>(inputs);
             inputs.put("approvalModule", scope.module());
@@ -44,40 +45,40 @@ final class Reports {
 
     static void report(Path output, List<CheckResult> checks, Map<String, String> inputs, Approvals approvals, Log log)
             throws MojoExecutionException, MojoFailureException {
-        var report = JSON.createObjectNode().put("version", "2.1.0");
-        var runs = report.putArray("runs");
+        ObjectNode report = JSON.createObjectNode().put("version", "2.1.0");
+        ArrayNode runs = report.putArray("runs");
         for (CheckResult check : checks) {
-            var run = runs.addObject();
-            var driver = run.putObject("tool").putObject("driver").put("name", check.rule().tool);
-            var definition = driver.putArray("rules").addObject().put("id", check.rule().id);
+            ObjectNode run = runs.addObject();
+            ObjectNode driver = run.putObject("tool").putObject("driver").put("name", check.rule().tool);
+            ObjectNode definition = driver.putArray("rules").addObject().put("id", check.rule().id);
             definition.putObject("properties").put("waivable", approvals.waivable(check.rule()))
                     .put("revision", check.rule().revision);
             definition.putObject("shortDescription").put("text", check.rule().description);
             definition.putObject("help").put("text", check.rule().guidance);
-            var properties = run.putObject("properties").put("status", check.status()).put("reason", check.reason());
+            ObjectNode properties = run.putObject("properties").put("status", check.status()).put("reason", check.reason());
             inputs.forEach(properties::put);
-            var invocation = run.putArray("invocations").addObject().put("executionSuccessful", !"ERROR".equals(check.status()));
+            ObjectNode invocation = run.putArray("invocations").addObject().put("executionSuccessful", !"ERROR".equals(check.status()));
             if ("ERROR".equals(check.status())) {
                 invocation.putArray("toolExecutionNotifications").addObject().put("level", "error")
                         .putObject("message").put("text", check.reason());
             }
-            var results = run.putArray("results");
-            for (var finding : check.findings()) {
-                var result = results.addObject().put("ruleId", check.rule().id).put("level", "error");
+            ArrayNode results = run.putArray("results");
+            for (CheckResult.Finding finding : check.findings()) {
+                ObjectNode result = results.addObject().put("ruleId", check.rule().id).put("level", "error");
                 result.putObject("message").put("text", finding.message());
                 if (!finding.file().isEmpty()) {
                     location(result, finding);
                 }
                 boolean eligible = approvals.waivable(check.rule()) && finding.fingerprint() != null
                         && !"ERROR".equals(check.status());
-                var detail = result.putObject("properties").put("waivable", eligible);
+                ObjectNode detail = result.putObject("properties").put("waivable", eligible);
                 String diagnostic = check.rule().id + " " + finding.file() + " " + finding.message();
                 if (eligible) {
                     detail.put("file", finding.file()).put("target", finding.target());
                     result.putObject("partialFingerprints").put("harnessFinding/v1", finding.fingerprint());
                 }
                 if (eligible && finding.approval() != null) {
-                    var approval = finding.approval();
+                    Approvals.Entry approval = finding.approval();
                     result.putArray("suppressions").addObject().put("kind", "external")
                             .put("status", "accepted").put("justification", approval.reason())
                             .putObject("properties").put("approvedBy", approval.approvedBy())
@@ -109,14 +110,14 @@ final class Reports {
     }
 
     private static void location(ObjectNode result, CheckResult.Finding finding) {
-        var physical = result.putArray("locations").addObject().putObject("physicalLocation");
+        ObjectNode physical = result.putArray("locations").addObject().putObject("physicalLocation");
         try {
             physical.putObject("artifactLocation").put("uri", new URI(null, null, finding.file(), null).toASCIIString());
         } catch (URISyntaxException e) {
             throw new IllegalArgumentException("不正なファイル名: " + finding.file(), e);
         }
         if (finding.line() > 0) {
-            var region = physical.putObject("region").put("startLine", finding.line());
+            ObjectNode region = physical.putObject("region").put("startLine", finding.line());
             if (finding.column() > 0) {
                 region.put("startColumn", finding.column());
             }

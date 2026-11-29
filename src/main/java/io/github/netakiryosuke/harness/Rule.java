@@ -45,7 +45,7 @@ enum Rule {
 
     String fingerprint(String file, String... identity) {
         try {
-            var digest = MessageDigest.getInstance("SHA-256");
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
             append(digest, id);
             append(digest, Integer.toString(revision));
             append(digest, file);

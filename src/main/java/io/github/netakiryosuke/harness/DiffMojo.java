@@ -9,6 +9,7 @@ import org.apache.maven.plugins.annotations.Parameter;
 import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -31,8 +32,8 @@ public final class DiffMojo extends AbstractMojo {
 
     @Override
     public void execute() throws MojoExecutionException, MojoFailureException {
-        var inputs = new TreeMap<String, String>();
-        var findings = new ArrayList<CheckResult.Finding>();
+        TreeMap<String, String> inputs = new TreeMap<>();
+        List<CheckResult.Finding> findings = new ArrayList<>();
         CheckResult result;
         Approvals approvals = Approvals.EMPTY;
         Path root = directory.toPath();
@@ -49,7 +50,7 @@ public final class DiffMojo extends AbstractMojo {
             if ("true".equals(string(git(root, "rev-parse", "--is-shallow-repository")).strip())) {
                 throw new IllegalArgumentException("完全な履歴を取得して再実行してください");
             }
-            var ancestors = string(git(root, "merge-base", "--all", base, head)).lines().toList();
+            List<String> ancestors = string(git(root, "merge-base", "--all", base, head)).lines().toList();
             if (ancestors.size() != 1) {
                 throw new IllegalArgumentException("共通祖先を一意に決定できません");
             }
@@ -67,9 +68,9 @@ public final class DiffMojo extends AbstractMojo {
                 if (!List.of("A", "M", "D").contains(status)) {
                     throw new IOException("POMの変更種別を比較できません: " + status + " " + name);
                 }
-                var oldPom = status.equals("A") ? PomDependencies.absent()
+                PomDependencies oldPom = status.equals("A") ? PomDependencies.absent()
                         : PomDependencies.read(blob(root, from, name));
-                var newPom = status.equals("D") ? PomDependencies.absent()
+                PomDependencies newPom = status.equals("D") ? PomDependencies.absent()
                         : PomDependencies.read(blob(root, head, name));
                 findings.addAll(oldPom.changesTo(name, newPom));
             }
@@ -80,7 +81,7 @@ public final class DiffMojo extends AbstractMojo {
         } catch (Exception e) {
             result = CheckResult.error(Rule.DEPENDENCIES, e.toString());
         }
-        var scope = new Approvals.Scope(".", approvals);
+        Approvals.Scope scope = new Approvals.Scope(".", approvals);
         Reports.finish(report.toPath(),
                 List.of(result), inputs, () -> scope, getLog());
     }
@@ -100,7 +101,7 @@ public final class DiffMojo extends AbstractMojo {
     }
 
     private static byte[] blob(Path root, String sha, String name) throws IOException, InterruptedException {
-        var entry = string(git(root, "--literal-pathspecs", "ls-tree", sha, "--", name));
+        String entry = string(git(root, "--literal-pathspecs", "ls-tree", sha, "--", name));
         if (!entry.startsWith("100644 blob ") && !entry.startsWith("100755 blob ")) {
             throw new IOException("通常ファイルが必要です: " + name);
         }
@@ -108,10 +109,10 @@ public final class DiffMojo extends AbstractMojo {
     }
 
     private static byte[] git(Path root, String... args) throws IOException, InterruptedException {
-        var command = new ArrayList<>(List.of("git", "--no-replace-objects", "-C", root.toString()));
+        List<String> command = new ArrayList<>(List.of("git", "--no-replace-objects", "-C", root.toString()));
         command.addAll(Arrays.asList(args));
-        var process = new ProcessBuilder(command).redirectError(ProcessBuilder.Redirect.INHERIT).start();
-        try (var stream = process.getInputStream()) {
+        Process process = new ProcessBuilder(command).redirectError(ProcessBuilder.Redirect.INHERIT).start();
+        try (InputStream stream = process.getInputStream()) {
             byte[] output = stream.readAllBytes();
             if (process.waitFor() != 0) {
                 throw new IOException("git " + args[0] + " の入力を確認してください: " + args[args.length - 1]);

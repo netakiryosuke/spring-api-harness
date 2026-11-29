@@ -2,18 +2,23 @@ package io.github.netakiryosuke.harness;
 
 import com.sun.source.tree.*;
 import com.sun.source.util.JavacTask;
+import com.sun.source.util.SourcePositions;
 import com.sun.source.util.TreePath;
 import com.sun.source.util.TreePathScanner;
 import com.sun.source.util.Trees;
 
+import javax.lang.model.element.Element;
 import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.element.VariableElement;
 import javax.lang.model.type.ArrayType;
+import javax.lang.model.type.TypeMirror;
 import javax.tools.Diagnostic;
 import javax.tools.DiagnosticCollector;
+import javax.tools.JavaCompiler;
 import javax.tools.JavaFileObject;
+import javax.tools.StandardJavaFileManager;
 import javax.tools.StandardLocation;
 import javax.tools.ToolProvider;
 import java.io.IOException;
@@ -70,7 +75,7 @@ final class JavaSqlScanner extends TreePathScanner<Void, Void> {
     }
 
     private static Set<VariableElement> reassignedVariables(CompilationUnitTree unit, Trees trees) {
-        var reassigned = new HashSet<VariableElement>();
+        Set<VariableElement> reassigned = new HashSet<>();
         new TreePathScanner<Void, Void>() {
             private void recordWrite(ExpressionTree variable) {
                 if (trees.getElement(new TreePath(getCurrentPath(), variable)) instanceof VariableElement written) {
@@ -95,25 +100,25 @@ final class JavaSqlScanner extends TreePathScanner<Void, Void> {
 
     static Scan scan(Path base, List<Path> sources, List<Path> classpath, Charset encoding,
                      List<String> languageOptions) throws IOException {
-        var scan = new Scan(new ArrayList<>(), new ArrayList<>());
+        Scan scan = new Scan(new ArrayList<>(), new ArrayList<>());
         if (sources.isEmpty()) {
             return scan;
         }
-        var compiler = ToolProvider.getSystemJavaCompiler();
+        JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
         if (compiler == null) {
             throw new IOException("Java内のSQL検査にはJDKが必要です");
         }
-        var diagnostics = new DiagnosticCollector<JavaFileObject>();
-        try (var manager = compiler.getStandardFileManager(diagnostics, Locale.ROOT, encoding)) {
+        DiagnosticCollector<JavaFileObject> diagnostics = new DiagnosticCollector<>();
+        try (StandardJavaFileManager manager = compiler.getStandardFileManager(diagnostics, Locale.ROOT, encoding)) {
             manager.setLocationFromPaths(StandardLocation.CLASS_PATH, classpath);
             manager.setLocationFromPaths(StandardLocation.SOURCE_PATH, List.of());
-            var options = new ArrayList<>(List.of("-proc:none", "-implicit:none"));
+            List<String> options = new ArrayList<>(List.of("-proc:none", "-implicit:none"));
             options.addAll(languageOptions);
-            var task = (JavacTask) compiler.getTask(null, manager, diagnostics, options,
+            JavacTask task = (JavacTask) compiler.getTask(null, manager, diagnostics, options,
                     null, manager.getJavaFileObjectsFromPaths(sources));
-            var units = task.parse();
+            Iterable<? extends CompilationUnitTree> units = task.parse();
             task.analyze();
-            for (var d : diagnostics.getDiagnostics()) {
+            for (Diagnostic<? extends JavaFileObject> d : diagnostics.getDiagnostics()) {
                 if (d.getKind() == Diagnostic.Kind.ERROR) {
                     String location = d.getSource() == null ? "" : d.getSource().getName() + ":" + d.getLineNumber();
                     scan.errors.add(location + " " + d.getMessage(Locale.ROOT));
@@ -122,18 +127,18 @@ final class JavaSqlScanner extends TreePathScanner<Void, Void> {
             if (!scan.errors.isEmpty()) {
                 return scan;
             }
-            var methods = new java.util.HashSet<ExecutableElement>();
+            Set<ExecutableElement> methods = new HashSet<>();
             API_METHODS.forEach((type, names) -> {
-                var api = task.getElements().getTypeElement(type);
+                TypeElement api = task.getElements().getTypeElement(type);
                 if (api != null) {
-                    for (var e : api.getEnclosedElements()) {
+                    for (Element e : api.getEnclosedElements()) {
                         if (e instanceof ExecutableElement m && names.contains(m.getSimpleName().toString())) {
                             methods.add(m);
                         }
                     }
                 }
             });
-            for (var unit : units) {
+            for (CompilationUnitTree unit : units) {
                 new JavaSqlScanner(task, unit, base, scan, methods).scan(unit, null);
             }
         }
@@ -144,12 +149,12 @@ final class JavaSqlScanner extends TreePathScanner<Void, Void> {
     public Void visitMethodInvocation(MethodInvocationTree call, Void unused) {
         if (!call.getArguments().isEmpty() && trees.getElement(getCurrentPath()) instanceof ExecutableElement method
                 && !method.getParameters().isEmpty() && isSqlMethod(method)) {
-            var first = method.getParameters().getFirst().asType();
+            TypeMirror first = method.getParameters().getFirst().asType();
             if (first.toString().equals("java.lang.String")) {
                 capture(call.getArguments().getFirst());
             } else if (method.isVarArgs() && first instanceof ArrayType array
                     && array.getComponentType().toString().equals("java.lang.String")) {
-                for (var arg : call.getArguments()) {
+                for (ExpressionTree arg : call.getArguments()) {
                     if (arg instanceof NewArrayTree values && values.getInitializers() != null) {
                         values.getInitializers().forEach(this::capture);
                     } else {
@@ -165,19 +170,19 @@ final class JavaSqlScanner extends TreePathScanner<Void, Void> {
         if (apiMethods.contains(method)) {
             return true;
         }
-        var owner = (TypeElement) method.getEnclosingElement();
+        TypeElement owner = (TypeElement) method.getEnclosingElement();
         return apiMethods.stream().anyMatch(api -> api.getSimpleName().equals(method.getSimpleName())
                 && task.getElements().overrides(method, api, owner));
     }
 
     @Override
     public Void visitAnnotation(AnnotationTree annotation, Void unused) {
-        var type = trees.getElement(new TreePath(getCurrentPath(), annotation.getAnnotationType()));
+        Element type = trees.getElement(new TreePath(getCurrentPath(), annotation.getAnnotationType()));
         if (type instanceof TypeElement t) {
             String name = t.getQualifiedName().toString();
             if (SPRING_QUERY.equals(name) || SPRING_NATIVE.equals(name) || JPA_NATIVE.contains(name)) {
-                var args = new HashMap<String, ExpressionTree>();
-                for (var argument : annotation.getArguments()) {
+                Map<String, ExpressionTree> args = new HashMap<>();
+                for (ExpressionTree argument : annotation.getArguments()) {
                     if (argument instanceof AssignmentTree assignment) {
                         args.put(assignment.getVariable().toString(), assignment.getExpression());
                     } else {
@@ -186,7 +191,7 @@ final class JavaSqlScanner extends TreePathScanner<Void, Void> {
                 }
                 if (!SPRING_QUERY.equals(name) || nativeFlag(args.get("nativeQuery"))) {
                     for (String key : JPA_NATIVE.contains(name) ? List.of("query") : List.of("value", "countQuery")) {
-                        var sql = args.get(key);
+                        ExpressionTree sql = args.get(key);
                         if (sql != null && (JPA_NATIVE.contains(name)
                                 || !"".equals(constant(TreePath.getPath(getCurrentPath(), sql))))) {
                             capture(sql);
@@ -202,7 +207,7 @@ final class JavaSqlScanner extends TreePathScanner<Void, Void> {
         if (flag == null) {
             return false;
         }
-        var value = constant(TreePath.getPath(getCurrentPath(), flag));
+        Object value = constant(TreePath.getPath(getCurrentPath(), flag));
         if (!(value instanceof Boolean)) {
             scan.errors.add(file + ":" + line(flag) + " nativeQueryを静的に判定できません");
         }
@@ -220,7 +225,7 @@ final class JavaSqlScanner extends TreePathScanner<Void, Void> {
             scan.errors.add(file + ":" + line + " SQLを静的に確定できません");
             return;
         }
-        var positions = trees.getSourcePositions();
+        SourcePositions positions = trees.getSourcePositions();
         String raw = source.subSequence((int) positions.getStartPosition(unit, expression),
                 (int) positions.getEndPosition(unit, expression)).toString();
         // エスケープや定数参照ではSQLの改行とJavaの改行が一致しないため、式の行を使う。
@@ -248,7 +253,7 @@ final class JavaSqlScanner extends TreePathScanner<Void, Void> {
         if (known != null || variable.getKind() != ElementKind.LOCAL_VARIABLE || reassigned.contains(variable)) {
             return known;
         }
-        var declaration = trees.getPath(variable);
+        TreePath declaration = trees.getPath(variable);
         if (declaration != null && declaration.getLeaf() instanceof VariableTree local && local.getInitializer() != null) {
             return constant(new TreePath(declaration, local.getInitializer()));
         }

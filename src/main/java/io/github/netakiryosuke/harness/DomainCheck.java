@@ -1,7 +1,12 @@
 package io.github.netakiryosuke.harness;
 
 import com.tngtech.archunit.core.domain.Dependency;
+import com.tngtech.archunit.core.domain.JavaClass;
+import com.tngtech.archunit.core.domain.JavaClasses;
+import com.tngtech.archunit.core.domain.SourceCodeLocation;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
+import com.tngtech.archunit.lang.ArchRule;
+import com.tngtech.archunit.lang.EvaluationResult;
 
 import javax.lang.model.SourceVersion;
 import java.io.File;
@@ -13,6 +18,7 @@ import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.stream.Stream;
 
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 
@@ -22,10 +28,10 @@ final class DomainCheck {
         if (basePackage == null || !SourceVersion.isName(basePackage)) {
             return CheckResult.error(Rule.DOMAIN, "layeredセットにはJavaパッケージ名のbasePackageが必要です");
         }
-        var classes = new ClassFileImporter().importPath(output);
+        JavaClasses classes = new ClassFileImporter().importPath(output);
         Set<Path> imported = new HashSet<>();
         Set<Path> coveredSources = new HashSet<>();
-        for (var type : classes) {
+        for (JavaClass type : classes) {
             type.getSource().ifPresent(source -> {
                 imported.add(Path.of(source.getUri()).normalize());
                 source.getFileName().ifPresent(name -> {
@@ -35,7 +41,7 @@ final class DomainCheck {
                 });
             });
         }
-        try (var files = Files.walk(output)) {
+        try (Stream<Path> files = Files.walk(output)) {
             if (files.filter(path -> path.toString().endsWith(".class"))
                     .filter(path -> !path.getFileName().toString().equals("module-info.class"))
                     .anyMatch(path -> !imported.contains(path))) {
@@ -52,15 +58,15 @@ final class DomainCheck {
                 || type.getPackageName().startsWith(domain + "."))) {
             return CheckResult.error(Rule.DOMAIN, "対象のDomainクラスがありません: " + domain);
         }
-        var rule = noClasses().that().resideInAPackage(domain + "..").should()
+        ArchRule rule = noClasses().that().resideInAPackage(domain + "..").should()
                 .dependOnClassesThat().resideInAnyPackage(basePackage + ".application..",
                         basePackage + ".infrastructure..", basePackage + ".presentation..")
                 .as(Rule.DOMAIN.description);
-        var result = rule.evaluate(classes);
+        EvaluationResult result = rule.evaluate(classes);
         List<CheckResult.Finding> findings = new ArrayList<>();
         result.handleViolations((Collection<Dependency> dependencies, String message) -> {
-            for (var dependency : dependencies) {
-                var location = dependency.getSourceCodeLocation();
+            for (Dependency dependency : dependencies) {
+                SourceCodeLocation location = dependency.getSourceCodeLocation();
                 Path relative = Path.of(dependency.getOriginClass().getPackageName().replace('.', '/'))
                         .resolve(location.getSourceFileName());
                 String file = roots.stream().map(root -> root.resolve(relative)).filter(Files::isRegularFile)

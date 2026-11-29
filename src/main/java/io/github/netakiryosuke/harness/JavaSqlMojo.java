@@ -19,7 +19,9 @@ import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Properties;
 import java.util.TreeSet;
+import java.util.stream.Stream;
 
 /** Spring JDBCとJPAのネイティブSQLをJavaの型情報から特定し、SQLFluffで検証する。 */
 @Mojo(name = "check-java-sql", defaultPhase = LifecyclePhase.VERIFY,
@@ -44,18 +46,18 @@ public final class JavaSqlMojo extends AbstractMojo {
     public void execute() throws MojoExecutionException, MojoFailureException {
         Path base = project.getBasedir().toPath().toAbsolutePath().normalize();
         Path build = base.resolve(project.getBuild().getDirectory()).normalize();
-        var findings = new EnumMap<Rule, List<CheckResult.Finding>>(Rule.class);
+        EnumMap<Rule, List<CheckResult.Finding>> findings = new EnumMap<Rule, List<CheckResult.Finding>>(Rule.class);
         RULES.forEach(rule -> findings.put(rule, new ArrayList<>()));
-        var errors = new ArrayList<String>();
+        List<String> errors = new ArrayList<>();
         int count = 0;
         try {
             if (!"pom".equals(project.getPackaging())) {
                 if (sqlDialect == null || sqlDialect.isBlank()) {
                     throw new IOException("SQLFluffのsqlDialectを明示してください");
                 }
-                var classpath = project.getCompileClasspathElements().stream().map(Path::of).toList();
-                var charset = encoding == null ? StandardCharsets.UTF_8 : Charset.forName(encoding);
-                var scan = JavaSqlScanner.scan(base.toRealPath(), sources(base, build), classpath, charset, languageOptions());
+                List<Path> classpath = project.getCompileClasspathElements().stream().map(Path::of).toList();
+                Charset charset = encoding == null ? StandardCharsets.UTF_8 : Charset.forName(encoding);
+                JavaSqlScanner.Scan scan = JavaSqlScanner.scan(base.toRealPath(), sources(base, build), classpath, charset, languageOptions());
                 errors.addAll(scan.errors());
                 count = scan.statements().size();
                 for (int start = 0; start < count; start += BATCH_SIZE) {
@@ -68,9 +70,9 @@ public final class JavaSqlMojo extends AbstractMojo {
             }
             errors.add(e.toString());
         }
-        var checks = new ArrayList<CheckResult>();
-        for (var rule : RULES) {
-            var result = CheckResult.completed(rule, findings.get(rule));
+        List<CheckResult> checks = new ArrayList<>();
+        for (Rule rule : RULES) {
+            CheckResult result = CheckResult.completed(rule, findings.get(rule));
             if (!errors.isEmpty()) {
                 result = new CheckResult(rule, "ERROR", result.findings(), String.join("\n", errors));
             } else if (count == 0) {
@@ -84,7 +86,7 @@ public final class JavaSqlMojo extends AbstractMojo {
     }
 
     private List<String> languageOptions() {
-        var properties = project.getProperties();
+        Properties properties = project.getProperties();
         String release = properties.getProperty("maven.compiler.release");
         String source = properties.getProperty("maven.compiler.source");
         if (release != null) {
@@ -95,13 +97,13 @@ public final class JavaSqlMojo extends AbstractMojo {
 
     private List<Path> sources(Path base, Path build) throws IOException {
         Path realBase = base.toRealPath();
-        var sources = new TreeSet<Path>();
+        TreeSet<Path> sources = new TreeSet<>();
         for (String entry : project.getCompileSourceRoots()) {
             Path root = base.resolve(entry).normalize();
             if (root.startsWith(build) || !Files.isDirectory(root)) {
                 continue;
             }
-            try (var paths = Files.walk(root)) {
+            try (Stream<Path> paths = Files.walk(root)) {
                 for (Path file : paths.filter(Files::isRegularFile).filter(p -> p.toString().endsWith(".java")).toList()) {
                     Path source = file.toRealPath();
                     if (!source.startsWith(realBase)) {
@@ -117,19 +119,19 @@ public final class JavaSqlMojo extends AbstractMojo {
     private void inspect(List<JavaSqlScanner.Statement> statements, Map<Rule, List<CheckResult.Finding>> findings,
                          List<String> errors) throws Exception {
         String input = JSON.writeValueAsString(statements.stream().map(JavaSqlScanner.Statement::sql).toList());
-        var results = ResourceAnalyzer.run(SqlResult[].class, statements.getFirst().file(), input,
+        SqlResult[] results = ResourceAnalyzer.run(SqlResult[].class, statements.getFirst().file(), input,
                 python, "sql.py", sqlDialect, "java");
         if (results.length != statements.size()) {
             throw new IOException("SQLFluffの検証結果が不足しています");
         }
         for (int i = 0; i < results.length; i++) {
-            var result = results[i];
-            var statement = statements.get(i);
+            SqlResult result = results[i];
+            JavaSqlScanner.Statement statement = statements.get(i);
             if (result.error() != null) {
                 errors.add(statement.file() + ":" + statement.expressionLine() + " " + result.error());
                 continue;
             }
-            for (var diagnostic : result.findings()) {
+            for (ResourceAnalyzer.Diagnostic diagnostic : result.findings()) {
                 Rule rule = RULES.stream().filter(r -> r.id.equals(diagnostic.code())).findFirst().orElseThrow();
                 if (diagnostic.line() < 1 || diagnostic.column() < 1 || diagnostic.message() == null) {
                     throw new IOException("SQLFluffの診断の位置またはメッセージが不正です");

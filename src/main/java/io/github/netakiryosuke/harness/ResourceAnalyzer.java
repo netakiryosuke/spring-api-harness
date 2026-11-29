@@ -3,6 +3,7 @@ package io.github.netakiryosuke.harness;
 import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.json.JsonMapper;
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -26,13 +27,13 @@ final class ResourceAnalyzer {
         Path errors = temporary.resolve("errors");
         try {
             Files.writeString(snapshot, content);
-            try (var stream = ResourceAnalyzer.class.getResourceAsStream(adapter.getFileName().toString())) {
+            try (InputStream stream = ResourceAnalyzer.class.getResourceAsStream(adapter.getFileName().toString())) {
                 if (stream == null) {
                     throw new IOException("解析器のアダプターが見つかりません");
                 }
                 Files.copy(stream, adapter);
             }
-            var command = new ArrayList<String>();
+            List<String> command = new ArrayList<>();
             command.add(executable);
             if (script.equals("sql.py")) {
                 command.add("-I");
@@ -40,7 +41,7 @@ final class ResourceAnalyzer {
             command.add(adapter.toString());
             command.add(snapshot.toString());
             command.addAll(List.of(options));
-            var process = new ProcessBuilder(command).directory(temporary.toFile())
+            Process process = new ProcessBuilder(command).directory(temporary.toFile())
                     .redirectOutput(output.toFile()).redirectError(errors.toFile()).start();
             try {
                 if (!process.waitFor(TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
