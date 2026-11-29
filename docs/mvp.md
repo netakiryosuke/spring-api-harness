@@ -43,6 +43,10 @@ Maven実行環境はJDK 25を優先する。Java 17・8は検査対象として�
 | 利用者 | 実際の例外申請があった場合、その違反・理由を確認 | 同意を記録するか、実装修正を指示。規約自体に不備があれば規約変更として扱う |
 | 開発・利用者 | SQL/OpenAPIの対象拡大と追加のDDD規約 | 任意検査を既定にするか、外部参照・埋め込みSQLの範囲、Entity/VO/Repositoryを識別するマーカーを決める |
 | 開発 | GitHubホストのCIで初回実行結果を確認 | pushまたはPR後にLinux・Windowsと依存差分ジョブを確認 |
-| 公開担当 | Maven Centralで使用する名前空間、正式版番号、署名・公開 | 公開準備が整った時点で所有者の権限とリリース判断を確認 |
+| 公開担当 | Maven Centralで使用する名前空間、正式版番号、署名・公開 | 本体・sources・JavadocのJARはローカル生成済み。名前空間の権限を確認し、正式版の署名・公開を判断 |
 
 マージ制限の有無と承認者の権限は利用側プロジェクトが決める。人間のレビュー待ちでも、合意済みの部分の開発・検証は続行できる。
+
+## 公開準備の確認方法
+
+`./mvnw -Prelease-artifacts verify` で本体、sources、Javadocの3つのJARを `target/` に生成する。本体にMITライセンスを収録し、POMにライセンス、開発者、SCMを記録した。開発版の座標は `io.github.netakiryosuke:spring-api-harness-maven-plugin:0.1.0-SNAPSHOT`。署名・アップロードは公開担当の判断後の工程。[Maven Central公開要件](https://central.sonatype.org/publish/requirements/)
