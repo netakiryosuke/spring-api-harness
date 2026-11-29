@@ -54,3 +54,21 @@ jobs:
         with:
           base: ${{ github.event.pull_request.base.sha }}
           head: ${{ github.event.pull_request.head.sha }}
+
+  resource-scenarios:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # v4.7.1
+        with:
+          distribution: temurin
+          java-version: '25'
+      - run: ./mvnw -B -ntp -DskipTests -Dinvoker.skip install
+      - name: Verify optional SQL and OpenAPI checks
+        run: |
+          python3 -m venv "$RUNNER_TEMP/sql"
+          "$RUNNER_TEMP/sql/bin/pip" install sqlfluff==4.5.0
+          npm install --prefix "$RUNNER_TEMP/openapi" --ignore-scripts --no-audit --no-fund @stoplight/spectral-cli@6.17.1
+          python3 scripts/test-resources.py "$RUNNER_TEMP/sql/bin/python" "$RUNNER_TEMP/openapi/node_modules/@stoplight/spectral-cli/package.json"

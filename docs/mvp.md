@@ -30,17 +30,18 @@ Maven実行環境はJDK 25を優先する。Java 17・8は検査対象として�
 ## 動作確認の記録
 
 - PR差分用のActionと同じコマンドを `python3 scripts/test-pr-dependencies.py` で検証した（事前に `./mvnw -Dinvoker.skip install`）。別クローンでも承認済みAだけなら成功し、B追加・Aの再変更・承認撤回で失敗する。未コミットの台帳、壊れた台帳、浅い履歴も試験する。
-
 - Linux（Corretto 25）とWindowsネイティブ（Temurin 25.0.5.1）で、それぞれ `./mvnw verify` と `mvnw.cmd verify` が成功。4つの利用側ビルドを実行し、独自の `java/main`・クラス出力パスを持つリアクターで親はSKIPPED、同名ファイルの同じimportでもordersの承認はbillingに波及しないことを確認した。
 - [Spring Petclinicの検証対象コミット](https://github.com/spring-projects/spring-petclinic/tree/6b2ad3e46f086bcafdb102314a605e837f582e1e) で、アプリのPOMを変更せず `./mvnw -B -ntp io.github.netakiryosuke:spring-api-harness-maven-plugin:0.1.0-SNAPSHOT:check` を実行。mainのJava 30ファイル、検出0件、Linux・JDK 25でWrapper込み6.24秒（1回の観測）。この結果だけでは誤検知率や他プロジェクトの所要時間は推定できない。
+
+- 任意のSQL・OpenAPI検査は実ツールで確認。SQL二規約のうち一件を承認しても別の規約違反はFAILとなる。SQLの構文エラーとOpenAPIの外部参照はERRORになる。[設定と再現手順](resource-checks.md)
 
 ## レビュー待ちと引き継ぎ
 
 | 担当 | 残っている判断・作業 | 完了の目安 |
 | --- | --- | --- |
-| 利用者 | ワイルドカードimportと直接依存変更を引き続き個別申請可にするか。新規規約も追加時にレビューする | 禁止にする規約IDを特定し、組織固有なら `nonWaivableRules`、共通方針なら規約定義に反映 |
+| 利用者 | 暫定的に申請可能な5規約（`checkstyle.AvoidStarImport`、`maven.direct-dependency-change`、`sqlfluff.CP01`、`sqlfluff.AL06`、`spectral.operation-operationId`）のうち、申請不可にするものがあるか | 禁止にする規約IDを特定し、組織固有なら `nonWaivableRules`、共通方針なら規約定義に反映 |
 | 利用者 | 実際の例外申請があった場合、その違反・理由を確認 | 同意を記録するか、実装修正を指示。規約自体に不備があれば規約変更として扱う |
-| 開発・利用者 | SQL/OpenAPIと追加のDDD規約 | 方言、対象ファイル、役割の識別方法と対象外を明示し、サンプルで検証して既定への採否をレビュー |
+| 開発・利用者 | SQL/OpenAPIの対象拡大と追加のDDD規約 | 任意検査を既定にするか、外部参照・埋め込みSQLの範囲、Entity/VO/Repositoryを識別するマーカーを決める |
 | 開発 | GitHubホストのCIで初回実行結果を確認 | pushまたはPR後にLinux・Windowsと依存差分ジョブを確認 |
 | 公開担当 | Maven Centralで使用する名前空間、正式版番号、署名・公開 | 公開準備が整った時点で所有者の権限とリリース判断を確認 |
 

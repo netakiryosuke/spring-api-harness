@@ -14,6 +14,7 @@ JDK 25で、このリポジトリの `./mvnw verify` を実行してください
 | --- | --- | --- |
 | `check` | mainソースのワイルドカードimport、選択した場合はDomainから他層への依存 | `spring-api-harness/results.sarif` |
 | `check-diff` | Gitの2コミット間での直接依存の変更 | `spring-api-harness/diff.sarif` |
+| [`check-resources`](docs/resource-checks.md) | 指定したSQLファイル・OpenAPI文書の任意検査 | `spring-api-harness/sql.sarif` または `openapi.sarif` |
 | `catalog` | 同梱の規約と修正指針 | `spring-api-harness/catalog.md` |
 
 差分は利用側リポジトリのルートで `./mvnw -N spring-api-harness:check-diff -Dharness.base=<base SHA> -Dharness.head=<head SHA>` を実行します。両方に完全なコミットIDを指定してください。規約カタログは `./mvnw spring-api-harness:catalog` で生成します。
@@ -22,7 +23,7 @@ JDK 25で、このリポジトリの `./mvnw verify` を実行してください
 
 ## 設計とレビュー
 
-- [MVPと例外承認の合意事項](docs/mvp.md)
+- [残作業と人間のレビュー待ち](docs/mvp.md#レビュー待ちと引き継ぎ)
 - [ローカル開発、CI、例外の扱い](docs/ci-governance.md)
 - [要件とアーキテクチャ](docs/architecture.md)
 - [規約候補の検証方法と限界](docs/rule-design.md)
