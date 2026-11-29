@@ -1,7 +1,7 @@
 package io.github.netakiryosuke.harness;
 
-import com.fasterxml.jackson.databind.DeserializationFeature;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.DeserializationFeature;
+import tools.jackson.databind.json.JsonMapper;
 import org.apache.maven.plugin.AbstractMojo;
 import org.apache.maven.plugin.MojoExecutionException;
 import org.apache.maven.plugin.MojoFailureException;
@@ -26,7 +26,9 @@ import java.util.concurrent.TimeUnit;
 /** 明示されたSQLまたはOpenAPI文書を利用側が用意した解析器で検証する。 */
 @Mojo(name = "check-resources", defaultPhase = LifecyclePhase.VERIFY, threadSafe = true)
 public final class ResourceMojo extends AbstractMojo {
-    private static final ObjectMapper JSON = new ObjectMapper().enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
+    private static final JsonMapper JSON = JsonMapper.builder()
+            .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS, DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
+            .build();
     private static final long TIMEOUT_SECONDS = 60;
 
     @Parameter(defaultValue = "${project.basedir}", readonly = true, required = true)

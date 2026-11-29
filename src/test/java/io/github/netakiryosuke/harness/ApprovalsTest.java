@@ -1,6 +1,6 @@
 package io.github.netakiryosuke.harness;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import org.apache.maven.plugin.MojoFailureException;
 import org.apache.maven.plugin.logging.SystemStreamLog;
 import org.junit.jupiter.api.Test;
@@ -19,7 +19,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class ApprovalsTest {
     @TempDir Path directory;
 
-    private static final ObjectMapper JSON = new ObjectMapper();
+    private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final String PROJECT = "services/orders";
 
     private Approvals approvals(Rule rule, CheckResult.Finding finding) throws Exception {
@@ -42,8 +42,8 @@ class ApprovalsTest {
         assertThrows(MojoFailureException.class,
                 () -> Reports.report(report, List.of(mixed), Map.of(), store, new SystemStreamLog()));
         var results = JSON.readTree(report.toFile()).at("/runs/0/results");
-        assertEquals("accepted", results.get(0).at("/suppressions/0/status").asText());
-        assertEquals("FAIL", results.get(1).at("/properties/status").asText());
+        assertEquals("accepted", results.get(0).at("/suppressions/0/status").asString());
+        assertEquals("FAIL", results.get(1).at("/properties/status").asString());
     }
 
     @Test
@@ -95,7 +95,16 @@ class ApprovalsTest {
 
     @Test
     void rejectsMalformedOrAmbiguousLedger() {
-        for (String data : List.of("null", "[] []", "[{}]", "[{\"project\":\"a\",\"project\":\"b\"}]")) {
+        for (String data : List.of("null", "[] []", "[{}]",
+                """
+                {"version":1,"exceptions":[],"unrecognized":true}
+                """,
+                """
+                {"version":1,"version":1,"exceptions":[]}
+                """,
+                """
+                {"version":1,"exceptions":[]} {}
+                """)) {
             assertThrows(IOException.class, () -> Approvals.read(bytes(data)));
         }
     }

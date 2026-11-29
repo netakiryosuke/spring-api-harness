@@ -8,7 +8,7 @@ A Maven plugin for local and CI checks on Java API projects.
 
 JDK 25で、このリポジトリの `./mvnw verify` を実行してください。プラグイン単体の試験に加えて、Java 8向け、Java 17向け、Spring Boot 4.2.0・Java 25の利用側プロジェクトを実際にビルドします。Java 8・17向けクラスの解析もMavenはJDK 25で起動します。Windowsの入口は `mvnw.cmd verify` です。
 
-別のプロジェクトに導入するには、このリポジトリで `./mvnw install` を実行して開発版をローカルに配置し、利用側の `build/plugins` に [POM設定例](docs/architecture.md) を追加します。その後は利用側で `./mvnw verify` を実行できます。
+別のプロジェクトに導入するには、このリポジトリで `./mvnw install` を実行して開発版をローカルに配置し、利用側の `build/plugins` に [POM設定例](docs/architecture.md) を追加します。利用側のMaven Wrapperも3.10.2以上に設定し、`./mvnw verify` を実行します。
 
 | Goal | 調べるもの | 出力先（各モジュールのビルドディレクトリ以下） |
 | --- | --- | --- |

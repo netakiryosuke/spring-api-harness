@@ -24,10 +24,14 @@
 | 用途 | 提案 | 選定理由と検証事項 |
 | --- | --- | --- |
 | Java / Spring Boot | ハーネスの必須試験はJDK 25。検証アプリはBoot 4.2.0、Java 25 | Boot 4.2.0の下限はJava 17。ハーネスのコンパイルターゲットは21、動作確認環境は25とする。Bootはサンプルのみに必要。Java 17でMavenを起動する既存利用者への対応は別の選択となる。[Boot](https://docs.spring.io/spring-boot/system-requirements.html) |
-| Maven / Wrapper | Maven 3.9.16、Wrapper 3.3.4、only-script。UnixとWindowsの両方を配布 | Maven 3.9系の安定版を対象に、プラグインAPIの基準を固定する。3.10.2は追加互換試験候補。配布URLと配布ZIPのSHA-256を固定し、初回取得時の不一致をテストする。[Maven配布](https://maven.apache.org/download.cgi)・[Wrapper](https://maven.apache.org/tools/wrapper/) |
+| Maven / Wrapper | Maven 3.10.2、Wrapper 3.3.4、only-script。UnixとWindowsの両方を配布 | 安定版3.10.2に実行環境とプラグインAPIを揃える。配布URLと配布ZIPのSHA-256を固定し、初回取得時の不一致をテストする。[Maven配布](https://maven.apache.org/download.cgi)・[Wrapper](https://maven.apache.org/tools/wrapper/) |
 | Maven Plugin Tools / Invoker | 3.16.0 / 3.10.1 | Maven 3系向けの記述子をアノテーションから生成し、利用側POMを使う別ビルドで検査。実行JVM、親子POMの継承を組み合わせて確認する。[Plugin Tools](https://maven.apache.org/plugin-tools/maven-plugin-plugin/)・[Invoker](https://maven.apache.org/plugins/maven-invoker-plugin/) |
 | ArchUnit | コア1.5.1 | コンパイル結果を一度読み、同じモデルに複数の標準ArchRuleを適用できる。JUnit実行は利用側に不要。POMはApache-2.0と同梱ASMのBSDを記載。[ガイド](https://www.archunit.org/userguide/html/000_Index.html)・[配布POM](https://repo.maven.apache.org/maven2/com/tngtech/archunit/archunit/1.5.1/archunit-1.5.1.pom) |
 | Git差分 / 出力 | Git CLIとJDKの名前空間対応XMLパーサー、SARIF 2.1.0 | Gitが必要なのは差分検証時。バージョンをCIの実行環境で記録する。既存の静的解析ビューアーに渡す形式を選び、合否はプラグインでも返す。[Git](https://git-scm.com/docs/git-merge-base)・[SARIF標準](https://docs.oasis-open.org/sarif/sarif/v2.1.0/os/sarif-v2.1.0-os.html) |
+
+2026年11月29日に初期直接依存の公開版を確認した。Maven 4 RC、Plugin Tools 4 beta、JUnit 6.2 M1などのプレビュー版は安定版に含めていない。Maven Core・Plugin APIは3.10.2、Plugin Annotationsは3.16.0。[Mavenリリース履歴](https://maven.apache.org/docs/history.html)・[Plugin Toolsの安定版](https://maven.apache.org/plugin-tools/download.cgi)
+
+ArchUnitは1.5.1、JUnit Jupiterは6.1.3、利用側fixtureのSpring Boot Starter Validationは4.2.0。`dependency:list` でBoot親POMから解決された版も確認した。Jackson Databindは2系の最新版2.23.0から、現行メジャーの安定版3.3.0（`tools.jackson.core`）へ移行した。[ArchUnit配布履歴](https://repo.maven.apache.org/maven2/com/tngtech/archunit/archunit/maven-metadata.xml)・[JUnit配布履歴](https://repo.maven.apache.org/maven2/org/junit/jupiter/junit-jupiter/maven-metadata.xml)・[Boot Starter Validation配布履歴](https://repo.maven.apache.org/maven2/org/springframework/boot/spring-boot-starter-validation/maven-metadata.xml)・[Jacksonのリリース](https://github.com/FasterXML/jackson/wiki/Jackson-Releases)
 
 ## 次段階の候補
 

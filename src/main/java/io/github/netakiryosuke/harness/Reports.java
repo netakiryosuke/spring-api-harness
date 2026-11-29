@@ -1,7 +1,7 @@
 package io.github.netakiryosuke.harness;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
 import org.apache.maven.plugin.MojoExecutionException;
 import org.apache.maven.plugin.MojoFailureException;
 import org.apache.maven.plugin.logging.Log;
@@ -18,7 +18,7 @@ import java.util.Map;
 import java.util.TreeMap;
 
 final class Reports {
-    private static final ObjectMapper JSON = new ObjectMapper();
+    private static final JsonMapper JSON = JsonMapper.builder().build();
     static final String DIRECTORY = "spring-api-harness";
 
     @FunctionalInterface

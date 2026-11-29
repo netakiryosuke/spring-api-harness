@@ -15,7 +15,7 @@ Maven実行環境はJDK 25を優先する。Java 17・8は検査対象として�
 
 ## 検証状況と次の段階
 
-1. Maven Wrapper 3.3.4とMaven 3.9.16を固定。JDK 25で利用側プロジェクトをビルドする。Java 8向けの準拠例、Java 17向けの違反例、Boot 4.2.0・Java 25の準拠例でDomainの依存方向とSARIF出力を試験する。Bootの再パッケージ済みJARに解析エンジンが入らないことも検証する。
+1. Maven Wrapper 3.3.4とMaven 3.10.2を固定。JDK 25で利用側プロジェクトをビルドする。Java 8向けの準拠例、Java 17向けの違反例、Boot 4.2.0・Java 25の準拠例でDomainの依存方向とSARIF出力を試験する。Bootの再パッケージ済みJARに解析エンジンが入らないことも検証する。
 2. Git差分の検証は静的検査とは個別に実行できる。対象は直接依存と同一POM内の単純な版プロパティ。親やBOMを含む実効依存の比較、未コミットのPOMを基準コミットと比較する機能は拡張候補。
 3. 例外申請では、一件の理由と修正案をチャットで判断できることを確かめる。二件の違反がある場合に一件への回答がもう一件に波及しないこと、ERRORを免除できないことを確認する。
 4. 複数モジュール・独自ソース配置の試験結果は下記に記録する。SQLやOpenAPIは明示的に選ぶ追加検査として評価する。
@@ -41,9 +41,9 @@ Maven実行環境はJDK 25を優先する。Java 17・8は検査対象として�
 
 | POM | レビュー対象 | 用途・適用範囲 |
 | --- | --- | --- |
-| 本体 | `jackson-databind 2.23.0` | SARIFと承認記録の入出力 |
+| 本体 | `jackson-databind 3.3.0` | SARIFと承認記録の入出力 |
 | 本体 | `archunit 1.5.1` | クラス依存解析。検査エンジンの独自再実装を避ける |
-| 本体 | `maven-plugin-api 3.9.16`、`maven-core 3.9.16`、`maven-plugin-annotations 3.16.0` | Mojo・プロジェクト情報・プラグイン記述子に使用。3件ともprovided |
+| 本体 | `maven-plugin-api 3.10.2`、`maven-core 3.10.2`、`maven-plugin-annotations 3.16.0` | Mojo・プロジェクト情報・プラグイン記述子に使用。3件ともprovided |
 | 本体 | `junit-jupiter 6.1.3` | ハーネスの回帰試験専用（test） |
 | Boot検証用POM | `spring-boot-starter-validation`（Boot親POM 4.2.0で管理） | DomainでのBean Validationが通ることを確認する利用側fixture専用 |
 

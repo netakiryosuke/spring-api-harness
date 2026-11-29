@@ -1,8 +1,10 @@
 package io.github.netakiryosuke.harness;
 
-import com.fasterxml.jackson.core.JsonParser;
-import com.fasterxml.jackson.databind.DeserializationFeature;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.core.StreamReadFeature;
+import tools.jackson.databind.MapperFeature;
+import tools.jackson.databind.DeserializationFeature;
+import tools.jackson.databind.json.JsonMapper;
 
 import java.io.File;
 import java.io.IOException;
@@ -21,10 +23,11 @@ import java.util.Set;
 final class Approvals {
     static final String FILE = ".harness/exceptions.json";
     static final Approvals EMPTY = new Approvals(Set.of(), Map.of());
-    private static final ObjectMapper JSON = new ObjectMapper()
-            .enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
+    private static final JsonMapper JSON = JsonMapper.builder()
+            .enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION)
             .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
-            .disable(com.fasterxml.jackson.databind.MapperFeature.ALLOW_COERCION_OF_SCALARS);
+            .enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
+            .disable(MapperFeature.ALLOW_COERCION_OF_SCALARS).build();
 
     record Entry(String module, String ruleId, String file, String target, String fingerprint,
                  String disposition, String approvedBy, String reason) {}
@@ -69,7 +72,12 @@ final class Approvals {
     }
 
     static Approvals read(InputStream stream) throws IOException {
-        Ledger ledger = JSON.readValue(stream, Ledger.class);
+        Ledger ledger;
+        try {
+            ledger = JSON.readValue(stream, Ledger.class);
+        } catch (JacksonException e) {
+            throw new IOException("承認台帳のJSONが不正です: " + e.getOriginalMessage(), e);
+        }
         if (ledger == null || ledger.version() != 1 || ledger.exceptions() == null) {
             throw new IOException("台帳にはversion 1とexceptions配列が必要です");
         }
