@@ -17,7 +17,7 @@ JDK 25で、このリポジトリの `./mvnw verify` を実行してください
 | [`check-resources`](docs/resource-checks.md) | 指定したSQLファイル・OpenAPI文書の任意検査 | `spring-api-harness/sql.sarif` または `openapi.sarif` |
 | `catalog` | 同梱の規約と修正指針 | `spring-api-harness/catalog.md` |
 
-差分は利用側リポジトリのルートで `./mvnw -N spring-api-harness:check-diff -Dharness.base=<base SHA> -Dharness.head=<head SHA>` を実行します。両方に完全なコミットIDを指定してください。規約カタログは `./mvnw spring-api-harness:catalog` で生成します。
+差分は利用側リポジトリのルートで `./mvnw -N spring-api-harness:check-diff -Dharness.base=<base SHA> -Dharness.head=<head SHA>` を実行します。両方に完全なコミットIDを指定してください。このリポジトリで規約カタログを読むには、`./mvnw install` 後に `./mvnw io.github.netakiryosuke:spring-api-harness-maven-plugin:0.1.0-SNAPSHOT:catalog` を実行し、`target/spring-api-harness/catalog.md` を開いてください。SQLの2規約は [CP01・AL06の設定とSQL例](docs/resource-checks.md#cp01とal06をレビューする) から直接確認できます。
 
 エージェントは違反を確認して修正し、準拠が難しい場合だけ、対象と理由を示してチャットで人間に判断を求めます。Domainの依存方向は申請不可、直接依存変更は個別申請可です。SQLとOpenAPIの規約はレビューまで暫定的に申請できます。許可できる違反は、人間の承認をエージェントがGit管理の台帳に記録すれば、同じ条件で再実行したときに `WAIVED` として成功できます。マージ制限は利用側のプロジェクト設定です。[例外承認の登録例](docs/ci-governance.md#承認した一件を再実行でも許可する)
 
