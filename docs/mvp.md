@@ -37,6 +37,22 @@ Maven実行環境はJDK 25を優先する。Java 17・8は検査対象として�
 
 ## レビュー待ちと引き継ぎ
 
+### このブランチの初期依存8件
+
+`main`（`d3d22fc`）からのPR差分をローカルで検証すると、次の新規宣言が未承認でFAILになる。本番用の [例外台帳](../.harness/exceptions.json) は空。いずれも `maven.direct-dependency-change` の個別判断で、規約全体の無効化は不要。承認する場合は対象のライブラリを指定すれば、エージェントが一致するSARIFの指紋と理由を転記する。
+
+| POM | レビュー対象 | 用途・適用範囲 |
+| --- | --- | --- |
+| 本体 | `jackson-databind 2.23.0` | SARIFと承認記録の入出力 |
+| 本体 | `checkstyle 14.4.0`、`archunit 1.5.1` | 標準のimport検査とクラス依存解析。検査エンジンの独自再実装を避ける |
+| 本体 | `maven-plugin-api 3.9.16`、`maven-core 3.9.16`、`maven-plugin-annotations 3.16.0` | Mojo・プロジェクト情報・プラグイン記述子に使用。3件ともprovided |
+| 本体 | `junit-jupiter 6.1.3` | ハーネスの回帰試験専用（test） |
+| Boot検証用POM | `spring-boot-starter-validation`（Boot親POM 4.2.0で管理） | DomainでのBean Validationが通ることを確認する利用側fixture専用 |
+
+本体の検査エンジンはプラグインの依存になる。Bootの統合試験でアプリの配布JARにエンジンが混入しないことを確認した。Mavenの固定バージョンや解析対象JDKとの互換性は更新時に再検証する。対象の宣言と構成は [本体のPOM](../pom.xml) と [検証用のPOM](../src/it/spring-boot/pom.xml) を参照。
+
+### 継続して追跡する項目
+
 | 担当 | 残っている判断・作業 | 完了の目安 |
 | --- | --- | --- |
 | 利用者 | 暫定的に申請可能な5規約（`checkstyle.AvoidStarImport`、`maven.direct-dependency-change`、`sqlfluff.CP01`、`sqlfluff.AL06`、`spectral.operation-operationId`）のうち、申請不可にするものがあるか | 禁止にする規約IDを特定し、組織固有なら `nonWaivableRules`、共通方針なら規約定義に反映 |
