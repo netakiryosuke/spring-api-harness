@@ -10,10 +10,17 @@
   <description>Deterministic quality checks for Java API projects</description>
   <url>https://github.com/netakiryosuke/spring-api-harness</url>
   <licenses>
-    <license><name>MIT License</name><url>https://opensource.org/license/mit</url></license>
+    <license>
+      <name>MIT License</name>
+      <url>https://opensource.org/license/mit</url>
+    </license>
   </licenses>
   <developers>
-    <developer><id>netakiryosuke</id><name>Ryosuke Osawa</name><url>https://github.com/netakiryosuke</url></developer>
+    <developer>
+      <id>netakiryosuke</id>
+      <name>Ryosuke Osawa</name>
+      <url>https://github.com/netakiryosuke</url>
+    </developer>
   </developers>
   <scm>
     <connection>scm:git:https://github.com/netakiryosuke/spring-api-harness.git</connection>
@@ -28,55 +35,93 @@
   </properties>
   <dependencies>
     <dependency>
-      <groupId>org.apache.maven</groupId><artifactId>maven-plugin-api</artifactId>
-      <version>${maven.version}</version><scope>provided</scope>
+      <groupId>org.apache.maven</groupId>
+      <artifactId>maven-plugin-api</artifactId>
+      <version>${maven.version}</version>
+      <scope>provided</scope>
     </dependency>
     <dependency>
-      <groupId>org.apache.maven</groupId><artifactId>maven-core</artifactId>
-      <version>${maven.version}</version><scope>provided</scope>
+      <groupId>org.apache.maven</groupId>
+      <artifactId>maven-core</artifactId>
+      <version>${maven.version}</version>
+      <scope>provided</scope>
     </dependency>
     <dependency>
-      <groupId>org.apache.maven.plugin-tools</groupId><artifactId>maven-plugin-annotations</artifactId>
-      <version>${plugin.tools.version}</version><scope>provided</scope>
+      <groupId>org.apache.maven.plugin-tools</groupId>
+      <artifactId>maven-plugin-annotations</artifactId>
+      <version>${plugin.tools.version}</version>
+      <scope>provided</scope>
     </dependency>
     <dependency>
-      <groupId>com.tngtech.archunit</groupId><artifactId>archunit</artifactId><version>1.5.1</version>
+      <groupId>com.tngtech.archunit</groupId>
+      <artifactId>archunit</artifactId>
+      <version>1.5.1</version>
     </dependency>
     <dependency>
-      <groupId>tools.jackson.core</groupId><artifactId>jackson-databind</artifactId><version>3.3.0</version>
+      <groupId>tools.jackson.core</groupId>
+      <artifactId>jackson-databind</artifactId>
+      <version>3.3.0</version>
     </dependency>
     <dependency>
-      <groupId>org.junit.jupiter</groupId><artifactId>junit-jupiter</artifactId><version>6.1.3</version><scope>test</scope>
+      <groupId>org.junit.jupiter</groupId>
+      <artifactId>junit-jupiter</artifactId>
+      <version>6.1.3</version>
+      <scope>test</scope>
     </dependency>
   </dependencies>
   <build>
     <resources>
-      <resource><directory>src/main/resources</directory></resource>
-      <resource><directory>${project.basedir}</directory><targetPath>META-INF</targetPath><includes><include>LICENSE</include></includes></resource>
+      <resource>
+        <directory>src/main/resources</directory>
+      </resource>
+      <resource>
+        <directory>${project.basedir}</directory>
+        <targetPath>META-INF</targetPath>
+        <includes>
+          <include>LICENSE</include>
+        </includes>
+      </resource>
     </resources>
     <plugins>
       <plugin>
-        <groupId>org.apache.maven.plugins</groupId><artifactId>maven-plugin-plugin</artifactId>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-plugin-plugin</artifactId>
         <version>${plugin.tools.version}</version>
-        <configuration><goalPrefix>spring-api-harness</goalPrefix></configuration>
+        <configuration>
+          <goalPrefix>spring-api-harness</goalPrefix>
+        </configuration>
       </plugin>
       <plugin>
-        <groupId>org.apache.maven.plugins</groupId><artifactId>maven-compiler-plugin</artifactId><version>3.16.0</version>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-compiler-plugin</artifactId>
+        <version>3.16.0</version>
       </plugin>
       <plugin>
-        <groupId>org.apache.maven.plugins</groupId><artifactId>maven-surefire-plugin</artifactId><version>3.6.1</version>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-surefire-plugin</artifactId>
+        <version>3.6.1</version>
       </plugin>
       <plugin>
-        <groupId>org.apache.maven.plugins</groupId><artifactId>maven-invoker-plugin</artifactId><version>3.10.1</version>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-invoker-plugin</artifactId>
+        <version>3.10.1</version>
         <configuration>
           <cloneProjectsTo>${project.build.directory}/it</cloneProjectsTo>
           <localRepositoryPath>${project.build.directory}/it-repository</localRepositoryPath>
           <preBuildHookScript>setup</preBuildHookScript>
           <postBuildHookScript>verify</postBuildHookScript>
-          <goals><goal>verify</goal></goals>
+          <goals>
+            <goal>verify</goal>
+          </goals>
         </configuration>
         <executions>
-          <execution><id>consumer-builds</id><goals><goal>install</goal><goal>run</goal></goals></execution>
+          <execution>
+            <id>consumer-builds</id>
+            <goals>
+              <goal>install</goal>
+              <goal>run</goal>
+            </goals>
+          </execution>
         </executions>
       </plugin>
     </plugins>
@@ -87,12 +132,30 @@
       <build>
         <plugins>
           <plugin>
-            <groupId>org.apache.maven.plugins</groupId><artifactId>maven-source-plugin</artifactId><version>3.4.0</version>
-            <executions><execution><id>attach-sources</id><goals><goal>jar-no-fork</goal></goals></execution></executions>
+            <groupId>org.apache.maven.plugins</groupId>
+            <artifactId>maven-source-plugin</artifactId>
+            <version>3.4.0</version>
+            <executions>
+              <execution>
+                <id>attach-sources</id>
+                <goals>
+                  <goal>jar-no-fork</goal>
+                </goals>
+              </execution>
+            </executions>
           </plugin>
           <plugin>
-            <groupId>org.apache.maven.plugins</groupId><artifactId>maven-javadoc-plugin</artifactId><version>3.12.0</version>
-            <executions><execution><id>attach-javadoc</id><goals><goal>jar</goal></goals></execution></executions>
+            <groupId>org.apache.maven.plugins</groupId>
+            <artifactId>maven-javadoc-plugin</artifactId>
+            <version>3.12.0</version>
+            <executions>
+              <execution>
+                <id>attach-javadoc</id>
+                <goals>
+                  <goal>jar</goal>
+                </goals>
+              </execution>
+            </executions>
           </plugin>
         </plugins>
       </build>
