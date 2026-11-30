@@ -6,6 +6,8 @@
 
 Javadocでは違反になる条件と解析範囲を示す。たとえば層間の依存方向なら、依存元と禁止する依存先で条件が定まる。無関係なライブラリを許可リストとして列挙すると、新しいライブラリの採用が規約の変更に見えてしまう。具体的な境界例はfixtureで確かめる。
 
+IDEやsources JARで各規約のJavadocを読める。リポジトリから内部クラスも含むHTMLを生成するには、`./mvnw -Prelease-artifacts -Dshow=package javadoc:javadoc` を実行し、`target/reports/apidocs/io/github/netakiryosuke/harness/Rule.html` を開く。
+
 ## 規約が増えるとき
 
 現状は6件を一つのenumに置き、各Goalが担当する検査を呼び出す。承認台帳や外部診断がIDを参照するたびに全件を走査する必要はなく、起動時に作る索引で重複IDと廃止IDの再利用も検出する。一方、Java規約を追加すると共通のenumと `CheckMojo` の双方を編集する。数百規約を運用した場合のレビュー負荷や実行時間は未測定である。
