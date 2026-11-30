@@ -84,7 +84,7 @@ final class Approvals {
         Set<String> denied = new HashSet<>();
         if (ledger.nonWaivableRules() != null) {
             for (String id : ledger.nonWaivableRules()) {
-                if (Rule.RETIRED_IMPORT_RULE.equals(id)) {
+                if (Rule.isRetired(id)) {
                     continue;
                 }
                 rule(id);
@@ -101,7 +101,7 @@ final class Approvals {
                     || e.fingerprint() == null || !e.fingerprint().matches("[0-9a-f]{64}")) {
                 throw new IOException("台帳の対象・指紋・区分・承認者・理由を確認してください");
             }
-            if (Rule.RETIRED_IMPORT_RULE.equals(e.ruleId())) {
+            if (Rule.isRetired(e.ruleId())) {
                 continue;
             }
             Rule rule = rule(e.ruleId());

@@ -11,6 +11,8 @@ import java.util.List;
 import java.util.concurrent.TimeUnit;
 
 final class ResourceAnalyzer {
+    // SQLファイルとJava内SQLは、同じsql.pyが実際に実行する規約を共有する。
+    static final List<Rule> SQL_RULES = List.of(Rule.KEYWORDS, Rule.ALIASES);
     private static final JsonMapper JSON = JsonMapper.builder()
             .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS, DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
             .build();

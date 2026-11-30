@@ -93,7 +93,11 @@ For example, `select a.id FROM accounts AS a;` fails both CP01 (lowercase keywor
 | `check-diff` | Direct Maven dependency changes between two full Git commit IDs | `diff.sarif` |
 | `catalog` | Rule IDs, descriptions and remediation guidance | `catalog.md` |
 
-After installation, run `./mvnw io.github.netakiryosuke:spring-api-harness-maven-plugin:0.1.0-SNAPSHOT:catalog` to generate the rule catalog. Run `check-diff` once at the application repository root, with both commits available locally.
+To review the checks in source, start with the rule definitions. Each entry documents its scope and points to its implementation. The SQL and OpenAPI settings live alongside the plugin. [Rule.java](src/main/java/io/github/netakiryosuke/harness/Rule.java) · [SQLFluff settings](src/main/resources/io/github/netakiryosuke/harness/sql.py) · [Spectral ruleset](src/main/resources/io/github/netakiryosuke/harness/openapi.cjs)
+
+After installation, run `./mvnw io.github.netakiryosuke:spring-api-harness-maven-plugin:0.1.0-SNAPSHOT:catalog` to generate `target/spring-api-harness/catalog.md`. It lists each available rule’s ID, revision, remediation and waiver policy for your project.
+
+Run `check-diff` once at the application repository root, with both commits available locally.
 
 ```sh
 ./mvnw -N io.github.netakiryosuke:spring-api-harness-maven-plugin:0.1.0-SNAPSHOT:check-diff \

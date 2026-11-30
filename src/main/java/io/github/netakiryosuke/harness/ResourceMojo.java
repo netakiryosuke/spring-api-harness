@@ -46,7 +46,7 @@ public final class ResourceMojo extends AbstractMojo {
     @Override
     public void execute() throws MojoExecutionException, MojoFailureException {
         List<Rule> rules = switch (resourceSet) {
-            case "sql" -> List.of(Rule.KEYWORDS, Rule.ALIASES);
+            case "sql" -> ResourceAnalyzer.SQL_RULES;
             case "openapi" -> List.of(Rule.OPERATION_ID);
             default -> throw new MojoExecutionException("resourceSetにはsqlまたはopenapiを指定してください");
         };
@@ -106,8 +106,10 @@ public final class ResourceMojo extends AbstractMojo {
         byte[] digest = MessageDigest.getInstance("SHA-256").digest(content.getBytes(StandardCharsets.UTF_8));
         String snapshotId = HexFormat.of().formatHex(digest);
         for (ResourceAnalyzer.Diagnostic item : diagnostics) {
-            Rule rule = findings.keySet().stream().filter(r -> r.id.equals(item.code())).findFirst()
-                    .orElseThrow(() -> new IOException("未知の診断: " + item.code()));
+            Rule rule = Rule.byId(item.code());
+            if (rule == null || !findings.containsKey(rule)) {
+                throw new IOException("未知の診断: " + item.code());
+            }
             if (item.line() < 1 || item.column() < 1 || item.target() == null || item.target().isBlank()
                     || item.message() == null || item.message().isBlank()) {
                 throw new IOException("診断の対象を特定できません: " + relative);

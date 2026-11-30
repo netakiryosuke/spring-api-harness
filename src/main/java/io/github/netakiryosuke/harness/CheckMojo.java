@@ -62,7 +62,7 @@ public final class CheckMojo extends AbstractMojo {
             throw new IllegalArgumentException("未対応または空の規約セット: " + selected);
         }
         Set<String> disabled = disabledRules == null ? Set.of() : Set.copyOf(disabledRules);
-        if (!Set.of(Rule.RETIRED_IMPORT_RULE, Rule.NO_VAR.id).containsAll(disabled)
+        if (disabled.stream().anyMatch(id -> !Rule.isRetired(id) && !Rule.NO_VAR.id.equals(id))
                 || !selected.contains("layered") && disabled.contains(Rule.NO_VAR.id)) {
             throw new IllegalArgumentException("静的検査の規約が不明、またはすべて無効です: " + disabled);
         }

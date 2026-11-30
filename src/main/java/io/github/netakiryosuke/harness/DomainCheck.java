@@ -23,6 +23,9 @@ import java.util.stream.Stream;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 
 final class DomainCheck {
+    /** domainからの参照を検査する、アプリケーションのベースパッケージ直下の層。 */
+    static final List<String> FORBIDDEN_TARGET_LAYERS = List.of("application", "infrastructure", "presentation");
+
     static CheckResult evaluate(Path base, Path output, List<Path> roots, List<Path> sources, String basePackage)
             throws IOException {
         if (basePackage == null || !SourceVersion.isName(basePackage)) {
@@ -58,9 +61,10 @@ final class DomainCheck {
                 || type.getPackageName().startsWith(domain + "."))) {
             return CheckResult.error(Rule.DOMAIN, "対象のDomainクラスがありません: " + domain);
         }
+        String[] targets = FORBIDDEN_TARGET_LAYERS.stream()
+                .map(layer -> basePackage + "." + layer + "..").toArray(String[]::new);
         ArchRule rule = noClasses().that().resideInAPackage(domain + "..").should()
-                .dependOnClassesThat().resideInAnyPackage(basePackage + ".application..",
-                        basePackage + ".infrastructure..", basePackage + ".presentation..")
+                .dependOnClassesThat().resideInAnyPackage(targets)
                 .as(Rule.DOMAIN.description);
         EvaluationResult result = rule.evaluate(classes);
         List<CheckResult.Finding> findings = new ArrayList<>();

@@ -32,6 +32,7 @@ public final class CatalogMojo extends AbstractMojo {
             text.append("\n## ").append(rule.id).append("\n\n")
                     .append(rule.description).append("。").append(rule.guidance).append("\n\n")
                     .append("規約セット: ").append(rule.set).append(" / 検証手段: ").append(rule.tool)
+                    .append(" / 規約版: ").append(rule.revision)
                     .append(" / 例外申請: ").append(policy.waivable(rule) ? "可" : "不可").append('\n');
         }
         Path path = buildDirectory.toPath().resolve(Reports.DIRECTORY).resolve("catalog.md");

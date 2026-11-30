@@ -93,7 +93,11 @@ python3 -m venv .venv
 | `check-diff` | Gitの2コミット間でのMavenの直接依存の変更 | `diff.sarif` |
 | `catalog` | 規約ID、説明、修正指針 | `catalog.md` |
 
-規約一覧はインストール後に `./mvnw io.github.netakiryosuke:spring-api-harness-maven-plugin:0.1.0-SNAPSHOT:catalog` で生成できます。差分検査は比較元・比較先の完全なコミットIDを用意して、アプリのリポジトリルートで1回実行します。
+実装済み規約は `Rule.java` で確認できます。各項目のJavadocに検査範囲と実装先を記載しています。SQLとOpenAPIの具体的な設定もソースから確認できます。[規約定義](src/main/java/io/github/netakiryosuke/harness/Rule.java)・[SQLFluffの設定](src/main/resources/io/github/netakiryosuke/harness/sql.py)・[Spectralの規約セット](src/main/resources/io/github/netakiryosuke/harness/openapi.cjs)
+
+インストール後に `./mvnw io.github.netakiryosuke:spring-api-harness-maven-plugin:0.1.0-SNAPSHOT:catalog` を実行すると、`target/spring-api-harness/catalog.md` に各規約のID、規約版、修正指針、そのプロジェクトでの例外申請可否を出力します。
+
+差分検査は比較元・比較先の完全なコミットIDを用意して、アプリのリポジトリルートで1回実行します。
 
 ```sh
 ./mvnw -N io.github.netakiryosuke:spring-api-harness-maven-plugin:0.1.0-SNAPSHOT:check-diff \

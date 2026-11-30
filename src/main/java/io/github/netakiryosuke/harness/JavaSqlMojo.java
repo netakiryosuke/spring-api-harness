@@ -26,7 +26,6 @@ import java.util.stream.Stream;
 @Mojo(name = "check-java-sql", defaultPhase = LifecyclePhase.VERIFY,
         requiresDependencyResolution = ResolutionScope.COMPILE, threadSafe = true)
 public final class JavaSqlMojo extends AbstractMojo {
-    private static final List<Rule> RULES = List.of(Rule.KEYWORDS, Rule.ALIASES);
     private static final int BATCH_SIZE = 12;
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
@@ -46,7 +45,7 @@ public final class JavaSqlMojo extends AbstractMojo {
         Path base = project.getBasedir().toPath().toAbsolutePath().normalize();
         Path build = base.resolve(project.getBuild().getDirectory()).normalize();
         EnumMap<Rule, List<CheckResult.Finding>> findings = new EnumMap<Rule, List<CheckResult.Finding>>(Rule.class);
-        RULES.forEach(rule -> findings.put(rule, new ArrayList<>()));
+        ResourceAnalyzer.SQL_RULES.forEach(rule -> findings.put(rule, new ArrayList<>()));
         List<String> errors = new ArrayList<>();
         int count = 0;
         try {
@@ -70,7 +69,7 @@ public final class JavaSqlMojo extends AbstractMojo {
             errors.add(e.toString());
         }
         List<CheckResult> checks = new ArrayList<>();
-        for (Rule rule : RULES) {
+        for (Rule rule : ResourceAnalyzer.SQL_RULES) {
             CheckResult result = CheckResult.completed(rule, findings.get(rule));
             if (!errors.isEmpty()) {
                 result = new CheckResult(rule, "ERROR", result.findings(), String.join("\n", errors));
@@ -121,7 +120,10 @@ public final class JavaSqlMojo extends AbstractMojo {
                 continue;
             }
             for (ResourceAnalyzer.Diagnostic diagnostic : result.findings()) {
-                Rule rule = RULES.stream().filter(r -> r.id.equals(diagnostic.code())).findFirst().orElseThrow();
+                Rule rule = Rule.byId(diagnostic.code());
+                if (rule == null || !findings.containsKey(rule)) {
+                    throw new IOException("未知のSQLFluff診断: " + diagnostic.code());
+                }
                 if (diagnostic.line() < 1 || diagnostic.column() < 1 || diagnostic.message() == null) {
                     throw new IOException("SQLFluffの診断の位置またはメッセージが不正です");
                 }
