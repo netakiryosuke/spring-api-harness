@@ -12,17 +12,23 @@ import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.time.LocalDate;
+import java.time.OffsetDateTime;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
+import java.util.function.Consumer;
 
 final class Approvals {
     static final String FILE = ".harness/exceptions.json";
-    static final Approvals EMPTY = new Approvals(Set.of(), Map.of());
+    private static final int LEGACY_VERSION = 1;
+    private static final int CURRENT_VERSION = 2;
+    static final Approvals EMPTY = new Approvals(Set.of(), Map.of(), Set.of());
     private static final JsonMapper JSON = JsonMapper.builder()
             .enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION)
             .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
@@ -30,17 +36,19 @@ final class Approvals {
             .disable(MapperFeature.ALLOW_COERCION_OF_SCALARS).build();
 
     record Entry(String module, String ruleId, String file, String target, String fingerprint,
-                 String disposition, String approvedBy, String reason) {}
+                 String disposition, String approvedBy, String approvedAt, String reason) {}
     record Ledger(int version, List<String> nonWaivableRules, List<Entry> exceptions) {}
     record Scope(String module, Approvals approvals) {}
     private record Key(String module, String ruleId, String fingerprint) {}
 
     private final Set<String> denied;
     private final Map<Key, Entry> entries;
+    private final List<String> ignoredRetiredIds;
 
-    private Approvals(Set<String> denied, Map<Key, Entry> entries) {
+    private Approvals(Set<String> denied, Map<Key, Entry> entries, Set<String> ignoredRetiredIds) {
         this.denied = Set.copyOf(denied);
         this.entries = Map.copyOf(entries);
+        this.ignoredRetiredIds = List.copyOf(ignoredRetiredIds);
     }
 
     static Scope workingTree(Path project) throws IOException {
@@ -78,16 +86,17 @@ final class Approvals {
         } catch (JacksonException e) {
             throw new IOException("承認台帳のJSONが不正です: " + e.getOriginalMessage(), e);
         }
-        if (ledger == null || ledger.version() != 1 || ledger.exceptions() == null) {
-            throw new IOException("台帳にはversion 1とexceptions配列が必要です");
+        if (ledger == null || (ledger.version() != LEGACY_VERSION && ledger.version() != CURRENT_VERSION)
+                || ledger.exceptions() == null) {
+            throw new IOException("台帳にはversion 1または2とexceptions配列が必要です");
         }
+        Set<String> retired = new TreeSet<>();
         Set<String> denied = new HashSet<>();
         if (ledger.nonWaivableRules() != null) {
             for (String id : ledger.nonWaivableRules()) {
-                if (Rule.isRetired(id)) {
+                if (resolveRule(id, ledger.version(), retired) == null) {
                     continue;
                 }
-                rule(id);
                 if (!denied.add(id)) {
                     throw new IOException("申請不可の規約IDが重複しています: " + id);
                 }
@@ -101,10 +110,11 @@ final class Approvals {
                     || e.fingerprint() == null || !e.fingerprint().matches("[0-9a-f]{64}")) {
                 throw new IOException("台帳の対象・指紋・区分・承認者・理由を確認してください");
             }
-            if (Rule.isRetired(e.ruleId())) {
+            Rule rule = resolveRule(e.ruleId(), ledger.version(), retired);
+            if (rule == null) {
                 continue;
             }
-            Rule rule = rule(e.ruleId());
+            validateApprovedAt(e, ledger.version());
             if (!rule.waivable || denied.contains(rule.id)) {
                 throw new IOException("申請不可の規約の承認を取り消してください: " + rule.id);
             }
@@ -112,16 +122,51 @@ final class Approvals {
                 throw new IOException("重複した承認です: " + e.fingerprint());
             }
         }
-        return new Approvals(denied, entries);
+        return new Approvals(denied, entries, retired);
     }
 
-    private static Rule rule(String id) throws IOException {
-        return Arrays.stream(Rule.values()).filter(r -> r.id.equals(id)).findFirst()
-                .orElseThrow(() -> new IOException("未知の規約ID: " + id));
+    private static Rule resolveRule(String id, int version, Set<String> retired) throws IOException {
+        Rule active = Rule.byId(id);
+        if (active != null) {
+            return active;
+        }
+        if (!Rule.isRetired(id)) {
+            throw new IOException("未知の規約ID: " + id);
+        }
+        if (version == LEGACY_VERSION) {
+            retired.add(id);
+            return null;
+        }
+        throw new IOException("廃止済みの規約IDを台帳から取り除いてください: " + id);
+    }
+
+    private static void validateApprovedAt(Entry entry, int version) throws IOException {
+        String value = entry.approvedAt();
+        if (value == null && version == LEGACY_VERSION) {
+            return;
+        }
+        if (blank(value)) {
+            throw new IOException("承認日時approvedAtが必要です: " + entry.ruleId() + " " + entry.target());
+        }
+        try {
+            if (value.contains("T")) {
+                OffsetDateTime.parse(value);
+            } else {
+                LocalDate.parse(value);
+            }
+        } catch (DateTimeParseException e) {
+            throw new IOException("approvedAtに日付かオフセット付きの日時を指定してください: " + value, e);
+        }
     }
 
     boolean waivable(Rule rule) {
         return rule.waivable && !denied.contains(rule.id);
+    }
+
+    void warnAboutRetiredRules(Consumer<String> warn) {
+        if (!ignoredRetiredIds.isEmpty()) {
+            warn.accept("旧台帳の廃止済み規約は無効です。台帳から取り除いてください: " + String.join(", ", ignoredRetiredIds));
+        }
     }
 
     CheckResult apply(String module, CheckResult check) {

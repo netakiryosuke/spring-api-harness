@@ -58,21 +58,23 @@ def exercise(root):
     record = dict(module=run["properties"]["approvalModule"], ruleId=finding["ruleId"],
                   file=finding["properties"]["file"], target=finding["properties"]["target"],
                   fingerprint=finding["partialFingerprints"]["harnessFinding/v1"],
-                  disposition="accepted", approvedBy="Fixture reviewer", reason="Fixture compatibility test")
-    ledger = {"version": 1, "exceptions": [record]}
+                  disposition="accepted", approvedBy="Fixture reviewer", approvedAt="2026-01-15T09:30+09:00",
+                  reason="Fixture compatibility test")
+    ledger = {"version": 2, "exceptions": [record]}
     (repo / LEDGER).write_text(json.dumps(ledger), encoding="utf-8")
     check(repo, base, head, "FAIL", "FAIL")
     approved = commit(repo, "Record fixture approval")
     other = root / "another checkout"
     git(root, "clone", "-q", str(repo), str(other))
-    check(other, base, approved, "WAIVED", "WAIVED")
+    waived = check(other, base, approved, "WAIVED", "WAIVED")
+    assert waived["results"][0]["suppressions"][0]["properties"]["approvedAt"] == record["approvedAt"]
     write_pom(other, a=2, b=1)
     mixed = commit(other, "Add B")
     check(other, base, mixed, "FAIL", "WAIVED", "FAIL")
     write_pom(other, a=3)
     check(other, base, commit(other, "Change A again"), "FAIL", "FAIL")
     write_pom(other, a=2)
-    (other / LEDGER).write_text('{"version":1,"exceptions":[]}', encoding="utf-8")
+    (other / LEDGER).write_text('{"version":2,"exceptions":[]}', encoding="utf-8")
     check(other, base, commit(other, "Revoke approval"), "FAIL", "FAIL")
     (other / LEDGER).write_text("{}", encoding="utf-8")
     check(other, base, commit(other, "Invalid ledger"), "ERROR")

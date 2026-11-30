@@ -80,10 +80,10 @@ paths:
     entry = dict(module=run_with_violation["properties"]["approvalModule"], ruleId=OAS,
                  file=finding["properties"]["file"], target=finding["properties"]["target"],
                  fingerprint=finding["partialFingerprints"]["harnessFinding/v1"],
-                 disposition="accepted", approvedBy="Fixture", reason="Integration test")
+                 disposition="accepted", approvedBy="Fixture", approvedAt="2026-01-15", reason="Integration test")
     ledger = project / ".harness" / "exceptions.json"
     ledger.parent.mkdir()
-    ledger.write_text(json.dumps({"version": 1, "exceptions": [entry]}), encoding="utf-8")
+    ledger.write_text(json.dumps({"version": 2, "exceptions": [entry]}), encoding="utf-8")
     check("openapi", {OAS: "WAIVED"})
     spec.write_text(spec.read_text(encoding="utf-8").replace("/orders", "/accounts"), encoding="utf-8")
     check("openapi", {OAS: "FAIL"})

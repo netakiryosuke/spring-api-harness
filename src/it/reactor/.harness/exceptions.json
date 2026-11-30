@@ -1,15 +1,4 @@
 {
-  "version": 1,
-  "exceptions": [
-    {
-      "module": "orders",
-      "ruleId": "checkstyle.AvoidStarImport",
-      "file": "java/main/example/domain/Order.java",
-      "target": "java.util.*",
-      "fingerprint": "aebb2ca9db36068a7d151eb1caf5873b66dd48801a93915ef8056642ead866f2",
-      "disposition": "accepted",
-      "approvedBy": "Fixture reviewer",
-      "reason": "Integration test fixture"
-    }
-  ]
+  "version": 2,
+  "exceptions": []
 }
