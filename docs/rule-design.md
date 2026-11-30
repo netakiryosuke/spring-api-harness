@@ -2,9 +2,9 @@
 
 ## 実装済みの規約を読む
 
-実装済みの規約は `Rule.java` の各定数からたどれる。Javadocには何を入力に取り、どこまで検査するかと実装先を記す。各定数のID、規約版、説明、修正指針、例外の方針は、診断と `catalog` Goalがそのまま使う。SQLFluffやSpectralが実行する設定は同梱のスクリプトで確認できる。下の候補表は将来の検討に使う。[規約定義](../src/main/java/io/github/netakiryosuke/harness/Rule.java)・[SQLFluff設定](../src/main/resources/io/github/netakiryosuke/harness/sql.py)・[Spectral設定](../src/main/resources/io/github/netakiryosuke/harness/openapi.cjs)
+実装済みの規約は `Rule.java` の各定数からたどれる。各規約のJavadocには何を守るための規約か、どんなコードが違反になるかを記す。実装は参照先から確認できる。各定数のID、規約版、説明、修正指針、例外の方針は、診断と `catalog` Goalがそのまま使う。SQLFluffやSpectralが実行する設定は同梱のスクリプトで確認できる。下の候補表は将来の検討に使う。[規約定義](../src/main/java/io/github/netakiryosuke/harness/Rule.java)・[SQLFluff設定](../src/main/resources/io/github/netakiryosuke/harness/sql.py)・[Spectral設定](../src/main/resources/io/github/netakiryosuke/harness/openapi.cjs)
 
-Javadocでは違反になる条件と解析範囲を示す。たとえば層間の依存方向なら、依存元と禁止する依存先で条件が定まる。無関係なライブラリを許可リストとして列挙すると、新しいライブラリの採用が規約の変更に見えてしまう。具体的な境界例はfixtureで確かめる。
+検査範囲は判定に必要な条件で表す。たとえば層間の依存方向は、依存元と禁止する依存先で定まる。具体的な境界例はfixtureで確かめる。
 
 IDEやsources JARで各規約のJavadocを読める。リポジトリから内部クラスも含むHTMLを生成するには、`./mvnw -Prelease-artifacts -Dshow=package javadoc:javadoc` を実行し、`target/reports/apidocs/io/github/netakiryosuke/harness/Rule.html` を開く。
 

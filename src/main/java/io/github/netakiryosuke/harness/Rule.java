@@ -10,53 +10,52 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * ハーネスが識別する現役規約。カタログ、SARIF、例外照合はここにあるIDを共有する。
- * Javadocには検査範囲と実装の参照先を置く。利用者向けの説明と修正指針はカタログの生成にも使う。
- * 規約の意味を変更するときはrevisionを上げ、廃止したIDは再利用しない。
+ * ハーネスが検査する規約。カタログ、SARIF、例外台帳は同じ規約IDを使う。
  */
 enum Rule {
     /**
-     * 本番・テストのJavaソースで明示的な {@code var} 宣言を検出する。
-     * ラムダ引数とレコードパターンを含む。型を省略したラムダ引数やJava 8の型名は対象外。
+     * 宣言箇所で型を読み取れるよう、Javaの型推論に使う {@code var} を原則禁止する。
+     * 本番・テストのソースで、変数宣言、ラムダの仮引数、レコードパターンに書かれた {@code var} を検出する。
      * @see ExplicitTypeCheck
      */
     NO_VAR("java", "java.no-var", "javac", true, 1, "Javaの型宣言でvarを使用しない",
             "変数やパターンには型を明示してください。ラムダ引数はvarを外して型を省略することもできます。"),
     /**
-     * コンパイル済みの本番クラスを調べ、同じベースパッケージ内の層間の静的依存を検出する。
-     * 依存元・依存先には各層のサブパッケージを含む。
+     * ドメインモデルを外側の層の実装から独立させるため、{@code domain} の本番クラスから、
+     * 同じベースパッケージの {@code application}・{@code infrastructure}・{@code presentation} への静的依存を禁止する。
+     * 各層にはそのサブパッケージも含む。
      * @see DomainCheck#FORBIDDEN_TARGET_LAYERS
      */
     DOMAIN("layered", "layered.domain-dependency", "ArchUnit", false, 1,
             "同じベースパッケージ内でdomainから" + String.join("・", DomainCheck.FORBIDDEN_TARGET_LAYERS) + "への静的依存を禁止する",
             "Domainが必要とするインターフェースをDomain側に置き、実装を外側の層に移してください。"),
     /**
-     * Gitのmerge baseとheadのPOMを比較し、直接依存の追加・削除・版変更を一件ずつ照合する。
-     * 推移依存のグラフは対象外。
+     * 利用するライブラリの変更を人間がレビューできるよう、Mavenの直接依存の追加・削除・バージョン変更には個別の承認を求める。
+     * Gitのmerge baseとheadのPOMを比較し、一致する承認がない変更を報告する。
      * @see DiffMojo
      * @see PomDependencies
      */
     DEPENDENCIES("dependencies", "maven.direct-dependency-change", "Git / Maven POM", 2, "直接依存の変更には個別承認を要する",
             "依存変更を確認し、必要な場合は対象の座標と変更理由をレビューに提示してください。"),
     /**
-     * SQLFluffのCP01を {@code capitalisation_policy = upper} で実行する。
-     * 設定は同梱の {@code sql.py}。SQLファイルと、Javaから抽出したネイティブSQLに共通。
+     * SQLの文構造を読み取りやすくするため、{@code SELECT} や {@code FROM} などのキーワードは大文字で書く。
+     * 指定したSQL方言でキーワードに小文字が含まれていれば違反とする。
      * @see ResourceMojo
      * @see JavaSqlMojo
      */
     KEYWORDS("sql", "sqlfluff.CP01", "SQLFluff", false, 1, "SQLキーワードを大文字にする",
             "キーワードを大文字にしてください。"),
     /**
-     * SQLFluffのAL06を {@code min_alias_length = 2} で実行する。
-     * 設定は同梱の {@code sql.py}。表別名の長さを検査し、表名との一致や列別名は検査しない。
+     * SQLでどの表を参照しているか追いやすくするため、表に別名を付ける場合は2文字以上とする。
+     * たとえば {@code FROM orders AS o} は1文字の表別名を使うため違反となる。
      * @see ResourceMojo
      * @see JavaSqlMojo
      */
     ALIASES("sql", "sqlfluff.AL06", "SQLFluff", false, 1, "明示した表別名を2文字以上にする",
             "表名を省略せずに参照してください。自己結合で区別が必要な場合は、役割の分かる別名を使ってください。"),
     /**
-     * 指定されたOpenAPI 3.0・3.1文書の各操作にoperationIdがあるか、同梱の {@code openapi.cjs} とSpectralで検査する。
-     * スキーマ違反や参照解決の失敗は検証エラーとして扱う。Controllerとの照合は対象外。
+     * APIの操作を名前で参照できるよう、指定したOpenAPI 3.0・3.1文書の各HTTP操作に
+     * {@code operationId} が付いていることを確認する。
      * @see ResourceMojo
      */
     OPERATION_ID("openapi", "spectral.operation-operationId", "Spectral", 1, "各API操作にoperationIdを付ける",
