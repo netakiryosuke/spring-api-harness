@@ -27,7 +27,6 @@ public final class CatalogMojo extends AbstractMojo {
         } catch (IOException e) {
             throw new MojoExecutionException("例外台帳を読み込めません", e);
         }
-        policy.warnAboutRetiredRules(getLog()::warn);
         StringBuilder text = new StringBuilder("# 規約一覧\n");
         for (Rule rule : Rule.values()) {
             text.append("\n## ").append(rule.id).append("\n\n")

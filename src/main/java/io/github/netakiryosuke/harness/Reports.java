@@ -45,7 +45,6 @@ final class Reports {
 
     static void report(Path output, List<CheckResult> checks, Map<String, String> inputs, Approvals approvals, Log log)
             throws MojoExecutionException, MojoFailureException {
-        approvals.warnAboutRetiredRules(log::warn);
         ObjectNode report = JSON.createObjectNode().put("version", "2.1.0");
         ArrayNode runs = report.putArray("runs");
         for (CheckResult check : checks) {
@@ -80,13 +79,10 @@ final class Reports {
                 }
                 if (eligible && finding.approval() != null) {
                     Approvals.Entry approval = finding.approval();
-                    ObjectNode audit = result.putArray("suppressions").addObject().put("kind", "external")
+                    result.putArray("suppressions").addObject().put("kind", "external")
                             .put("status", "accepted").put("justification", approval.reason())
                             .putObject("properties").put("approvedBy", approval.approvedBy())
-                            .put("disposition", approval.disposition());
-                    if (approval.approvedAt() != null) {
-                        audit.put("approvedAt", approval.approvedAt());
-                    }
+                            .put("approvedAt", approval.approvedAt()).put("disposition", approval.disposition());
                     detail.put("status", "WAIVED");
                     log.info("WAIVED " + diagnostic + " (" + approval.approvedBy() + ")");
                 } else {

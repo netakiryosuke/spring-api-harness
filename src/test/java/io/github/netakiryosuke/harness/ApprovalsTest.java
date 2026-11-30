@@ -13,7 +13,6 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -32,7 +31,7 @@ class ApprovalsTest {
         assertNotNull(id);
         Approvals.Entry entry = new Approvals.Entry(PROJECT, rule.id, finding.file(), finding.target(), id,
                 "accepted", "reviewer", APPROVED_AT, "互換性試験済み");
-        byte[] data = JSON.writeValueAsBytes(new Approvals.Ledger(2, List.of(), List.of(entry)));
+        byte[] data = JSON.writeValueAsBytes(new Approvals.Ledger(List.of(), List.of(entry)));
         return Approvals.read(new ByteArrayInputStream(data));
     }
 
@@ -71,7 +70,7 @@ class ApprovalsTest {
             assertThrows(IOException.class, () -> approvals(rule, diagnostic));
         }
         Approvals store = Approvals.read(bytes("""
-                {"version":1,"nonWaivableRules":["spectral.operation-operationId"],"exceptions":[]}
+                {"nonWaivableRules":["spectral.operation-operationId"],"exceptions":[]}
                 """));
         assertTrue(Approvals.EMPTY.waivable(Rule.OPERATION_ID));
         assertFalse(store.waivable(Rule.OPERATION_ID));
@@ -105,25 +104,25 @@ class ApprovalsTest {
 
     @Test
     void rejectsMalformedOrAmbiguousLedger() {
-        for (String data : List.of("null", "[] []", "[{}]",
+        for (String data : List.of("null", "{}", "[] []", "[{}]",
                 """
-                {"version":1,"exceptions":[],"unrecognized":true}
+                {"exceptions":[],"unrecognized":true}
                 """,
                 """
-                {"version":1,"version":1,"exceptions":[]}
+                {"exceptions":[],"exceptions":[]}
                 """,
                 """
-                {"version":1,"exceptions":[]} {}
+                {"exceptions":[]} {}
                 """)) {
             assertThrows(IOException.class, () -> Approvals.read(bytes(data)));
         }
     }
 
     @Test
-    void acceptsARecordedDayOrAnOffsetTimeAndRequiresItInVersionTwo() throws Exception {
+    void requiresAnApprovalDateOrOffsetTime() throws Exception {
         CheckResult.Finding finding = pom("").changesTo("pom.xml", pom("", "2")).getFirst();
         ObjectNode record = approvalRecord(finding);
-        ObjectNode ledger = JSON.createObjectNode().put("version", 2);
+        ObjectNode ledger = JSON.createObjectNode();
         ledger.putArray("exceptions").add(record);
         for (String date : List.of("2026-01-15", APPROVED_AT, "2026-01-15T00:30:01Z")) {
             record.put("approvedAt", date);
@@ -137,39 +136,20 @@ class ApprovalsTest {
         }
         record.remove("approvedAt");
         assertThrows(IOException.class, () -> Approvals.read(bytes(ledger.toString())));
-        ledger.put("version", 1);
-        Approvals legacy = Approvals.read(bytes(ledger.toString()));
-        CheckResult waived = legacy.apply(PROJECT, CheckResult.completed(Rule.DEPENDENCIES, List.of(finding)));
-        assertEquals("WAIVED", waived.status());
-        Path report = directory.resolve("legacy.sarif");
-        Reports.report(report, List.of(waived), Map.of(), legacy, new SystemStreamLog());
-        assertFalse(JSON.readTree(report.toFile()).at("/runs/0/results/0/suppressions/0/properties").has("approvedAt"));
     }
 
     @Test
-    void ignoresKnownRetiredIdsWithALegacyWarningAndRejectsThemInVersionTwo() throws Exception {
-        String retired = "checkstyle.AvoidStarImport";
+    void rejectsRetiredAndUnknownIdsInBothPartsOfTheLedger() throws Exception {
         CheckResult.Finding finding = pom("").changesTo("pom.xml", pom("", "2")).getFirst();
-        ObjectNode ledger = JSON.createObjectNode().put("version", 1);
-        ObjectNode record = approvalRecord(finding).put("ruleId", retired);
-        ledger.putArray("exceptions").add(record);
-        ledger.putArray("nonWaivableRules").add(retired);
-        Approvals legacy = Approvals.read(bytes(ledger.toString()));
-        List<String> warnings = new ArrayList<>();
-        legacy.warnAboutRetiredRules(warnings::add);
-        assertEquals(1, warnings.size());
-        assertTrue(warnings.getFirst().contains(retired));
-        assertEquals("FAIL", legacy.apply(PROJECT, CheckResult.completed(Rule.DEPENDENCIES, List.of(finding))).status());
+        for (String id : List.of("checkstyle.AvoidStarImport", "unknown.rule")) {
+            ObjectNode ledger = JSON.createObjectNode();
+            ledger.putArray("exceptions");
+            ledger.putArray("nonWaivableRules").add(id);
+            assertTrue(assertThrows(IOException.class, () -> Approvals.read(bytes(ledger.toString()))).getMessage().contains(id));
 
-        ledger.put("version", 2);
-        record.put("approvedAt", APPROVED_AT);
-        assertTrue(assertThrows(IOException.class, () -> Approvals.read(bytes(ledger.toString()))).getMessage().contains(retired));
-        ledger.remove("nonWaivableRules");
-        assertTrue(assertThrows(IOException.class, () -> Approvals.read(bytes(ledger.toString()))).getMessage().contains(retired));
-        record.put("ruleId", "unknown.rule");
-        for (int version : List.of(1, 2)) {
-            ledger.put("version", version);
-            assertTrue(assertThrows(IOException.class, () -> Approvals.read(bytes(ledger.toString()))).getMessage().contains("unknown.rule"));
+            ledger.remove("nonWaivableRules");
+            ledger.putArray("exceptions").add(approvalRecord(finding).put("ruleId", id).put("approvedAt", APPROVED_AT));
+            assertTrue(assertThrows(IOException.class, () -> Approvals.read(bytes(ledger.toString()))).getMessage().contains(id));
         }
     }
 
@@ -191,12 +171,12 @@ class ApprovalsTest {
         Files.createDirectories(file.getParent());
         Approvals.Entry entry = new Approvals.Entry(PROJECT, Rule.DEPENDENCIES.id, finding.file(), finding.target(),
                 finding.fingerprint(), "false-positive", "reviewer", "2026-01-15", "確認済み");
-        Files.write(file, JSON.writeValueAsBytes(new Approvals.Ledger(2, List.of(), List.of(entry))));
+        Files.write(file, JSON.writeValueAsBytes(new Approvals.Ledger(List.of(), List.of(entry))));
         Approvals.Scope scope = Approvals.workingTree(module);
         assertEquals(PROJECT, scope.module());
         assertEquals("WAIVED", scope.approvals().apply(scope.module(), check).status());
         assertEquals("FAIL", scope.approvals().apply(".", check).status());
-        Files.write(file, JSON.writeValueAsBytes(new Approvals.Ledger(2, List.of(), List.of(entry, entry))));
+        Files.write(file, JSON.writeValueAsBytes(new Approvals.Ledger(List.of(), List.of(entry, entry))));
         assertThrows(IOException.class, () -> Approvals.workingTree(module));
     }
 

@@ -19,7 +19,6 @@ Domainの依存方向、SQLのCP01・AL06は申請不可。直接依存変更と
 
 ```json
 {
-  "version": 2,
   "nonWaivableRules": [],
   "exceptions": [
     {
@@ -39,9 +38,7 @@ Domainの依存方向、SQLのCP01・AL06は申請不可。直接依存変更と
 
 承認日時は監査用で、WAIVEDになった違反のSARIFにも転記する。日時の精度は承認の適用範囲や有効期限に影響しない。
 
-### 古い台帳を移行する
-
-ローカルのプラグインとCIの差分検査をversion 2対応版に更新してから台帳を移行する。version 1の既存承認は日時がなくても読める。確認できた日付を転記し、廃止済みの規約があれば該当する承認と `nonWaivableRules` の指定を取り除いてversion 2にする。version 1では既知の廃止IDを警告して照合から外す。version 2では承認日時の欠落や廃止IDがあればERROR、未知のIDはどちらの形式でもERRORとなる。
+規約を廃止したときは、そのIDの承認と `nonWaivableRules` の指定を取り除く。廃止済み・未知の規約IDが台帳に残っている場合や、承認日時が欠けている場合はERRORになる。
 
 ### 違反を修正したとき
 
@@ -73,7 +70,7 @@ Actionは自身の固定版のWrapperとPOMでハーネスをビルドし、対�
 
 ## Consumer workflow example
 
-次は**利用するアプリのリポジトリ**に置くGitHub Actionsの例。PRと `main` へのpushでCorretto 25を使う。アプリのPOMで検査を選び、Maven Wrapper 3.10.2をコミットしておく。1回目のcheckoutでアプリ、2回目で開発版プラグインを取得する。`ref` には必要な規約を含むGitHubから取得可能な完全なコミットSHAを指定する。下例の固定版は `java.no-var` とJava内SQLに対応し、台帳はversion 1を読む。version 2を共有する場合はプラグインと差分検査Actionの両方をversion 2対応版のSHAに揃える。正式版をCentralから取得できるようになったら、POMをその版に更新し、2回目のcheckoutとプラグインのインストール手順を外せる。
+次は**利用するアプリのリポジトリ**に置くGitHub Actionsの例。PRと `main` へのpushでCorretto 25を使う。アプリのPOMで検査を選び、Maven Wrapper 3.10.2をコミットしておく。1回目のcheckoutでアプリ、2回目で開発版プラグインを取得する。`ref` のプレースホルダーを、使用する開発版の完全なコミットSHAに置き換える。PRの依存差分も検査する場合は、同じSHAのActionを使う。正式版をCentralから取得できるようになったら、POMをその版に更新し、2回目のcheckoutとプラグインのインストール手順を外せる。
 
 ```yaml
 name: Verify application
@@ -97,7 +94,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: netakiryosuke/spring-api-harness
-          ref: 5d44d0148d8021551f80889809b4ba9c318c212e
+          ref: <使用する開発版の完全なコミットSHA>
           path: .ci/spring-api-harness
           persist-credentials: false
       - name: Install the development plugin
