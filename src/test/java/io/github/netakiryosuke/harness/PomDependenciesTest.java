@@ -70,6 +70,74 @@ class PomDependenciesTest {
     }
 
     @Test
+    void tracksProjectCoordinatesUsedByAnImportedBom() throws Exception {
+        String bom = """
+                <dependencyManagement><dependencies><dependency>
+                  <groupId>example</groupId><artifactId>bom</artifactId><version>${bom.version}</version>
+                  <type>pom</type><scope>import</scope>
+                </dependency></dependencies></dependencyManagement>
+                <properties><bom.version>${project.version}</bom.version></properties>
+                """;
+        String managed = "<dependency><groupId>example</groupId><artifactId>lib</artifactId></dependency>";
+        PomDependencies first = model("<version>1</version>" + bom, managed);
+        PomDependencies next = model("<version>2</version>" + bom, managed);
+        assertThrows(IllegalArgumentException.class, () -> first.changesTo("pom.xml", next));
+        assertNotEquals(PomDependencies.absent().changesTo("pom.xml", first).getFirst().fingerprint(),
+                PomDependencies.absent().changesTo("pom.xml", next).getFirst().fingerprint());
+        assertThrows(IllegalArgumentException.class, () -> model(bom, managed));
+        assertThrows(IllegalArgumentException.class, () -> model(bom.replace("${project.version}", "${env.BOM}"), managed));
+
+        String parent = "<parent><groupId>example</groupId><artifactId>parent</artifactId><version>1</version></parent>";
+        assertTrue(model(parent + bom, managed).changesTo("pom.xml", model(parent + bom, managed)).isEmpty());
+        String fixed = dependency("lib", "5");
+        assertTrue(model("<version>1</version>", fixed).changesTo("pom.xml", model("<version>2</version>", fixed)).isEmpty());
+        String direct = dependency("lib", "${project.version}");
+        assertEquals("example:lib:jar: 1 → 2", model("<version>1</version>", direct)
+                .changesTo("pom.xml", model("<version>2</version>", direct)).getFirst().target());
+    }
+
+    @Test
+    void rejectsAddedAndRemovedPomsWithProfileDependencies() throws Exception {
+        String profile = """
+                <profiles><profile><id>dev</id><activation><activeByDefault>true</activeByDefault></activation>
+                <dependencies>%s</dependencies></profile></profiles>
+                """;
+        PomDependencies withDependency = model(profile.formatted(dependency("lib", "2")), "");
+        assertThrows(IllegalArgumentException.class, () -> PomDependencies.absent().changesTo("pom.xml", withDependency));
+        assertThrows(IllegalArgumentException.class, () -> withDependency.changesTo("pom.xml", PomDependencies.absent()));
+        assertTrue(withDependency.changesTo("pom.xml", withDependency).isEmpty());
+        assertTrue(PomDependencies.absent().changesTo("pom.xml", model(profile.formatted(""), "")).isEmpty());
+    }
+
+    @Test
+    void reorderingDependencyOptionsAndExclusionsPreservesTheApproval() throws Exception {
+        String first = "<exclusion><groupId>example</groupId><artifactId>a</artifactId></exclusion>";
+        String second = first.replace(">a<", ">b<");
+        String scope = "<scope>test</scope>";
+        String optional = "<optional>true</optional>";
+        String prefix = "<dependency><groupId>example</groupId><artifactId>lib</artifactId><version>1</version>";
+        PomDependencies original = model("", prefix + scope + optional + "<exclusions>" + first + second + "</exclusions></dependency>");
+        String reordered = prefix + "<exclusions>" + second + first + "</exclusions>" + optional + scope + "</dependency>";
+        PomDependencies equivalent = model("", reordered);
+        assertTrue(original.changesTo("pom.xml", equivalent).isEmpty());
+        assertEquals(PomDependencies.absent().changesTo("pom.xml", original).getFirst().fingerprint(),
+                PomDependencies.absent().changesTo("pom.xml", equivalent).getFirst().fingerprint());
+        assertThrows(IllegalArgumentException.class, () -> original.changesTo("pom.xml", model("", reordered.replace(">a<", ">c<"))));
+    }
+
+    @Test
+    void preservesBomImportOrderInDependencyManagement() throws Exception {
+        String management = "<dependencyManagement><dependencies>%s</dependencies></dependencyManagement>";
+        String bom = "<dependency><groupId>example</groupId><artifactId>%s</artifactId>"
+                + "<version>1</version><type>pom</type><scope>import</scope></dependency>";
+        String a = bom.formatted("a");
+        String b = bom.formatted("b");
+        PomDependencies first = model(management.formatted(a + b), "");
+        PomDependencies second = model(management.formatted(b + a), "");
+        assertThrows(IllegalArgumentException.class, () -> first.changesTo("pom.xml", second));
+    }
+
+    @Test
     void rejectsDuplicateOrUnresolvedDeclarations() {
         String a = dependency("a", "1");
         assertThrows(IllegalArgumentException.class, () -> model("", a + a));
