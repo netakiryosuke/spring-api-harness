@@ -112,6 +112,7 @@ python3 -m venv .venv
 | --- | --- |
 | このリポジトリの [verify.yml](.github/workflows/verify.yml) | プラグインがビルドでき、試験が通ったこと。Maven Invokerが [src/it](src/it) の利用側サンプル4件をビルドし、違反サンプルでは想定した失敗を確認します。別ジョブで実際のSQLFluff・Spectralに正常・違反入力を渡し、終了コードとSARIFを照合します。PRでは、このリポジトリ自身の依存変更にもハーネスを適用します。 |
 | 利用するアプリのCI | アプリのコードや指定ファイルに、有効な検査で未承認のBlocking違反や検証エラーが出なかったこと。ローカルと同じ `./mvnw verify` を実行します。Central公開前は新しいランナーにもプラグインを先にインストールします。SQLを使う場合はSQLFluffを用意します。PRの依存差分を検査するActionにはbase・headのSHAを渡します。[利用側ワークフロー例](docs/ci-governance.md#consumer-workflow-example) |
+| このリポジトリの公開ワークフロー | 例えば `v0.1.0` タグをpushすると、Maven版 `0.1.0` でテストし、成果物に署名してMaven Centralへ公開します。成功はCentralでその版の公開が完了したことを示します。[公開ワークフロー](.github/workflows/release.yml) |
 
 `src/it` はプラグインを開発するための統合テスト用です。SQLとOpenAPIの試験入力は [検証スクリプト](scripts/test-resources.py) が一時プロジェクトに作ります。利用側で用意するのは、自分のPOM設定、検査対象ファイル、選択した検査のツールです。
 

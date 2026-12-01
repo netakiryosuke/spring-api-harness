@@ -112,6 +112,7 @@ An unresolved blocking finding (`FAIL`) or an analysis error (`ERROR`) fails the
 | --- | --- |
 | This repository's [verify workflow](.github/workflows/verify.yml) | The plugin builds and passes its tests. Maven Invoker runs four sample consumer projects in [src/it](src/it), including one expected to fail. A separate job runs real SQLFluff and Spectral against valid and invalid inputs and checks the exit codes and SARIF. On PRs, the workflow also applies the dependency check to this repository's own changes. |
 | Your application's CI | The goals you configure run against your own project. Run the same application `./mvnw verify` command as locally. Until the first Central release, install the plugin on each fresh runner first. Provision SQLFluff when SQL is enabled. The optional dependency-diff action takes the PR base and head SHAs. [Consumer workflow example](docs/ci-governance.md#consumer-workflow-example) |
+| This repository's release workflow | Pushing the tag `v0.1.0`, for example, tests and publishes Maven version `0.1.0`. A successful run means Central reported the signed artifacts published. [Release workflow](.github/workflows/release.yml) |
 
 `src/it` contains integration-test inputs for plugin maintainers. The [resource test script](scripts/test-resources.py) creates its SQL and OpenAPI inputs in a temporary consumer project. Applications only need their own POM configuration, files and selected tools.
 
