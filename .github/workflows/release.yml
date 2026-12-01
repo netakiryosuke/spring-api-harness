@@ -2,7 +2,7 @@ name: Publish to Maven Central
 
 on:
   push:
-    tags: ['[0-9]*']
+    tags: ['v[0-9]*']
 
 permissions:
   contents: read
@@ -15,18 +15,17 @@ jobs:
   publish:
     if: github.event.created && !github.event.deleted
     runs-on: ubuntu-latest
-    env:
-      RELEASE_VERSION: ${{ github.ref_name }}
     steps:
-      - name: Validate release tag
+      - name: Read the Maven version from the release tag
         shell: bash
         run: |
           number='(0|[1-9][0-9]*)'
-          pattern="^${number}[.]${number}[.]${number}(-(alpha|beta|rc)[.][1-9][0-9]*)?$"
-          if [[ ! $RELEASE_VERSION =~ $pattern ]]; then
-            echo "::error::Expected a release tag such as 0.1.0 or 0.1.0-rc.1"
+          pattern="^v${number}[.]${number}[.]${number}(-(alpha|beta|rc)[.][1-9][0-9]*)?$"
+          if [[ ! "$GITHUB_REF_NAME" =~ $pattern ]]; then
+            echo "::error::Expected a release tag such as v0.1.0 or v0.1.0-rc.1"
             exit 1
           fi
+          printf 'RELEASE_VERSION=%s\n' "${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false

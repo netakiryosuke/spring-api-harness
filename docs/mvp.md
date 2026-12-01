@@ -71,6 +71,6 @@ PR #1は `f7733d1` としてmainにマージ済み。Copilotレビューを受�
 
 ## 公開準備の確認方法
 
-`./mvnw -Prelease-artifacts verify` で本体、sources、Javadocの3つのJARを `target/` に生成する。本体にMITライセンスを収録し、POMにライセンス、開発者、SCMを記録した。開発版の座標は `io.github.netakiryosuke:spring-api-harness-maven-plugin:0.1.0-SNAPSHOT`。リリース時はタグ名を版として署名・公開する。[公開ワークフロー](../.github/workflows/release.yml)・[Maven Central公開要件](https://central.sonatype.org/publish/requirements/)
+`./mvnw -Prelease-artifacts verify` で本体、sources、Javadocの3つのJARを `target/` に生成する。本体にMITライセンスを収録し、POMにライセンス、開発者、SCMを記録した。開発版の座標は `io.github.netakiryosuke:spring-api-harness-maven-plugin:0.1.0-SNAPSHOT`。リリース時はタグ名の先頭の `v` を除いた版で署名・公開する。[公開ワークフロー](../.github/workflows/release.yml)・[Maven Central公開要件](https://central.sonatype.org/publish/requirements/)
 
 初回公開前に試験版 `0.8.3-rc.1` で単体試験21件と利用側ビルド4件が成功した。公開用ZIP内のPOM・プラグイン記述子の版、4件のPGP署名、16件のチェックサムを検証した。ローカルの模擬Portalに同じ公開コマンドで送信し、`PUBLISHED` で終了コード0、`FAILED` で1になることを確認した。本番の名前空間とトークンによる公開は初回タグで確認する。

@@ -1,6 +1,6 @@
 # Maven Centralに公開する
 
-公開したいコミットに `0.1.0` などのタグを付け、そのタグをGitHubへpushする。GitHub Actionsがタグと同じ版でテストし、署名、バンドル作成、Centralへのアップロード、公開完了の確認まで行う。ZIPの手作業やGitHub Releasesでの追加操作は不要。[公開ワークフロー](../.github/workflows/release.yml)・[Central Publishing Plugin](https://central.sonatype.org/publish/publish-portal-maven/)
+公開したいコミットに `v0.1.0` などのタグを付け、そのタグをGitHubへpushする。GitHub Actionsが先頭の `v` を除いたMaven版でテストし、署名、バンドル作成、Centralへのアップロード、公開完了の確認まで行う。ZIPの手作業やGitHub Releasesでの追加操作は不要。[公開ワークフロー](../.github/workflows/release.yml)・[Central Publishing Plugin](https://central.sonatype.org/publish/publish-portal-maven/)
 
 ## 初回の設定
 
@@ -15,16 +15,18 @@
 | `CENTRAL_TOKEN_USERNAME` | Central PortalがUser Tokenの発行時に表示するusername |
 | `CENTRAL_TOKEN_PASSWORD` | 同じUser Tokenのpassword |
 
+公開ジョブはタグが指すコミットのワークフローとビルド定義を実行する。リリースタグの作成者を限定する場合は、GitHubのタグ用Rulesetで `v*` に「Restrict creations」を適用し、公開担当に作成を許可する。Repository secretsを使う運用では、リポジトリに書き込める人も信頼する前提になる。[タグ作成の制限](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets#restrict-creations)・[ActionsのSecretsと権限](https://docs.github.com/en/actions/reference/security/secure-use#use-secrets-for-sensitive-information)
+
 ## 版を公開する
 
-通常版のタグは `MAJOR.MINOR.PATCH`、プレリリースは `0.1.0-alpha.1`、`0.1.0-beta.1`、`0.1.0-rc.1` の形式を使う。先頭の `v` は付けない。例えば `0.1.0` を公開する場合、リリース対象の、CIが通ったコミットで次を実行する。
+通常版のタグは `vMAJOR.MINOR.PATCH`、プレリリースは `v0.1.0-alpha.1`、`v0.1.0-beta.1`、`v0.1.0-rc.1` の形式を使う。例えばMaven版 `0.1.0` を公開する場合、CIが通ったリリース対象のコミットで次を実行する。
 
 ```sh
-git tag -a 0.1.0 -m "Release 0.1.0"
-git push origin refs/tags/0.1.0
+git tag -a v0.1.0 -m "Release 0.1.0"
+git push origin refs/tags/v0.1.0
 ```
 
-Actionsの **Publish to Maven Central** で進行を確認する。ワークフローはランナー上のPOMの版をタグ名に合わせ、その版で `./mvnw -Prelease-artifacts verify` を実行する。成功すると本体・sources・JavadocのJARとPOMに署名し、Centralの状態が `PUBLISHED` になるまで待つ。開発ブランチのPOMやスクリプトの版をリリースごとに書き換える作業はない。[Actionsの実行一覧](https://github.com/netakiryosuke/spring-api-harness/actions/workflows/release.yml)・[Centralの公開状態](https://central.sonatype.org/publish/publish-portal-maven/#waituntil)
+Actionsの **Publish to Maven Central** で進行を確認する。ワークフローはタグ名全体を検証してからランナー上のPOMに公開版を設定し、その版で `./mvnw -Prelease-artifacts verify` を実行する。成功すると本体・sources・JavadocのJARとPOMに署名し、Centralの状態が `PUBLISHED` になるまで待つ。開発ブランチのPOMやスクリプトの版をリリースごとに書き換える作業はない。[Actionsの実行一覧](https://github.com/netakiryosuke/spring-api-harness/actions/workflows/release.yml)・[Centralの公開状態](https://central.sonatype.org/publish/publish-portal-maven/#waituntil)
 
 途中で失敗したら、ActionsのログとCentral PortalのDeploymentsを確認する。アップロード前のSecrets設定不備なら、設定を直して同じ実行を再試行できる。アップロード後のタイムアウトなら先にPortalで公開状態を確認する。公開済みの版を修正する場合は、新しいバージョンタグを使う。[Deployments](https://central.sonatype.com/publishing/deployments)・[公開版の不変性](https://central.sonatype.org/publish/requirements/immutability/)
 
