@@ -6,38 +6,26 @@ A Maven plugin that checks Spring Boot API conventions during a build. Developer
 
 ## Use it in your project
 
-1. **Install the development build.** There is no Maven Central release yet. From a checkout containing the checks you want to use, run Maven on JDK 25. This installs `0.1.0-SNAPSHOT` into your local Maven repository. On Windows, use `.\mvnw.cmd` in place of `./mvnw`.
-
-   ```sh
-   ./mvnw install
-   ```
-
-2. **Choose a check in the application POM.** For a layered application, add this plugin under `build/plugins`. Replace `com.example.orders` with the parent package of your application's `domain`, `application`, `infrastructure` and `presentation` packages. The layered check requires a compiled domain class. With only the default `java` rule set, you can omit the entire configuration block.
+1. **Add the plugin to your application POM.** Put this entry under `build/plugins`. Maven downloads version `0.1.0` from Maven Central. The `check` goal runs the default Java rule set during `verify`. [Published artifact](https://central.sonatype.com/artifact/io.github.netakiryosuke/spring-api-harness-maven-plugin/0.1.0)
 
    ```xml
    <plugin>
      <groupId>io.github.netakiryosuke</groupId>
      <artifactId>spring-api-harness-maven-plugin</artifactId>
-     <version>0.1.0-SNAPSHOT</version>
+     <version>0.1.0</version>
      <executions>
        <execution>
-         <id>check-layers</id>
          <goals>
            <goal>check</goal>
          </goals>
-         <configuration>
-           <ruleSets>
-             <ruleSet>java</ruleSet>
-             <ruleSet>layered</ruleSet>
-           </ruleSets>
-           <basePackage>com.example.orders</basePackage>
-         </configuration>
        </execution>
      </executions>
    </plugin>
    ```
 
-3. **Run the application's build.** From the application root, run `./mvnw verify` using Maven Wrapper 3.10.2 and JDK 25. A reference from `domain.Order` to `infrastructure.OrderDao`, for example, fails the build. Inspect `target/spring-api-harness/results.sarif` in the affected module for the rule and diagnostic. Applications targeting Java 8 and 17 are also tested with Maven running on JDK 25.
+2. **Run the application's build.** Run `./mvnw verify` (or `.\mvnw.cmd verify` on Windows) from the application root with Maven Wrapper 3.10.2 and JDK 25. An unwaived `var` declaration fails the build and produces a diagnostic in `target/spring-api-harness/results.sarif`. Applications targeting Java 8 and 17 are also tested with Maven running on JDK 25.
+
+To check domain dependencies as well, enable the `layered` rule set alongside `java` and set `basePackage` to the parent of your layers. [Layered POM example](docs/architecture.md#mavenとの接続)
 
 ### Check SQL in Java or in SQL files
 
@@ -95,12 +83,12 @@ For example, `select a.id FROM accounts AS a;` fails both CP01 (lowercase keywor
 
 To review the checks in source, start with the rule definitions. Each entry documents its scope and points to its implementation. The SQL and OpenAPI settings live alongside the plugin. [Rule.java](src/main/java/io/github/netakiryosuke/harness/Rule.java) · [SQLFluff settings](src/main/resources/io/github/netakiryosuke/harness/sql.py) · [Spectral ruleset](src/main/resources/io/github/netakiryosuke/harness/openapi.cjs)
 
-After installation, run `./mvnw io.github.netakiryosuke:spring-api-harness-maven-plugin:0.1.0-SNAPSHOT:catalog` to generate `target/spring-api-harness/catalog.md`. It lists each available rule’s ID, revision, remediation and waiver policy for your project.
+From the application root, run `./mvnw io.github.netakiryosuke:spring-api-harness-maven-plugin:0.1.0:catalog` to generate `target/spring-api-harness/catalog.md`. It lists each available rule’s ID, revision, remediation and waiver policy for your project.
 
 Run `check-diff` once at the application repository root, with both commits available locally.
 
 ```sh
-./mvnw -N io.github.netakiryosuke:spring-api-harness-maven-plugin:0.1.0-SNAPSHOT:check-diff \
+./mvnw -N io.github.netakiryosuke:spring-api-harness-maven-plugin:0.1.0:check-diff \
   "-Dharness.base=$BASE_SHA" "-Dharness.head=$HEAD_SHA"
 ```
 
@@ -111,7 +99,7 @@ An unresolved blocking finding (`FAIL`) or an analysis error (`ERROR`) fails the
 | Where | What a green build tells you |
 | --- | --- |
 | This repository's [verify workflow](.github/workflows/verify.yml) | The plugin builds and passes its tests. Maven Invoker runs four sample consumer projects in [src/it](src/it), including one expected to fail. A separate job runs real SQLFluff and Spectral against valid and invalid inputs and checks the exit codes and SARIF. On PRs, the workflow also applies the dependency check to this repository's own changes. |
-| Your application's CI | The goals you configure run against your own project. Run the same application `./mvnw verify` command as locally. Until the first Central release, install the plugin on each fresh runner first. Provision SQLFluff when SQL is enabled. The optional dependency-diff action takes the PR base and head SHAs. [Consumer workflow example](docs/ci-governance.md#consumer-workflow-example) |
+| Your application's CI | The goals you configure run against your own project. Run the same application `./mvnw verify` command as locally. Provision SQLFluff when SQL is enabled. The optional dependency-diff action takes the PR base and head SHAs. [Consumer workflow example](docs/ci-governance.md#consumer-workflow-example) |
 | This repository's release workflow | Pushing the tag `v0.1.0`, for example, tests and publishes Maven version `0.1.0`. A successful run means Central reported the signed artifacts published. [Release workflow](.github/workflows/release.yml) |
 
 `src/it` contains integration-test inputs for plugin maintainers. The [resource test script](scripts/test-resources.py) creates its SQL and OpenAPI inputs in a temporary consumer project. Applications only need their own POM configuration, files and selected tools.

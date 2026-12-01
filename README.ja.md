@@ -6,38 +6,26 @@ Spring BootのAPIで採用した規約をビルド時に検証するMavenプラ�
 
 ## 自分のプロジェクトで使う
 
-1. **開発版をインストールする。** 現在はMaven Centralでの正式公開前です。利用したい検査を含むハーネスのチェックアウトで次のコマンドをJDK 25で実行すると、ローカルのMavenリポジトリに `0.1.0-SNAPSHOT` が入ります。Windowsでは `./mvnw` を `.\mvnw.cmd` に読み替えてください。
-
-   ```sh
-   ./mvnw install
-   ```
-
-2. **アプリのPOMで検査を選ぶ。** レイヤードアーキテクチャを採用する場合は、次の設定をアプリの `build/plugins` に追加します。`com.example.orders` は、アプリの `domain`、`application`、`infrastructure`、`presentation` が属する親パッケージに置き換えてください。レイヤーの検査にはコンパイル済みのDomainクラスが必要です。既定の `java` セットだけを使う場合は `configuration` 全体を省略できます。
+1. **アプリのPOMにプラグインを追加する。** 次の設定を `build/plugins` に追加すると、Mavenが公開版 `0.1.0` をCentralから取得します。`check` ゴールは `verify` 時に既定のJava規約を検査します。[Maven Centralの公開版](https://central.sonatype.com/artifact/io.github.netakiryosuke/spring-api-harness-maven-plugin/0.1.0)
 
    ```xml
    <plugin>
      <groupId>io.github.netakiryosuke</groupId>
      <artifactId>spring-api-harness-maven-plugin</artifactId>
-     <version>0.1.0-SNAPSHOT</version>
+     <version>0.1.0</version>
      <executions>
        <execution>
-         <id>check-layers</id>
          <goals>
            <goal>check</goal>
          </goals>
-         <configuration>
-           <ruleSets>
-             <ruleSet>java</ruleSet>
-             <ruleSet>layered</ruleSet>
-           </ruleSets>
-           <basePackage>com.example.orders</basePackage>
-         </configuration>
        </execution>
      </executions>
    </plugin>
    ```
 
-3. **アプリをビルドする。** アプリのルートでMaven Wrapper 3.10.2とJDK 25を使い、`./mvnw verify` を実行します。たとえば `domain.Order` が `infrastructure.OrderDao` を参照するとビルドが失敗し、該当モジュールの `target/spring-api-harness/results.sarif` に規約と診断が残ります。Java 8・17向けのクラスも、MavenをJDK 25で起動して検証しています。
+2. **アプリをビルドする。** アプリのルートでMaven Wrapper 3.10.2とJDK 25を使い、`./mvnw verify` を実行します（Windowsは `.\mvnw.cmd verify`）。未承認の `var` 宣言があるとビルドが失敗し、`target/spring-api-harness/results.sarif` に診断が残ります。Java 8・17向けのクラスも、MavenをJDK 25で起動して検証しています。
+
+Domain層の依存方向も検査する場合は、`java` と一緒に `layered` 規約セットを選び、各レイヤーの親パッケージを `basePackage` に指定します。[レイヤー検査のPOM設定例](docs/architecture.md#mavenとの接続)
 
 ### Javaに書いたSQL・外部SQLファイルを検査する
 
@@ -95,12 +83,12 @@ python3 -m venv .venv
 
 実装済み規約は `Rule.java` で確認できます。各項目のJavadocに検査範囲と実装先を記載しています。SQLとOpenAPIの具体的な設定もソースから確認できます。[規約定義](src/main/java/io/github/netakiryosuke/harness/Rule.java)・[SQLFluffの設定](src/main/resources/io/github/netakiryosuke/harness/sql.py)・[Spectralの規約セット](src/main/resources/io/github/netakiryosuke/harness/openapi.cjs)
 
-インストール後に `./mvnw io.github.netakiryosuke:spring-api-harness-maven-plugin:0.1.0-SNAPSHOT:catalog` を実行すると、`target/spring-api-harness/catalog.md` に各規約のID、規約版、修正指針、そのプロジェクトでの例外申請可否を出力します。
+アプリのルートで `./mvnw io.github.netakiryosuke:spring-api-harness-maven-plugin:0.1.0:catalog` を実行すると、`target/spring-api-harness/catalog.md` に各規約のID、規約版、修正指針、そのプロジェクトでの例外申請可否を出力します。
 
 差分検査は比較元・比較先の完全なコミットIDを用意して、アプリのリポジトリルートで1回実行します。
 
 ```sh
-./mvnw -N io.github.netakiryosuke:spring-api-harness-maven-plugin:0.1.0-SNAPSHOT:check-diff \
+./mvnw -N io.github.netakiryosuke:spring-api-harness-maven-plugin:0.1.0:check-diff \
   "-Dharness.base=$BASE_SHA" "-Dharness.head=$HEAD_SHA"
 ```
 
@@ -111,7 +99,7 @@ python3 -m venv .venv
 | 実行する場所 | CIの成功が示すこと |
 | --- | --- |
 | このリポジトリの [verify.yml](.github/workflows/verify.yml) | プラグインがビルドでき、試験が通ったこと。Maven Invokerが [src/it](src/it) の利用側サンプル4件をビルドし、違反サンプルでは想定した失敗を確認します。別ジョブで実際のSQLFluff・Spectralに正常・違反入力を渡し、終了コードとSARIFを照合します。PRでは、このリポジトリ自身の依存変更にもハーネスを適用します。 |
-| 利用するアプリのCI | アプリのコードや指定ファイルに、有効な検査で未承認のBlocking違反や検証エラーが出なかったこと。ローカルと同じ `./mvnw verify` を実行します。Central公開前は新しいランナーにもプラグインを先にインストールします。SQLを使う場合はSQLFluffを用意します。PRの依存差分を検査するActionにはbase・headのSHAを渡します。[利用側ワークフロー例](docs/ci-governance.md#consumer-workflow-example) |
+| 利用するアプリのCI | アプリのコードや指定ファイルに、有効な検査で未承認のBlocking違反や検証エラーが出なかったこと。ローカルと同じ `./mvnw verify` を実行します。SQLを使う場合はSQLFluffを用意します。PRの依存差分を検査するActionにはbase・headのSHAを渡します。[利用側ワークフロー例](docs/ci-governance.md#consumer-workflow-example) |
 | このリポジトリの公開ワークフロー | 例えば `v0.1.0` タグをpushすると、Maven版 `0.1.0` でテストし、成果物に署名してMaven Centralへ公開します。成功はCentralでその版の公開が完了したことを示します。[公開ワークフロー](.github/workflows/release.yml) |
 
 `src/it` はプラグインを開発するための統合テスト用です。SQLとOpenAPIの試験入力は [検証スクリプト](scripts/test-resources.py) が一時プロジェクトに作ります。利用側で用意するのは、自分のPOM設定、検査対象ファイル、選択した検査のツールです。
