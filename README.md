@@ -104,7 +104,7 @@ Run `check-diff` once at the application repository root, with both commits avai
   "-Dharness.base=$BASE_SHA" "-Dharness.head=$HEAD_SHA"
 ```
 
-An unresolved blocking finding (`FAIL`) or an analysis error (`ERROR`) fails the build. An explicitly skipped check is recorded as `SKIPPED`. A human can approve an eligible finding in chat or PR review. An agent can record that decision in the version-controlled `.harness/exceptions.json`. Only the matching finding becomes `WAIVED`. New violations still fail. The domain dependency rule and both SQL rules prohibit exceptions. The `java.no-var` rule flags explicit uses of `var`, including lambda parameters and record patterns. You can request an exception for a single declaration. Direct dependency changes also allow individual exceptions. The optional OpenAPI operation ID rule currently allows requests pending policy review. [Ledger example](docs/ci-governance.md#承認した一件を再実行でも許可する)
+An unresolved blocking finding (`FAIL`) or an analysis error (`ERROR`) fails the build. An explicitly skipped check is recorded as `SKIPPED`. A human can approve an eligible finding in chat or PR review. An agent can record that decision in the version-controlled `.harness/exceptions.json`. Only the matching finding becomes `WAIVED`. New violations still fail. The domain dependency rule and both SQL rules prohibit exceptions. The `java.no-var` rule flags explicit uses of `var`, including lambda parameters and record patterns. You can request an exception for a single declaration. Direct dependency changes also allow individual exceptions. The optional OpenAPI operation ID rule allows a waiver request for an individual operation. [Ledger example](docs/ci-governance.md#承認した一件を再実行でも許可する)
 
 ## What runs in CI?
 

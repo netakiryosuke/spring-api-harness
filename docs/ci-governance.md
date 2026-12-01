@@ -11,7 +11,7 @@
 
 ## 承認した一件を再実行でも許可する
 
-Domainの依存方向、SQLのCP01・AL06は申請不可。直接依存変更と `java.no-var` は個別に申請できる。`var` では所属クラス・メソッドと宣言を含む文を照合する。別の文を加えても承認は維持され、当該文を変えると再承認が必要になる。OpenAPIのoperationId規約は可否のレビューまで暫定的に申請できる。利用側は台帳の `nonWaivableRules` に規約IDを追加して申請不可にできる。個別の承認、誤検知の報告、規約の恒久的な修正はそれぞれ別の判断として扱う。
+Domainの依存方向、SQLのCP01・AL06は申請不可。直接依存変更と `java.no-var` は個別に申請できる。`var` では所属クラス・メソッドと宣言を含む文を照合する。別の文を加えても承認は維持され、当該文を変えると再承認が必要になる。任意のOpenAPI検査では `operationId` の例外を操作ごとに申請できる。利用側は台帳の `nonWaivableRules` に規約IDを追加して申請不可にできる。個別の承認、誤検知の報告、規約の恒久的な修正はそれぞれ別の判断として扱う。
 
 1. エージェントはSARIFの `results[].properties.waivable` を確かめ、修正が難しい一件を人間に示す。人間が承認した場合、エージェントがその判断をGitルートの `.harness/exceptions.json` に転記できる。チャットまたはPRで誰がどの対象に同意したかをレビューする。台帳の自己申告から本人確認はできない。
 2. 下例の `module` は該当runの `properties.approvalModule`、`ruleId` はresultの同名欄、`file` と `target` はresultの `properties`、`fingerprint` は `partialFingerprints["harnessFinding/v1"]` から転記する。`disposition` は意図した例外なら `accepted`、解析器の誤検知なら `false-positive`。理由、承認者、その人が承認した日時（`approvedAt`）を記録する。日時にはオフセットを付ける。日付だけが分かるときは `2026-11-29` のように日付だけを記録する。

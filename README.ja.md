@@ -104,7 +104,7 @@ python3 -m venv .venv
   "-Dharness.base=$BASE_SHA" "-Dharness.head=$HEAD_SHA"
 ```
 
-未承認のBlocking違反（`FAIL`）や検証エラー（`ERROR`）はビルドを失敗させます。対象外の検査は `SKIPPED` として記録します。申請可能な違反を人間がチャットやPRで承認したら、エージェントがGit管理の `.harness/exceptions.json` に転記できます。一致した違反だけが `WAIVED` になり、新しい違反は検出されます。Domainの依存方向とSQLの2規約は申請不可、直接依存変更と `java.no-var` の個々の違反は申請できます。この規約はラムダ引数やレコードパターンを含めて、型推論に書いた `var` を検出します。任意のOpenAPI検査では、operationId規約の方針をレビューするまで暫定的に申請を受け付けます。[例外台帳の登録例](docs/ci-governance.md#承認した一件を再実行でも許可する)
+未承認のBlocking違反（`FAIL`）や検証エラー（`ERROR`）はビルドを失敗させます。対象外の検査は `SKIPPED` として記録します。申請可能な違反を人間がチャットやPRで承認したら、エージェントがGit管理の `.harness/exceptions.json` に転記できます。一致した違反だけが `WAIVED` になり、新しい違反は検出されます。Domainの依存方向とSQLの2規約は申請不可、直接依存変更と `java.no-var` の個々の違反は申請できます。この規約はラムダ引数やレコードパターンを含めて、型推論に書いた `var` を検出します。任意のOpenAPI検査では、`operationId` の例外を操作ごとに申請できます。[例外台帳の登録例](docs/ci-governance.md#承認した一件を再実行でも許可する)
 
 ## CIは何を確かめるのか
 
