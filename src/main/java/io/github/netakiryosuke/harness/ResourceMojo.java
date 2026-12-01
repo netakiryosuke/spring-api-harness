@@ -1,0 +1,121 @@
+package io.github.netakiryosuke.harness;
+
+import org.apache.maven.plugin.AbstractMojo;
+import org.apache.maven.plugin.MojoExecutionException;
+import org.apache.maven.plugin.MojoFailureException;
+import org.apache.maven.plugins.annotations.LifecyclePhase;
+import org.apache.maven.plugins.annotations.Mojo;
+import org.apache.maven.plugins.annotations.Parameter;
+
+import java.io.File;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.util.ArrayList;
+import java.util.EnumMap;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/** 明示されたSQLまたはOpenAPI文書を利用側が用意した解析器で検証する。 */
+@Mojo(name = "check-resources", defaultPhase = LifecyclePhase.VERIFY, threadSafe = true)
+public final class ResourceMojo extends AbstractMojo {
+    @Parameter(defaultValue = "${project.basedir}", readonly = true, required = true)
+    private File directory;
+    @Parameter(defaultValue = "${project.build.directory}", readonly = true, required = true)
+    private File buildDirectory;
+    @Parameter(property = "harness.resourceSet", required = true)
+    private String resourceSet;
+    @Parameter(required = true)
+    private List<File> files;
+    @Parameter
+    private List<String> resourceRules;
+    @Parameter(property = "harness.sqlDialect")
+    private String sqlDialect;
+    @Parameter(property = "harness.python", defaultValue = "python3")
+    private String python;
+    @Parameter(property = "harness.node", defaultValue = "node")
+    private String node;
+    /** インストールした @stoplight/spectral-cli のpackage.json。 */
+    @Parameter(property = "harness.spectralPackage")
+    private File spectralPackage;
+
+    @Override
+    public void execute() throws MojoExecutionException, MojoFailureException {
+        List<Rule> rules = switch (resourceSet) {
+            case "sql" -> ResourceAnalyzer.SQL_RULES;
+            case "openapi" -> List.of(Rule.OPERATION_ID);
+            default -> throw new MojoExecutionException("resourceSetにはsqlまたはopenapiを指定してください");
+        };
+        List<CheckResult> checks = new ArrayList<>();
+        EnumMap<Rule, List<CheckResult.Finding>> findings = new EnumMap<Rule, List<CheckResult.Finding>>(Rule.class);
+        rules.forEach(r -> findings.put(r, new ArrayList<>()));
+        Path base = directory.toPath();
+        try {
+            List<String> enabled = resourceRules == null ? rules.stream().map(r -> r.id).toList() : resourceRules;
+            if (enabled.isEmpty() || !rules.stream().map(r -> r.id).toList().containsAll(enabled)) {
+                throw new IOException("resourceRulesの対象を確認してください: " + enabled);
+            }
+            if (files.isEmpty() || Set.copyOf(files).size() != files.size()) {
+                throw new IOException("filesには対象ファイルを重複せず指定してください");
+            }
+            if (resourceSet.equals("sql") && (sqlDialect == null || sqlDialect.isBlank())) {
+                throw new IOException("SQLFluffのsqlDialectを明示してください");
+            }
+            if (resourceSet.equals("openapi") && (spectralPackage == null || !spectralPackage.isFile())) {
+                throw new IOException("Spectral CLIのspectralPackageを指定してください");
+            }
+            for (File input : files) {
+                inspect(base.toRealPath(), input.toPath(), findings);
+            }
+            for (Rule rule : rules) {
+                checks.add(enabled.contains(rule.id) ? CheckResult.completed(rule, findings.get(rule))
+                        : CheckResult.skipped(rule, "resourceRules"));
+            }
+        } catch (Exception e) {
+            if (e instanceof InterruptedException) {
+                Thread.currentThread().interrupt();
+            }
+            for (Rule rule : rules) {
+                checks.add(new CheckResult(rule, "ERROR", findings.get(rule), e.toString()));
+            }
+        }
+        Map<String, String> inputs = Map.of("resourceSet", resourceSet, "configuration", resourceSet.equals("sql")
+                ? String.valueOf(sqlDialect) : "OpenAPI 3.0/3.1");
+        Reports.finish(buildDirectory.toPath().resolve(Reports.DIRECTORY).resolve(resourceSet + ".sarif"),
+                checks, inputs, () -> Approvals.workingTree(base), getLog());
+    }
+
+    private void inspect(Path base, Path input, Map<Rule, List<CheckResult.Finding>> findings) throws Exception {
+        Path source = base.resolve(input).toRealPath();
+        if (!source.startsWith(base) || !Files.isRegularFile(source)) {
+            throw new IOException("対象にはモジュール内の通常ファイルが必要です: " + input);
+        }
+        String relative = base.relativize(source).toString().replace(File.separatorChar, '/');
+        String content = Files.readString(source).replace("\r\n", "\n");
+        if (content.isBlank()) {
+            throw new IOException("空の検証対象です: " + relative);
+        }
+        boolean sql = resourceSet.equals("sql");
+        ResourceAnalyzer.Diagnostic[] diagnostics = sql
+                ? ResourceAnalyzer.run(ResourceAnalyzer.Diagnostic[].class, relative, content, python, "sql.py", sqlDialect)
+                : ResourceAnalyzer.run(ResourceAnalyzer.Diagnostic[].class, relative, content, node, "openapi.cjs", spectralPackage.getAbsolutePath());
+        byte[] digest = MessageDigest.getInstance("SHA-256").digest(content.getBytes(StandardCharsets.UTF_8));
+        String snapshotId = HexFormat.of().formatHex(digest);
+        for (ResourceAnalyzer.Diagnostic item : diagnostics) {
+            Rule rule = Rule.byId(item.code());
+            if (rule == null || !findings.containsKey(rule)) {
+                throw new IOException("未知の診断: " + item.code());
+            }
+            if (item.line() < 1 || item.column() < 1 || item.target() == null || item.target().isBlank()
+                    || item.message() == null || item.message().isBlank()) {
+                throw new IOException("診断の対象を特定できません: " + relative);
+            }
+            findings.get(rule).add(new CheckResult.Finding(relative, item.line(), item.column(), item.message())
+                    .identifiedBy(item.target(), rule.fingerprint(relative, item.target(), snapshotId, sql ? sqlDialect : null)));
+        }
+    }
+}

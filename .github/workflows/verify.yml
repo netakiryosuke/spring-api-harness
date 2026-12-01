@@ -1,0 +1,79 @@
+name: Verify harness
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: corretto
+          java-version: '25'
+      - if: runner.os == 'Linux'
+        run: ./mvnw -B -ntp verify
+      - if: runner.os == 'Windows'
+        run: .\mvnw.cmd -B -ntp verify
+
+  diff-scenarios:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: corretto
+          java-version: '25'
+      - run: ./mvnw -B -ntp -DskipTests -Dinvoker.skip install
+      - name: Check the harness Java sources
+        run: ./mvnw -B -ntp io.github.netakiryosuke:spring-api-harness-maven-plugin:0.1.0-SNAPSHOT:check
+      - run: python3 scripts/test-pr-dependencies.py
+
+  dependency-diff:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: corretto
+          java-version: '25'
+      - uses: ./
+        with:
+          base: ${{ github.event.pull_request.base.sha }}
+          head: ${{ github.event.pull_request.head.sha }}
+
+  resource-scenarios:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: corretto
+          java-version: '25'
+      - run: ./mvnw -B -ntp -DskipTests -Dinvoker.skip install
+      - name: Verify optional SQL and OpenAPI checks
+        run: |
+          python3 -m venv "$RUNNER_TEMP/sql"
+          "$RUNNER_TEMP/sql/bin/pip" install sqlfluff==4.5.0
+          npm install --prefix "$RUNNER_TEMP/openapi" --ignore-scripts --no-audit --no-fund @stoplight/spectral-cli@6.17.1
+          python3 scripts/test-resources.py "$RUNNER_TEMP/sql/bin/python" "$RUNNER_TEMP/openapi/node_modules/@stoplight/spectral-cli/package.json"
