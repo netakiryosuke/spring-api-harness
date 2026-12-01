@@ -13,9 +13,9 @@ ALIAS = "sqlfluff.AL06"
 OAS = "spectral.operation-operationId"
 
 
-def run(project, group, python, spectral, expected):
+def run(project, group, python, spectral, expected, *maven_options):
     result = subprocess.run([WRAPPER, "-B", "-ntp", "-f", project / "pom.xml", "verify",
-                             f"-Dharness.python={python}", f"-Dharness.spectralPackage={spectral}"],
+                             f"-Dharness.python={python}", f"-Dharness.spectralPackage={spectral}", *maven_options],
                             cwd=project, capture_output=True, text=True)
     success = all(status in {"PASS", "WAIVED", "SKIPPED"} for status in expected.values())
     assert (result.returncode == 0) == success, result.stdout + result.stderr
@@ -100,7 +100,7 @@ def exercise_java_sql(project, python, spectral):
       <modelVersion>4.0.0</modelVersion><parent><groupId>org.springframework.boot</groupId>
       <artifactId>spring-boot-starter-parent</artifactId><version>4.2.0</version><relativePath/></parent>
       <groupId>example</groupId><artifactId>java-sql</artifactId><version>1</version>
-      <properties><java.version>25</java.version></properties>
+      <properties><maven.compiler.release>8</maven.compiler.release></properties>
       <dependencies><dependency><groupId>org.springframework.boot</groupId>
       <artifactId>spring-boot-starter-data-jpa</artifactId></dependency></dependencies>
       <build><plugins><plugin><groupId>{group_id}</groupId><artifactId>{artifact_id}</artifactId>
@@ -110,7 +110,7 @@ def exercise_java_sql(project, python, spectral):
 
     def check(text, status):
         source.write_text(text, encoding="utf-8")
-        return run(project, "java-sql", python, spectral, {SQL: status, ALIAS: status})
+        return run(project, "java-sql", python, spectral, {SQL: status, ALIAS: status}, "-Dmaven.compiler.release=25")
 
     report = check(valid, "PASS")
     assert int(report[0]["properties"]["statements"]) == 12, report

@@ -1,5 +1,6 @@
 package io.github.netakiryosuke.harness;
 
+import org.apache.maven.execution.MavenSession;
 import org.apache.maven.plugin.AbstractMojo;
 import org.apache.maven.plugin.MojoExecutionException;
 import org.apache.maven.plugin.MojoFailureException;
@@ -25,6 +26,9 @@ import java.util.stream.Stream;
 public final class CheckMojo extends AbstractMojo {
     @Parameter(defaultValue = "${project}", readonly = true, required = true)
     private MavenProject project;
+
+    @Parameter(defaultValue = "${session}", readonly = true, required = true)
+    private MavenSession session;
 
     /** 有効な静的規約セット。省略時はjava。 */
     @Parameter
@@ -83,8 +87,8 @@ public final class CheckMojo extends AbstractMojo {
                 .filter(file -> !mainFiles.contains(file)).toList();
         Charset charset = encoding == null ? StandardCharsets.UTF_8 : Charset.forName(encoding);
         return ExplicitTypeCheck.evaluate(base, charset,
-                new ExplicitTypeCheck.SourceSet(main, JavaLanguage.options(project, false)),
-                new ExplicitTypeCheck.SourceSet(test, JavaLanguage.options(project, true)));
+                new ExplicitTypeCheck.SourceSet(main, JavaLanguage.options(project, session, false)),
+                new ExplicitTypeCheck.SourceSet(test, JavaLanguage.options(project, session, true)));
     }
 
     private List<Path> roots(Path base, Path build, List<String> configured) {

@@ -1,5 +1,6 @@
 package io.github.netakiryosuke.harness;
 
+import org.apache.maven.execution.MavenSession;
 import org.apache.maven.plugin.AbstractMojo;
 import org.apache.maven.plugin.MojoExecutionException;
 import org.apache.maven.plugin.MojoFailureException;
@@ -31,6 +32,9 @@ public final class JavaSqlMojo extends AbstractMojo {
 
     @Parameter(defaultValue = "${project}", readonly = true, required = true)
     private MavenProject project;
+
+    @Parameter(defaultValue = "${session}", readonly = true, required = true)
+    private MavenSession session;
     @Parameter(property = "harness.sqlDialect")
     private String sqlDialect;
     @Parameter(property = "harness.python", defaultValue = "python3")
@@ -55,7 +59,7 @@ public final class JavaSqlMojo extends AbstractMojo {
                 }
                 List<Path> classpath = project.getCompileClasspathElements().stream().map(Path::of).toList();
                 Charset charset = encoding == null ? StandardCharsets.UTF_8 : Charset.forName(encoding);
-                JavaSqlScanner.Scan scan = JavaSqlScanner.scan(base.toRealPath(), sources(base, build), classpath, charset, JavaLanguage.options(project, false));
+                JavaSqlScanner.Scan scan = JavaSqlScanner.scan(base.toRealPath(), sources(base, build), classpath, charset, JavaLanguage.options(project, session, false));
                 errors.addAll(scan.errors());
                 count = scan.statements().size();
                 for (int start = 0; start < count; start += BATCH_SIZE) {
