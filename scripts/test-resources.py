@@ -134,6 +134,13 @@ def exercise_java_sql(project, python, spectral):
     dynamic = valid.replace("String orderSql = ORDER_IDS;", "String orderSql = ORDER_IDS; orderSql += System.lineSeparator();")
     report = check(dynamic, "ERROR")
     assert "Queries.java:" in report[0]["properties"]["reason"]
+    writes = ["++n", "--n", "n++", "(n)--"]
+    body = "\n".join(f'{{ int n = 10; {write}; client.sql("SELECT " + n); }}' for write in writes)
+    mutated = valid.replace("String orderSql = ORDER_IDS;", body + "\nString orderSql = ORDER_IDS;")
+    report = check(mutated, "ERROR")
+    for line, statement in enumerate(mutated.splitlines(), 1):
+        if statement.lstrip().startswith("{ int n"):
+            assert f"Queries.java:{line} SQLを静的に確定できません" in report[0]["properties"]["reason"]
     check('package example; class Queries { void sql(String s) {} void f() { sql("select a.id from orders a"); } }', "SKIPPED")
 
 

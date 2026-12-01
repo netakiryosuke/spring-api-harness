@@ -94,6 +94,16 @@ final class JavaSqlScanner extends TreePathScanner<Void, Void> {
                 recordWrite(assignment.getVariable());
                 return super.visitCompoundAssignment(assignment, unused);
             }
+
+            @Override
+            public Void visitUnary(UnaryTree unary, Void unused) {
+                switch (unary.getKind()) {
+                    case PREFIX_INCREMENT, PREFIX_DECREMENT, POSTFIX_INCREMENT, POSTFIX_DECREMENT ->
+                            recordWrite(unary.getExpression());
+                    default -> { }
+                }
+                return super.visitUnary(unary, unused);
+            }
         }.scan(unit, null);
         return reassigned;
     }
