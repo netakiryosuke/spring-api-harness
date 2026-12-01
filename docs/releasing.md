@@ -1,84 +1,31 @@
-# Maven Centralに初めて公開する
+# Maven Centralに公開する
 
-VS Code拡張を手動で公開したことがあれば、`vsce package` で作った `.vsix` をMarketplaceに渡す流れと似ている。このプラグインではMavenで `central-bundle.zip` を作り、ブラウザからCentral Portalに渡す。ZIPにはプラグイン本体・ソース・Javadoc・POMと、それぞれの署名・チェックサムが入る。公開後、利用者はアプリのPOMにプラグインの座標と版を指定すると、Mavenが取得する。[VS Code拡張の公開](https://code.visualstudio.com/api/working-with-extensions/publishing-extension)・[Centralの手動アップロード](https://central.sonatype.org/publish/publish-portal-upload/)
+公開したいコミットに `0.1.0` などのタグを付け、そのタグをGitHubへpushする。GitHub Actionsがタグと同じ版でテストし、署名、バンドル作成、Centralへのアップロード、公開完了の確認まで行う。ZIPの手作業やGitHub Releasesでの追加操作は不要。[公開ワークフロー](../.github/workflows/release.yml)・[Central Publishing Plugin](https://central.sonatype.org/publish/publish-portal-maven/)
 
-## 最初に一度だけ行うこと
+## 初回の設定
 
-1. **公開者の名前空間を確認する。** GitHubアカウント `netakiryosuke` でCentral Portalにサインインし、Namespacesを開く。`io.github.netakiryosuke` が検証済みであれば、このプロジェクトの `groupId` をそのまま使える。MarketplaceのPublisher名にあたる部分で、個人のGitHubアカウントには通常、自動で割り当てられる。表示されなければSonatypeの案内に従う。[Namespacesを開く](https://central.sonatype.com/publishing/namespaces)・[名前空間の検証](https://central.sonatype.org/register/namespace/)
-2. **成果物を署名するPGP鍵を用意する。** 公開担当者が署名できる鍵を選び、その公開鍵をCentralが参照できる鍵サーバーに登録する。手元に鍵がない場合はSonatypeがGnuPGでの作成から公開鍵の登録までを案内している。この鍵で署名すれば、ダウンロードした人も配布物の署名を検証できる。[PGP鍵の作成と公開鍵の登録](https://central.sonatype.org/publish/requirements/gpg/)
+1. Central Portalで `io.github.netakiryosuke` の公開権限を確認し、公開用のUser Tokenを発行する。発行時に表示されるユーザー名とパスワードの両方を控える。[名前空間](https://central.sonatype.com/publishing/namespaces)・[トークンの発行手順](https://central.sonatype.org/publish/generate-portal-token/)
+2. 署名用PGP鍵を用意し、公開鍵をCentralが参照できる鍵サーバーに登録する。[PGP鍵の作成と公開鍵の登録](https://central.sonatype.org/publish/requirements/gpg/)
+3. このリポジトリの **Settings → Secrets and variables → Actions → Repository secrets → New repository secret** で次の4件を登録する。[リポジトリのActions Secrets設定](https://github.com/netakiryosuke/spring-api-harness/settings/secrets/actions)
 
-## 1つの版を手動で公開する
+| Repository secret | 登録する値 |
+| --- | --- |
+| `GPG_PRIVATE_KEY` | 署名用秘密鍵をASCII armor形式でエクスポートした全文。先頭・末尾の `PGP PRIVATE KEY BLOCK` 行と改行を含む |
+| `GPG_PASSPHRASE` | その秘密鍵のパスフレーズ |
+| `CENTRAL_TOKEN_USERNAME` | Central PortalがUser Tokenの発行時に表示するusername |
+| `CENTRAL_TOKEN_PASSWORD` | 同じUser Tokenのpassword |
 
-1. **初版の番号を決める。** 開発中の座標は `io.github.netakiryosuke:spring-api-harness-maven-plugin:0.1.0-SNAPSHOT`。初版を例えば `0.1.0` とするなら、リリース用の変更でPOM、`scripts/check-pr-dependencies.sh`、`scripts/test-resources.py`、`verify.yml` のハーネス自己検査の対象バージョンを揃え、CIを通す。公開した同一バージョンの内容は固定される。[Centralのバージョンの扱い](https://central.sonatype.org/publish/requirements/immutability/)
-2. **署名付きZIPを作る。** このリポジトリの `release-artifacts` は本体・sources・JavadocのJAR生成までを担当する。初版の準備で、下記の `central-release` プロファイルをPOMに追加する。正式版のチェックアウトでJDK 25と公開用署名鍵を使い、次を実行する。この設定の既定値は `skipUpload=true` なので、テスト、署名、ZIP生成までをローカルで行う。ブラウザからアップロードする場合、MavenにPortalトークンを設定する手順は不要。[現在のPOM](../pom.xml)・[ZIP生成の公式設定](https://central.sonatype.org/publish/publish-portal-maven/#skipupload)
+## 版を公開する
 
-   ```sh
-   ./mvnw -Prelease-artifacts,central-release deploy
-   ```
-
-3. **ブラウザでアップロードする。** Central Portalの **Publish Component** を開き、Deployment Nameにこの版が分かる名前を入力する。**Upload File** で `target/central-publishing/central-bundle.zip` を選び、**Publish Component** を押すと検証が始まる。[Portalの画面付き手順](https://central.sonatype.org/publish/publish-portal-upload/)
-4. **検証後に公開する。** Deploymentsで `VALIDATED` と座標・バージョンを確認し、**Publish** を押す。配信後、空のローカルMavenリポジトリを使う別のアプリで正式版を指定し、`./mvnw verify` がプラグインを取得し、設定した規約のSARIFを出すことを確認する。READMEの導入例も正式版に合わせる。[Deploymentsを開く](https://central.sonatype.com/publishing/deployments)
-
-## CI/CDで公開する場合
-
-このリポジトリではGitHub ActionsがPRと `main` へのpushでハーネスをビルドして試験する。Centralへのリリース用ワークフローは未実装。上の手動公開は通常のCIと独立して行える。[現在のCI](../.github/workflows/verify.yml)
-
-CDを追加する場合は、例えばリリースタグを契機にテストを通し、リリース用ジョブで署名してPortalへアップロードできる。その場合はPortalで発行したUser Tokenのユーザー名・パスワードと署名用の秘密鍵・パスフレーズを、公開ジョブだけが使えるGitHub EnvironmentのSecretsに設定する。MavenのトークンはPortalにアップロードするための認証情報で、PGP鍵は成果物の署名に使う。[Portalトークンを発行する](https://central.sonatype.org/publish/generate-portal-token/)・[GitHub ActionsからのMavenパッケージ公開](https://docs.github.com/en/actions/tutorials/publish-packages/publish-java-packages-with-maven)
-
-公開ジョブでは次のコマンドで自動アップロードを有効にする。下記の設定例は `autoPublish=false` なので最終の **Publish** は人が押す。検証成功後の公開まで自動化する選択肢が `autoPublish=true`。[Central Publishing Pluginの公開設定](https://central.sonatype.org/publish/publish-portal-maven/#autopublish)
+通常版のタグは `MAJOR.MINOR.PATCH`、プレリリースは `0.1.0-alpha.1`、`0.1.0-beta.1`、`0.1.0-rc.1` の形式を使う。先頭の `v` は付けない。例えば `0.1.0` を公開する場合、リリース対象の、CIが通ったコミットで次を実行する。
 
 ```sh
-./mvnw -B -Prelease-artifacts,central-release -Dcentral.skipUpload=false deploy
+git tag -a 0.1.0 -m "Release 0.1.0"
+git push origin refs/tags/0.1.0
 ```
 
-## リリース用のMaven設定例
+Actionsの **Publish to Maven Central** で進行を確認する。ワークフローはランナー上のPOMの版をタグ名に合わせ、その版で `./mvnw -Prelease-artifacts verify` を実行する。成功すると本体・sources・JavadocのJARとPOMに署名し、Centralの状態が `PUBLISHED` になるまで待つ。開発ブランチのPOMやスクリプトの版をリリースごとに書き換える作業はない。[Actionsの実行一覧](https://github.com/netakiryosuke/spring-api-harness/actions/workflows/release.yml)・[Centralの公開状態](https://central.sonatype.org/publish/publish-portal-maven/#waituntil)
 
-初回リリースに向けて、次をプロジェクトの `pom.xml` の `profiles` に追加する。GPG PluginがPOMと3つのJARを署名し、Central Publishing Pluginが必要なチェックサムも含めてバンドルを生成する。[Maven GPG Plugin](https://maven.apache.org/plugins/maven-gpg-plugin/usage.html)・[Centralの成果物要件](https://central.sonatype.org/publish/requirements/)
+途中で失敗したら、ActionsのログとCentral PortalのDeploymentsを確認する。アップロード前のSecrets設定不備なら、設定を直して同じ実行を再試行できる。アップロード後のタイムアウトなら先にPortalで公開状態を確認する。公開済みの版を修正する場合は、新しいバージョンタグを使う。[Deployments](https://central.sonatype.com/publishing/deployments)・[公開版の不変性](https://central.sonatype.org/publish/requirements/immutability/)
 
-```xml
-<profile>
-  <id>central-release</id>
-  <properties>
-    <central.skipUpload>true</central.skipUpload>
-  </properties>
-  <build>
-    <plugins>
-      <plugin>
-        <groupId>org.apache.maven.plugins</groupId>
-        <artifactId>maven-gpg-plugin</artifactId>
-        <version>3.2.8</version>
-        <executions>
-          <execution>
-            <id>sign-release</id>
-            <phase>verify</phase>
-            <goals>
-              <goal>sign</goal>
-            </goals>
-          </execution>
-        </executions>
-      </plugin>
-      <plugin>
-        <groupId>org.sonatype.central</groupId>
-        <artifactId>central-publishing-maven-plugin</artifactId>
-        <version>0.12.0</version>
-        <extensions>true</extensions>
-        <configuration>
-          <publishingServerId>central</publishingServerId>
-          <skipUpload>${central.skipUpload}</skipUpload>
-          <autoPublish>false</autoPublish>
-        </configuration>
-      </plugin>
-    </plugins>
-  </build>
-</profile>
-```
-
-Mavenからアップロードする場合だけ、公開環境の `settings.xml` の `servers` に次を追加し、環境変数にPortalトークンの値を渡す。server IDは上の `publishingServerId` と揃える。[Mavenの認証設定](https://central.sonatype.org/publish/publish-portal-maven/#credentials)
-
-```xml
-<server>
-  <id>central</id>
-  <username>${env.CENTRAL_TOKEN_USERNAME}</username>
-  <password>${env.CENTRAL_TOKEN_PASSWORD}</password>
-</server>
-```
+初回公開後は、利用側アプリのPOMに公開版を指定し、空のローカルリポジトリを使って `./mvnw -Dmaven.repo.local=<空のディレクトリ> verify` が成功することを確認する。確認後、英語・日本語READMEの導入例をその版に更新する。

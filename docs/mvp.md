@@ -55,20 +55,22 @@ Maven実行環境はJDK 25を優先する。Java 17・8は検査対象として�
 
 ### 継続して追跡する項目
 
-現在のMVPについて、利用者の判断を待っている個別の例外申請は0件。初期依存7件はすべて承認済み。開発版はソースからインストールして他プロジェクトで利用できる。正式配布に向けてPRのマージとリリース判断が残る。
+現在のMVPについて、利用者の判断を待っている個別の例外申請は0件。初期依存7件はすべて承認済み。開発版はソースからインストールして他プロジェクトで利用できる。正式配布に向けて初回のSecrets登録とタグの選定・公開が残る。
 
-PR #1の `898a966` はGitHub Actionsの5ジョブがすべて成功。Copilotレビューを受け、コンパイラ設定の上書き、Java内SQLに使う変数の増減、依存差分の組み込みプロパティ・プロファイル・依存オプションの順序を回帰試験に追加した。マージ前にレビュー対応を含むコミットのCI結果を確認する。[PR #1](https://github.com/netakiryosuke/spring-api-harness/pull/1)・[898a966のCI結果](https://github.com/netakiryosuke/spring-api-harness/actions/runs/46622057408)
+PR #1は `f7733d1` としてmainにマージ済み。Copilotレビューを受け、コンパイラ設定の上書き、Java内SQLに使う変数の増減、依存差分の組み込みプロパティ・プロファイル・依存オプションの順序を回帰試験に追加した。[PR #1](https://github.com/netakiryosuke/spring-api-harness/pull/1)
 
 | 担当 | 残っている判断・作業 | 完了の目安 |
 | --- | --- | --- |
 | 利用者 | 実際の例外申請があった場合、その違反・理由を確認 | 同意を記録するか、実装修正を指示。規約自体に不備があれば規約変更として扱う |
 | 開発・利用者 | 次の規約を追加するときに対象を決める | DDDではEntity・Value Object・Repositoryを何で識別するかを決める。OpenAPIの外部参照は拡張候補。OpenAPIの仕様書は、使うプロジェクトが検査対象を明示した場合にだけ検査する |
 | 開発 | 同じ解析器で多数の規約を扱う前に規約セット単位の登録と解析結果の共有を検証する | 同じ入力で実行時間を計測し、規約追加時の変更範囲、診断と承認指紋の互換性を確認する。[規約の拡張方針](rule-design.md#規約が増えるとき) |
-| 公開担当 | Maven Centralの初版を手動で公開する場合 | 名前空間は利用者が確認済み。初版番号を決めてPOM・スクリプト・CIの版を揃える。署名と公開用ZIP生成の設定は現在ドキュメントにのみある。[公開手順](releasing.md)に沿って署名・Portal検証・公開を行い、別アプリの空のMavenローカルリポジトリから取得して `verify` が通ることを確認し、READMEの導入例を正式版に更新する |
-| 公開担当 | 継続的デリバリー（CD）を採用する場合 | リリースジョブを追加し、署名・アップロード・最終公開のどこまで自動化するかを決める。初版は手動で公開できる |
+| 公開担当 | 初版をMaven Centralに公開する | 確認済みの名前空間でトークンを発行し、PGP公開鍵と4件のRepository secretsを登録する。公開する版とコミットを選び、バージョンタグをpushしてワークフローの成功を確認する。[公開手順](releasing.md) |
+| 開発 | 初版の配布を利用側から確認する | 別アプリの空のMavenローカルリポジトリで正式版を取得し、`verify` が通ることを確認する。英語・日本語READMEの導入例を更新する |
 
 マージ制限の有無と承認者の権限は利用側プロジェクトが決める。人間のレビュー待ちでも、合意済みの部分の開発・検証は続行できる。
 
 ## 公開準備の確認方法
 
-`./mvnw -Prelease-artifacts verify` で本体、sources、Javadocの3つのJARを `target/` に生成する。本体にMITライセンスを収録し、POMにライセンス、開発者、SCMを記録した。開発版の座標は `io.github.netakiryosuke:spring-api-harness-maven-plugin:0.1.0-SNAPSHOT`。署名・アップロードは公開担当の判断後の工程。[Maven Central公開要件](https://central.sonatype.org/publish/requirements/)
+`./mvnw -Prelease-artifacts verify` で本体、sources、Javadocの3つのJARを `target/` に生成する。本体にMITライセンスを収録し、POMにライセンス、開発者、SCMを記録した。開発版の座標は `io.github.netakiryosuke:spring-api-harness-maven-plugin:0.1.0-SNAPSHOT`。リリース時はタグ名を版として署名・公開する。[公開ワークフロー](../.github/workflows/release.yml)・[Maven Central公開要件](https://central.sonatype.org/publish/requirements/)
+
+初回公開前に試験版 `0.8.3-rc.1` で単体試験21件と利用側ビルド4件が成功した。公開用ZIP内のPOM・プラグイン記述子の版、4件のPGP署名、16件のチェックサムを検証した。ローカルの模擬Portalに同じ公開コマンドで送信し、`PUBLISHED` で終了コード0、`FAILED` で1になることを確認した。本番の名前空間とトークンによる公開は初回タグで確認する。
