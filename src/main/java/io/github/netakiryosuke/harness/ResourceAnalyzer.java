@@ -23,24 +23,26 @@ final class ResourceAnalyzer {
     static <T> T run(Class<T> resultType, String sourceName, String content, String executable, String script, String... options)
             throws IOException, InterruptedException {
         Path temporary = Files.createTempDirectory("spring-api-harness-");
-        Path adapter = temporary.resolve(script);
+        Path adapter = script == null ? null : temporary.resolve(script);
         Path snapshot = temporary.resolve("source");
         Path output = temporary.resolve("diagnostics.json");
         Path errors = temporary.resolve("errors");
         try {
             Files.writeString(snapshot, content);
-            try (InputStream stream = ResourceAnalyzer.class.getResourceAsStream(adapter.getFileName().toString())) {
-                if (stream == null) {
-                    throw new IOException("解析器のアダプターが見つかりません");
-                }
-                Files.copy(stream, adapter);
-            }
             List<String> command = new ArrayList<>();
             command.add(executable);
-            if (script.equals("sql.py")) {
-                command.add("-I");
+            if (adapter != null) {
+                try (InputStream stream = ResourceAnalyzer.class.getResourceAsStream(script)) {
+                    if (stream == null) {
+                        throw new IOException("解析器のアダプターが見つかりません: " + script);
+                    }
+                    Files.copy(stream, adapter);
+                }
+                if (script.equals("sql.py")) {
+                    command.add("-I");
+                }
+                command.add(adapter.toString());
             }
-            command.add(adapter.toString());
             command.add(snapshot.toString());
             command.addAll(List.of(options));
             Process process = new ProcessBuilder(command).directory(temporary.toFile())
@@ -59,7 +61,10 @@ final class ResourceAnalyzer {
             }
             return JSON.readValue(output.toFile(), resultType);
         } finally {
-            for (Path generated : List.of(adapter, snapshot, output, errors, temporary)) {
+            if (adapter != null) {
+                Files.deleteIfExists(adapter);
+            }
+            for (Path generated : List.of(snapshot, output, errors, temporary)) {
                 Files.deleteIfExists(generated);
             }
         }
