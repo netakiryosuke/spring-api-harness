@@ -61,7 +61,9 @@ For standalone SQL files, use the following execution. You can enable either exe
 </execution>
 ```
 
-On Linux or macOS, create a SQLFluff 4.5.0 environment once per development machine. Keeping it under your home directory lets projects share it and avoids changes to their `.gitignore` files.
+Published version `0.1.0` requires a Python environment with SQLFluff 4.5.0. An unreleased prototype lets Maven fetch the analyzer when a SQL goal runs. [Bundled runtime trial](docs/resource-checks.md#sqlfluff同梱版の動作確認)
+
+For `0.1.0` on Linux or macOS, you can share one environment across projects.
 
 ```sh
 sql_env="$HOME/.cache/spring-api-harness/sqlfluff-4.5.0"

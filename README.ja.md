@@ -61,7 +61,9 @@ Spring JDBCに渡すSQLやJPAのネイティブクエリを検査するには、
 </execution>
 ```
 
-Linux・macOSでは、開発マシンにSQLFluff 4.5.0の環境を一度作れば、複数のアプリで共有できます。次の例ではホームディレクトリに置くので、アプリの `.gitignore` の変更は不要です。
+公開版 `0.1.0` でSQLを検査するには、SQLFluff 4.5.0を入れたPython環境が必要です。開発版ではSQL検査時にMavenが解析器を取得する方式を試しています。[同梱版の検証手順](docs/resource-checks.md#sqlfluff同梱版の動作確認)
+
+`0.1.0` をLinux・macOSで使う場合は、次のように一つの環境を複数のプロジェクトで共有できます。
 
 ```sh
 sql_env="$HOME/.cache/spring-api-harness/sqlfluff-4.5.0"

@@ -1,6 +1,5 @@
 package io.github.netakiryosuke.harness;
 
-import org.apache.maven.plugin.AbstractMojo;
 import org.apache.maven.plugin.MojoExecutionException;
 import org.apache.maven.plugin.MojoFailureException;
 import org.apache.maven.plugins.annotations.LifecyclePhase;
@@ -20,9 +19,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-/** 明示されたSQLまたはOpenAPI文書を利用側が用意した解析器で検証する。 */
+/** 明示されたSQLまたはOpenAPI文書を対応する解析器で検証する。 */
 @Mojo(name = "check-resources", defaultPhase = LifecyclePhase.VERIFY, threadSafe = true)
-public final class ResourceMojo extends AbstractMojo {
+public final class ResourceMojo extends SqlMojo {
     @Parameter(defaultValue = "${project.basedir}", readonly = true, required = true)
     private File directory;
     @Parameter(defaultValue = "${project.build.directory}", readonly = true, required = true)
@@ -35,8 +34,6 @@ public final class ResourceMojo extends AbstractMojo {
     private List<String> resourceRules;
     @Parameter(property = "harness.sqlDialect")
     private String sqlDialect;
-    @Parameter(property = "harness.python", defaultValue = "python3")
-    private String python;
     @Parameter(property = "harness.node", defaultValue = "node")
     private String node;
     /** インストールした @stoplight/spectral-cli のpackage.json。 */
@@ -68,8 +65,10 @@ public final class ResourceMojo extends AbstractMojo {
             if (resourceSet.equals("openapi") && (spectralPackage == null || !spectralPackage.isFile())) {
                 throw new IOException("Spectral CLIのspectralPackageを指定してください");
             }
-            for (File input : files) {
-                inspect(base.toRealPath(), input.toPath(), findings);
+            try (SqlRuntime runtime = resourceSet.equals("sql") ? openRuntime(buildDirectory.toPath()) : null) {
+                for (File input : files) {
+                    inspect(base.toRealPath(), input.toPath(), runtime, findings);
+                }
             }
             for (Rule rule : rules) {
                 checks.add(enabled.contains(rule.id) ? CheckResult.completed(rule, findings.get(rule))
@@ -89,7 +88,7 @@ public final class ResourceMojo extends AbstractMojo {
                 checks, inputs, () -> Approvals.workingTree(base), getLog());
     }
 
-    private void inspect(Path base, Path input, Map<Rule, List<CheckResult.Finding>> findings) throws Exception {
+    private void inspect(Path base, Path input, SqlRuntime runtime, Map<Rule, List<CheckResult.Finding>> findings) throws Exception {
         Path source = base.resolve(input).toRealPath();
         if (!source.startsWith(base) || !Files.isRegularFile(source)) {
             throw new IOException("対象にはモジュール内の通常ファイルが必要です: " + input);
@@ -99,9 +98,8 @@ public final class ResourceMojo extends AbstractMojo {
         if (content.isBlank()) {
             throw new IOException("空の検証対象です: " + relative);
         }
-        boolean sql = resourceSet.equals("sql");
-        ResourceAnalyzer.Diagnostic[] diagnostics = sql
-                ? ResourceAnalyzer.run(ResourceAnalyzer.Diagnostic[].class, relative, content, python, "sql.py", sqlDialect)
+        ResourceAnalyzer.Diagnostic[] diagnostics = runtime != null
+                ? runtime.run(ResourceAnalyzer.Diagnostic[].class, relative, content, sqlDialect)
                 : ResourceAnalyzer.run(ResourceAnalyzer.Diagnostic[].class, relative, content, node, "openapi.cjs", spectralPackage.getAbsolutePath());
         byte[] digest = MessageDigest.getInstance("SHA-256").digest(content.getBytes(StandardCharsets.UTF_8));
         String snapshotId = HexFormat.of().formatHex(digest);
@@ -115,7 +113,7 @@ public final class ResourceMojo extends AbstractMojo {
                 throw new IOException("診断の対象を特定できません: " + relative);
             }
             findings.get(rule).add(new CheckResult.Finding(relative, item.line(), item.column(), item.message())
-                    .identifiedBy(item.target(), rule.fingerprint(relative, item.target(), snapshotId, sql ? sqlDialect : null)));
+                    .identifiedBy(item.target(), rule.fingerprint(relative, item.target(), snapshotId, runtime != null ? sqlDialect : null)));
         }
     }
 }

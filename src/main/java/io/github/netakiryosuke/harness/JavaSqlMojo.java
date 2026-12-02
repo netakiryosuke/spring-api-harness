@@ -1,14 +1,11 @@
 package io.github.netakiryosuke.harness;
 
-import org.apache.maven.execution.MavenSession;
-import org.apache.maven.plugin.AbstractMojo;
 import org.apache.maven.plugin.MojoExecutionException;
 import org.apache.maven.plugin.MojoFailureException;
 import org.apache.maven.plugins.annotations.LifecyclePhase;
 import org.apache.maven.plugins.annotations.Mojo;
 import org.apache.maven.plugins.annotations.Parameter;
 import org.apache.maven.plugins.annotations.ResolutionScope;
-import org.apache.maven.project.MavenProject;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.io.IOException;
@@ -26,19 +23,12 @@ import java.util.stream.Stream;
 /** Spring JDBCとJPAのネイティブSQLをJavaの型情報から特定し、SQLFluffで検証する。 */
 @Mojo(name = "check-java-sql", defaultPhase = LifecyclePhase.VERIFY,
         requiresDependencyResolution = ResolutionScope.COMPILE, threadSafe = true)
-public final class JavaSqlMojo extends AbstractMojo {
+public final class JavaSqlMojo extends SqlMojo {
     private static final int BATCH_SIZE = 12;
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
-    @Parameter(defaultValue = "${project}", readonly = true, required = true)
-    private MavenProject project;
-
-    @Parameter(defaultValue = "${session}", readonly = true, required = true)
-    private MavenSession session;
     @Parameter(property = "harness.sqlDialect")
     private String sqlDialect;
-    @Parameter(property = "harness.python", defaultValue = "python3")
-    private String python;
     @Parameter(defaultValue = "${project.build.sourceEncoding}")
     private String encoding;
 
@@ -62,8 +52,12 @@ public final class JavaSqlMojo extends AbstractMojo {
                 JavaSqlScanner.Scan scan = JavaSqlScanner.scan(base.toRealPath(), sources(base, build), classpath, charset, JavaLanguage.options(project, session, false));
                 errors.addAll(scan.errors());
                 count = scan.statements().size();
-                for (int start = 0; start < count; start += BATCH_SIZE) {
-                    inspect(scan.statements().subList(start, Math.min(start + BATCH_SIZE, count)), findings, errors);
+                if (count > 0) {
+                    try (SqlRuntime runtime = openRuntime(build)) {
+                        for (int start = 0; start < count; start += BATCH_SIZE) {
+                            inspect(runtime, scan.statements().subList(start, Math.min(start + BATCH_SIZE, count)), findings, errors);
+                        }
+                    }
                 }
             }
         } catch (Exception e) {
@@ -108,11 +102,10 @@ public final class JavaSqlMojo extends AbstractMojo {
         return List.copyOf(sources);
     }
 
-    private void inspect(List<JavaSqlScanner.Statement> statements, Map<Rule, List<CheckResult.Finding>> findings,
+    private void inspect(SqlRuntime runtime, List<JavaSqlScanner.Statement> statements, Map<Rule, List<CheckResult.Finding>> findings,
                          List<String> errors) throws Exception {
         String input = JSON.writeValueAsString(statements.stream().map(JavaSqlScanner.Statement::sql).toList());
-        SqlResult[] results = ResourceAnalyzer.run(SqlResult[].class, statements.getFirst().file(), input,
-                python, "sql.py", sqlDialect, "java");
+        SqlResult[] results = runtime.run(SqlResult[].class, statements.getFirst().file(), input, sqlDialect, "java");
         if (results.length != statements.size()) {
             throw new IOException("SQLFluffの検証結果が不足しています");
         }

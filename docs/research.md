@@ -59,3 +59,18 @@ ArchUnitは1.5.1、JUnit Jupiterは6.1.3、利用側fixtureのSpring Boot Starte
 既存プラグインが構造化結果と異常を欠落なく提供することを実証できればその部分を再利用する。標準出力の文言解析や、Maven内から別のMavenライフサイクルを再帰起動する統合は避ける。比較の実験と採否条件は [MVPと実装計画](mvp.md) に示す。
 
 5.0.0の配布ソースを追加調査した。ArchUnitMojoはRuleInvokerServiceから一つの文字列を受け取り、例外も規約違反もMojoFailureExceptionで返す経路がある。ローカル実装ではArchUnitコアのEvaluationResultから依存辺を取得し、検査異常と違反を区別する。[配布ソース](https://repo.maven.apache.org/maven2/com/societegenerale/commons/arch-unit-maven-plugin/5.0.0/arch-unit-maven-plugin-5.0.0-sources.jar)
+
+## SQL検査の配布と互換性
+
+利用側のPOM設定だけでSQL検査が動く方式を検討した。ハーネス0.1.0が有効にするのはCP01（キーワードを大文字にする）とAL06（表別名は2文字以上）の2規約。JavaからのSQL抽出はハーネスが担当しており、抽出したSQLと独立したSQLファイルが解析器の入力になる。[公開版のSQL設定](https://github.com/netakiryosuke/spring-api-harness/blob/v0.1.0/src/main/resources/io/github/netakiryosuke/harness/sql.py)
+
+Linux x86-64で、既存の検証例から取り出したSQLと境界例を合わせた44件を比較した。ANSIのSQLファイル、PostgreSQLのJDBC・JPAパラメーター、結合、CTE、構文エラー、MySQL・T-SQL・Oracleの構文例を含む。方言全体の適合試験は未実施。
+
+| 配布候補 | 既定の解析器との比較結果 | 配布・保守上の違い |
+| --- | --- | --- |
+| SQLFluff 4.5.0とCPythonを同梱 | 現行の `sql.py` をPyInstaller 6.22.3の `--onedir` で固め、利用側の `target/` に展開。PythonをPATHから外した状態で44件すべての診断（規約ID・行・列・メッセージ・対象）または解析エラーが一致した | 試作した配布物は圧縮約17 MiB。ハーネス側でPythonと推移依存の更新・ライセンス表記、OS・CPU別のビルドと試験を引き受ける。[PyInstallerの配布方式](https://pyinstaller.org/en/stable/operating-mode.html) |
+| sqruff 0.44.0に移植 | 同じ2規約を有効にし、JDBCのバインド変数は必要時にplaceholderで再解析。43件で規約ID・位置または解析エラーの判定が一致。PostgreSQLの `SELECT 客.id FROM orders AS 客;` は、SQLFluffではAL06違反、sqruffでは指摘0件だった | Linux x86-64の公式アーカイブは約9 MiB。Linux・macOSはx86-64とARM64、Windowsはx86-64の公式配布がある。一文字の別名の検出は移植前に解決する必要がある。[配布物](https://github.com/quarylabs/sqruff/releases/tag/v0.44.0)・[sqruffの長さ判定](https://github.com/quarylabs/sqruff/blob/v0.44.0/crates/lib/src/rules/aliasing/al06.rs) |
+
+各バージョンが列挙する標準の規約IDはSQLFluffが79、sqruffが78。SQLFluffだけにあるTQ01は、T-SQLのストアドプロシージャ名の `SP_` 接頭辞を調べる。方言は28対27で、sqruffの一覧にSOQLがない。規約IDの一致は全SQL入力での判定一致を保証しない。[SQLFluff 4.5.0](https://github.com/sqlfluff/sqlfluff/tree/4.5.0)・[sqruff 0.44.0](https://github.com/quarylabs/sqruff/tree/v0.44.0)
+
+既存のLint結果を維持するならSQLFluff同梱を第一候補とする。上記は解析器単体の試験結果。製品化時はSQLを有効にした場合だけ該当OS・CPUの配布物をMavenで解決し、利用側の `target/` に展開する。Windows・macOSを含む対応環境で、Pythonの事前導入なしに両方のSQLゴールが動くこと、既存のSARIF・ゲート判定・ユーザーのホームディレクトリに専用環境を作らない条件を満たすことを確認する。
