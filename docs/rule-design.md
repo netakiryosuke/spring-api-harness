@@ -10,9 +10,52 @@ IDEやsources JARで各規約のJavadocを読める。リポジトリから内�
 
 ## 規約が増えるとき
 
-現状は6件を一つのenumに置き、各Goalが担当する検査を呼び出す。承認台帳や外部診断がIDを参照するたびに全件を走査する必要はなく、起動時に作る索引で重複IDと廃止IDの再利用も検出する。一方、Java規約を追加すると共通のenumと `CheckMojo` の双方を編集する。数百規約を運用した場合のレビュー負荷や実行時間は未測定である。
+現行6件には共通の規約IDがあり、重複IDと廃止IDの再利用は初期化時に検出できる。承認台帳はモジュール・規約ID・指紋で索引を引く。カタログ生成、SARIF出力、個別承認の照合は規約を増やしても再利用できる。[規約の索引](../src/main/java/io/github/netakiryosuke/harness/Rule.java)・[承認の照合](../src/main/java/io/github/netakiryosuke/harness/Approvals.java)
 
-同じ解析器に規約を増やす段階で、関連する定義と実行登録を規約セット別にまとめ、カタログはその登録を列挙する。ArchUnitならモジュールのクラスを一度読み込んで複数の `ArchRule` を評価し、javacなら同じソースセットの構文木を複数の検査で共有する。標準ルールは解析器の設定にまとめる。追加時には意図した違反が規約ID付きで実際に検出されるfixtureを添える。セット分割の前後でカタログ、診断、承認指紋の互換性と、同じ入力での実行時間を比較する。
+**規約を増やす前に解消したいのは、実行の登録漏れ。** 開発版 `258f084` の一時コピーで、`java` セットの試験用IDを `Rule` に一つ追加し、`CheckMojo` には登録せずに `./mvnw verify` を実行した。単体23件・利用側ビルド4件が成功し、Bootの検証用プロジェクトのカタログにはこのIDが載った。同じプロジェクトの `results.sarif` にあったのは従来の2規約だけだった。現在の `catalog` は全定義を列挙し、`check` は規約の呼び出し、POMモジュールのSKIPPED、設定異常のERRORをそれぞれ個別に列挙している。[カタログの生成](../src/main/java/io/github/netakiryosuke/harness/CatalogMojo.java)・[Javaの実行と設定](../src/main/java/io/github/netakiryosuke/harness/CheckMojo.java)
+
+SQLにも同じ保守上の課題がある。たとえば3件目の標準規約の追加は、`Rule` とJava側のSQL規約一覧に加え、Python側の実行対象と受理する診断コードにも及ぶ。SQLファイルとJava内SQLは同じアダプターを使うので、この二つの入口で同じ規約IDを検証できる。[Java側の一覧](../src/main/java/io/github/netakiryosuke/harness/ResourceAnalyzer.java)・[SQLFluffの呼び出し](../src/main/resources/io/github/netakiryosuke/harness/sql.py)
+
+### 解析コストの実測
+
+Linux x86-64、Corretto 25、ArchUnit 1.5.1で、101個のコンパイル済みクラスに1・10・100件の依存規約を適用した。各規約の依存元は別のクラスで、あらかじめ違反を入れた依存元だけがFAIL相当になることを毎回照合した。下表は同じJVMをウォームアップした後の3回の中央値。計測区間はクラス読込から最後の規約評価までで、fixtureのコンパイル、Mavenの起動、SARIFの書き出しは含まない。
+
+| 規約数 | クラスを一度読み込み全規約で共有 | 規約ごとにクラスを再読込 |
+| ---: | ---: | ---: |
+| 1 | 43 ms | 44 ms |
+| 10 | 34 ms | 317 ms |
+| 100 | 26 ms | 2,098 ms |
+
+同じ規約数の列を比較すると、100件では読込を1回にまとめる効果が大きい。ウォームアップと規約の軽さが短い計測に影響するため、規約数から実アプリのビルド時間は予測できない。現行の `DomainCheck` は1規約の中でクラスを読み込む。次のArchUnit規約を置く際には、モジュールの入力チェックと読込をまとめ、そのクラス集合に各 `ArchRule` を適用する。[現在の読込箇所](../src/main/java/io/github/netakiryosuke/harness/DomainCheck.java)
+
+次のコマンドで同じ入力を生成して計測できる。出力は各回のミリ秒。[計測コード](../scripts/experiments/RuleScaling.java)
+
+```sh
+./mvnw -q dependency:build-classpath -Dmdep.outputFile=target/archunit-scaling.cp
+java -Xmx512m -cp "$(cat target/archunit-scaling.cp)" scripts/experiments/RuleScaling.java
+```
+
+### 規約追加を再開する条件
+
+1. 同じ解析器に単純な試験用規約を足す変更が、そのセットの定義・解析器の標準設定と検証例で完結する。セットの登録からカタログと実行予定を導き、既存の各Goalや台帳・SARIF出力の編集を要しない。
+2. 各Goal・モジュールで、予定した規約IDごとに結果がちょうど一つあることを照合する。登録した検査の結果欠落と重複を意図的に起こし、ビルドが失敗することを確認する。準拠コードで違反が0件でも、規約の実行結果は1件必要。
+3. 同一モジュール・同一入力のArchUnit読込回数を測り、規約を増やしても1回であることを利用側ビルドで確認する。javacの共有単位はソースセット・言語オプション・必要な型解決の段階で決める。既存fixtureで規約ID、規約版、状態、診断位置、承認指紋と終了コードを変更前後で照合する。
+
+上の計測で確認したのはArchUnitの読込を共有する効果まで。実際のMaven実行への組込みと登録漏れ検出は次の検証対象とする。既存の規約だけでここを確認してから、規約の候補表に着手する。
+
+### プロジェクトごとの採用方針
+
+`var` を許容するチームでは、一度POMで採用方針を決めればよい。現行の `check` で `java` と `layered` を選び、`basePackage` を設定した利用側プロジェクトに、次を `configuration` 配下で指定して確認した。
+
+```xml
+<disabledRules>
+  <disabledRule>java.no-var</disabledRule>
+</disabledRules>
+```
+
+同じ `var` 宣言が既定ではFAIL、この設定ではSKIPPEDになり、台帳を作らずにビルドが成功した。そこでDomainからInfrastructureへの参照を加えると、その規約だけがFAILしてビルドは失敗した。一方、`java` セットだけで唯一の規約を無効化すると、空の静的検査を防ぐ既存のチェックによりERRORとなる。Java検査を一切採用しない構成なら、そのPOMで `check` のexecutionを省略できる。`var` を必須にする逆向きの検査は未実装。[利用側の設定の入口](architecture.md#mavenとの接続)
+
+後続のカスタマイズでは、親POMで選んだセットを基準に、採用する規約と個別に外すIDをレビューできる設定を検討する。現在、SQLファイルには `resourceRules` による選択があり、Java内SQLには同じ選択がない。両方の入力で選択と結果が一致するかを検証する。採用方針の変更はPOMのレビュー、採用した規約の一件限りの免除は既存の承認台帳で扱う。採用した申請不可の規約が個別免除できるような設定は設けない。利用側が独自規約を配布するための公開APIは、既存規約の選択・設定で満たせない具体例が出た段階で判断する。
 
 ## 規約を書く場所と識別方法
 
