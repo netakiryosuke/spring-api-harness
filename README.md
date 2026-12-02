@@ -61,12 +61,18 @@ For standalone SQL files, use the following execution. You can enable either exe
 </execution>
 ```
 
-From the application root on Linux or macOS, install the pinned SQLFluff version and run the check. On Windows, use the virtual environment's `Scripts\python.exe` and the Windows Maven wrapper.
+On Linux or macOS, create a SQLFluff 4.5.0 environment once per development machine. Keeping it under your home directory lets projects share it and avoids changes to their `.gitignore` files.
 
 ```sh
-python3 -m venv .venv
-.venv/bin/python -m pip install sqlfluff==4.5.0
-./mvnw verify "-Dharness.python=$PWD/.venv/bin/python"
+sql_env="$HOME/.cache/spring-api-harness/sqlfluff-4.5.0"
+python3 -m venv "$sql_env"
+"$sql_env/bin/python" -m pip install sqlfluff==4.5.0
+```
+
+Run the check from your application root. If the virtual environment is active in your shell, `./mvnw verify` also works. On Windows, use `mvnw.cmd` and the environment's `Scripts\python.exe`.
+
+```sh
+./mvnw verify "-Dharness.python=$HOME/.cache/spring-api-harness/sqlfluff-4.5.0/bin/python"
 ```
 
 For example, `select a.id FROM accounts AS a;` fails both CP01 (lowercase keyword) and AL06 (one-character table alias). `SELECT accounts.id FROM accounts;` passes both. AL06 checks length, so `accounts AS acc` also passes. The report is in `target/spring-api-harness/sql.sarif`. OpenAPI is a separate opt-in check for projects that maintain a specification. [SQL and OpenAPI configuration](docs/resource-checks.md)

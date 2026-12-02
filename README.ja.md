@@ -61,12 +61,18 @@ Spring JDBCに渡すSQLやJPAのネイティブクエリを検査するには、
 </execution>
 ```
 
-Linux・macOSでは、アプリのルートで次のようにSQLFluffを用意して実行します。Windowsでは仮想環境の `Scripts\python.exe` とWindows用Maven Wrapperを使います。
+Linux・macOSでは、開発マシンにSQLFluff 4.5.0の環境を一度作れば、複数のアプリで共有できます。次の例ではホームディレクトリに置くので、アプリの `.gitignore` の変更は不要です。
 
 ```sh
-python3 -m venv .venv
-.venv/bin/python -m pip install sqlfluff==4.5.0
-./mvnw verify "-Dharness.python=$PWD/.venv/bin/python"
+sql_env="$HOME/.cache/spring-api-harness/sqlfluff-4.5.0"
+python3 -m venv "$sql_env"
+"$sql_env/bin/python" -m pip install sqlfluff==4.5.0
+```
+
+検査するときはアプリのルートから次を実行します。仮想環境を有効にしたシェルでは `./mvnw verify` だけでも実行できます。Windowsでは `mvnw.cmd` と仮想環境の `Scripts\python.exe` を使います。
+
+```sh
+./mvnw verify "-Dharness.python=$HOME/.cache/spring-api-harness/sqlfluff-4.5.0/bin/python"
 ```
 
 たとえば `select a.id FROM accounts AS a;` はCP01（キーワードが小文字）とAL06（表の別名が1文字）で失敗し、`SELECT accounts.id FROM accounts;` は両方通ります。AL06が検証するのは長さなので、`accounts AS acc` も通ります。結果は `target/spring-api-harness/sql.sarif` に出ます。OpenAPIは仕様書を管理していて検査したいときだけ追加します。[SQLとOpenAPIの設定](docs/resource-checks.md)
