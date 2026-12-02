@@ -67,7 +67,7 @@ PR #1は `f7733d1` としてmainにマージ済み。Copilotレビューを受�
 | 開発・利用者 | SQL検査をPOMの設定だけで利用できるようにする | 完了条件は、対応OSで開発者もCIもPython・venv・追加CLIを導入せず、ホームディレクトリへの専用ツールのインストールやアプリの `.gitignore` の変更もなく、`./mvnw verify` で検査できること。方式は未決定。 |
 | 公開担当 | 次回公開時の承認を確認する | `Release` 環境の必須承認者・対象タグと公開用Secretsの移行を確認し、次の公開ジョブが承認を待ってから署名・公開することを確認する。[公開手順](releasing.md) |
 
-SQL検査の候補については、Linux x86-64でsqruff 0.44.0を単体試験した。PostgreSQL方言とplaceholder設定で `:id`、`?`、`?1` を含む準拠SQLは通り、違反SQLはCP01・AL06を正しい行に報告した。採用前に、対象OSへの配布、方言、構文エラー、既存のJava内SQLの位置・規約IDとの互換性を確認する。JVM内で完結する候補のJSqlParserは元のキーワード表記と表別名を取得できるが、2規約の判定を実装する必要がある。[sqruffの配布版](https://github.com/quarylabs/sqruff/releases/tag/v0.44.0)・[JSqlParser](https://jsqlparser.github.io/JSqlParser/)
+SQL検査の配布方式はレビュー待ち。Linux x86-64でSQLFluff同梱とsqruff移植を比較した。前者は44件すべて現行と一致し、後者は引用符なしの日本語1文字の表別名を見逃した。規約の互換性を維持する案としてSQLFluff同梱を提案する。JVM内で完結する候補のJSqlParserは元のキーワード表記と表別名を取得できるが、2規約の判定を実装する必要がある。[SQL検査の配布と互換性](research.md#sql検査の配布と互換性)・[JSqlParser](https://jsqlparser.github.io/JSqlParser/)
 
 マージ制限の有無と承認者の権限は利用側プロジェクトが決める。人間のレビュー待ちでも、合意済みの部分の開発・検証は続行できる。
 
