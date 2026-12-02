@@ -1,21 +1,23 @@
 # Maven Centralに公開する
 
-公開したいコミットに `v0.1.0` などのタグを付け、そのタグをGitHubへpushする。GitHub Actionsが先頭の `v` を除いたMaven版でテストし、署名、バンドル作成、Centralへのアップロード、公開完了の確認まで行う。ZIPの手作業やGitHub Releasesでの追加操作は不要。[公開ワークフロー](../.github/workflows/release.yml)・[Central Publishing Plugin](https://central.sonatype.org/publish/publish-portal-maven/)
+公開したいコミットに `v0.1.0` などのタグを付けてpushし、GitHub Actionsで `Release` 環境へのデプロイを承認する。承認後、Actionsが先頭の `v` を除いたMaven版でテストし、署名、バンドル作成、Centralへのアップロード、公開完了の確認まで行う。[公開ワークフロー](../.github/workflows/release.yml)・[Central Publishing Plugin](https://central.sonatype.org/publish/publish-portal-maven/)
 
 ## 初回の設定
 
 1. Central Portalで `io.github.netakiryosuke` の公開権限を確認し、公開用のUser Tokenを発行する。発行時に表示されるユーザー名とパスワードの両方を控える。[名前空間](https://central.sonatype.com/publishing/namespaces)・[トークンの発行手順](https://central.sonatype.org/publish/generate-portal-token/)
 2. 署名用PGP鍵を用意し、公開鍵をCentralが参照できる鍵サーバーに登録する。[PGP鍵の作成と公開鍵の登録](https://central.sonatype.org/publish/requirements/gpg/)
-3. このリポジトリの **Settings → Secrets and variables → Actions → Repository secrets → New repository secret** で次の4件を登録する。[リポジトリのActions Secrets設定](https://github.com/netakiryosuke/spring-api-harness/settings/secrets/actions)
+3. 初回タグの前に **Settings → Environments** で `Release` を作る。**Required reviewers** は `@netakiryosuke` 一人を指定する。本人がpushしたタグも自分で承認するため **Prevent self-review** はオフ、管理者にも同じ承認を求めるため **Allow administrators to bypass configured protection rules** はオフにして保存する。ワークフローから環境名を参照するだけで自動作成された環境には、承認ルールが付かない。[リポジトリの環境設定](https://github.com/netakiryosuke/spring-api-harness/settings/environments)・[GitHubの環境保護ルール](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments)
+4. `Release` の **Deployment branches and tags** で **Selected branches and tags** を選び、種類 **Tag**、パターン `v*` のルールだけを追加する。
+5. `Release` の **Environment secrets** に次の4件を登録する。以前 **Repository secrets** に登録した場合は、手元の値を環境に再登録してからリポジトリ側の同名4件を削除する。リポジトリ側にも残すと、環境の承認を経ないジョブからも公開用の認証情報を利用できる。[Repository secretsの設定](https://github.com/netakiryosuke/spring-api-harness/settings/secrets/actions)・[GitHubのEnvironment secrets](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments#environment-secrets)
 
-| Repository secret | 登録する値 |
+| Release環境のSecret | 登録する値 |
 | --- | --- |
 | `GPG_PRIVATE_KEY` | 署名用秘密鍵をASCII armor形式でエクスポートした全文。先頭・末尾の `PGP PRIVATE KEY BLOCK` 行と改行を含む |
 | `GPG_PASSPHRASE` | その秘密鍵のパスフレーズ |
 | `CENTRAL_TOKEN_USERNAME` | Central PortalがUser Tokenの発行時に表示するusername |
 | `CENTRAL_TOKEN_PASSWORD` | 同じUser Tokenのpassword |
 
-公開ジョブはタグが指すコミットのワークフローとビルド定義を実行する。リリースタグの作成者を限定する場合は、GitHubのタグ用Rulesetで `v*` に「Restrict creations」を適用し、公開担当に作成を許可する。Repository secretsを使う運用では、リポジトリに書き込める人も信頼する前提になる。[タグ作成の制限](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets#restrict-creations)・[ActionsのSecretsと権限](https://docs.github.com/en/actions/reference/security/secure-use#use-secrets-for-sensitive-information)
+環境の承認は公開ジョブの実行を制御する。リリースタグを作れる人も限定したい場合は、別途 **Settings → Rules → Rulesets** で `v*` に対するタグ用Rulesetを有効にし、**Restrict creations** と公開担当のバイパス権限を設定する。[タグ作成の制限](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets#restrict-creations)
 
 ## 版を公開する
 
@@ -26,7 +28,9 @@ git tag -a v0.1.0 -m "Release 0.1.0"
 git push origin refs/tags/v0.1.0
 ```
 
-Actionsの **Publish to Maven Central** で進行を確認する。ワークフローはタグ名全体を検証してからランナー上のPOMに公開版を設定し、その版で `./mvnw -Prelease-artifacts verify` を実行する。成功すると本体・sources・JavadocのJARとPOMに署名し、Centralの状態が `PUBLISHED` になるまで待つ。開発ブランチのPOMやスクリプトの版をリリースごとに書き換える作業はない。[Actionsの実行一覧](https://github.com/netakiryosuke/spring-api-harness/actions/workflows/release.yml)・[Centralの公開状態](https://central.sonatype.org/publish/publish-portal-maven/#waituntil)
+Actionsの **Publish to Maven Central** で承認待ちの実行を開く。タグと対象コミットのSHAがレビュー済みのリリース対象と一致することを確認し、**Review deployments → Release → Approve and deploy** を選ぶ。公開ジョブはそのコミットのワークフローとMavenビルドを実行する。[Actionsの実行一覧](https://github.com/netakiryosuke/spring-api-harness/actions/workflows/release.yml)・[デプロイの承認方法](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/review-deployments)
+
+承認後、ジョブはタグ名全体を検証してランナー上のPOMに公開版を設定し、その版で `./mvnw -Prelease-artifacts verify` を実行する。成功すると本体・sources・JavadocのJARとPOMに署名し、Centralの状態が `PUBLISHED` になるまで待つ。[Centralの公開状態](https://central.sonatype.org/publish/publish-portal-maven/#waituntil)
 
 途中で失敗したら、ActionsのログとCentral PortalのDeploymentsを確認する。アップロード前のSecrets設定不備なら、設定を直して同じ実行を再試行できる。アップロード後のタイムアウトなら先にPortalで公開状態を確認する。公開済みの版を修正する場合は、新しいバージョンタグを使う。[Deployments](https://central.sonatype.com/publishing/deployments)・[公開版の不変性](https://central.sonatype.org/publish/requirements/immutability/)
 

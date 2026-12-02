@@ -15,15 +15,15 @@
 
 ## Mavenとの接続
 
-パッケージングは `maven-plugin`、artifactId案は `spring-api-harness-maven-plugin`。座標の名前空間は公開権限の確認後に決める。配布にはソース・Javadoc・署名・ライセンス・SCM等のメタデータが必要になるため、公開はMVPのローカル導入試験と別に扱う。[Mavenのプラグイン開発](https://maven.apache.org/guides/plugin/guide-java-plugin-development.html)・[Central公開要件](https://central.sonatype.org/publish/requirements/)
+パッケージングは `maven-plugin`。Maven Centralの配布座標は `io.github.netakiryosuke:spring-api-harness-maven-plugin`。[公開版0.1.0](https://central.sonatype.com/artifact/io.github.netakiryosuke/spring-api-harness-maven-plugin/0.1.0)
 
-利用側は固定バージョンを `build/plugins` に記載し、たとえば次のように有効化する。ローカルにインストールした開発版で使える設定例。親の `pluginManagement` に置くだけでは実行対象にならない。
+Java規約とレイヤー間依存の両方を検査する場合は、利用側の `build/plugins` に次を追加する。`basePackage` はコンパイル済みのDomainクラスを含む各レイヤーの親パッケージに合わせる。親の `pluginManagement` に置くだけでは実行対象にならない。
 
 ```xml
 <plugin>
   <groupId>io.github.netakiryosuke</groupId>
   <artifactId>spring-api-harness-maven-plugin</artifactId>
-  <version>0.1.0-SNAPSHOT</version>
+  <version>0.1.0</version>
   <configuration>
     <ruleSets>
       <ruleSet>java</ruleSet>
