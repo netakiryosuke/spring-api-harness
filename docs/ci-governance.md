@@ -70,7 +70,7 @@ Actionは自身の固定版のWrapperとPOMでハーネスをビルドし、対�
 
 ## Consumer workflow example
 
-次は**利用するアプリのリポジトリ**に置くGitHub Actionsの例。PRと `main` へのpushでCorretto 25を使う。アプリのPOMで検査を選び、Maven Wrapper 3.10.2をコミットしておく。1回目のcheckoutでアプリ、2回目で開発版プラグインを取得する。`ref` のプレースホルダーを、使用する開発版の完全なコミットSHAに置き換える。PRの依存差分も検査する場合は、同じSHAのActionを使う。正式版をCentralから取得できるようになったら、POMをその版に更新し、2回目のcheckoutとプラグインのインストール手順を外せる。
+次は**利用するアプリのリポジトリ**に置くGitHub Actionsの例。PRと `main` へのpushでCorretto 25を使う。アプリのPOMでプラグインの公開版 `0.1.0` と検査を指定し、Maven Wrapper 3.10.2をコミットしておく。ランナーはアプリのビルド中にプラグインをCentralから取得する。
 
 ```yaml
 name: Verify application
@@ -91,15 +91,6 @@ jobs:
         with:
           distribution: corretto
           java-version: '25'
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          repository: netakiryosuke/spring-api-harness
-          ref: <使用する開発版の完全なコミットSHA>
-          path: .ci/spring-api-harness
-          persist-credentials: false
-      - name: Install the development plugin
-        working-directory: .ci/spring-api-harness
-        run: ./mvnw -B -ntp -DskipTests -Dinvoker.skip install
       - name: Verify the application and its SQL files
         run: |
           python3 -m venv "$RUNNER_TEMP/sql"
