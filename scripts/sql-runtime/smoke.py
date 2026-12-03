@@ -1,11 +1,11 @@
-"""Stage the trial in a file Maven repository and build an independent consumer without Python on PATH."""
+"""Build a consumer without Python on PATH using a staged runtime or a published plugin version."""
 
+import argparse
 import json
 import os
 from pathlib import Path
 import shutil
 import subprocess
-import sys
 from tempfile import TemporaryDirectory
 from xml.etree import ElementTree
 
@@ -32,7 +32,7 @@ class Orders {
 '''
 
 
-def consumer_pom(executions):
+def consumer_pom(executions, version):
     return f"""<project xmlns="http://maven.apache.org/POM/4.0.0">
       <modelVersion>4.0.0</modelVersion><parent><groupId>org.springframework.boot</groupId>
         <artifactId>spring-boot-starter-parent</artifactId><version>4.2.0</version><relativePath/></parent>
@@ -40,7 +40,7 @@ def consumer_pom(executions):
       <properties><java.version>25</java.version></properties>
       <dependencies><dependency><groupId>org.springframework</groupId><artifactId>spring-jdbc</artifactId>
       </dependency></dependencies><build><plugins><plugin>
-      <groupId>{GROUP}</groupId><artifactId>{ARTIFACT}</artifactId><version>{VERSION}</version>
+      <groupId>{GROUP}</groupId><artifactId>{ARTIFACT}</artifactId><version>{version}</version>
       <configuration><sqlDialect>postgres</sqlDialect></configuration>
       <executions>{executions}</executions></plugin></plugins></build></project>"""
 
@@ -67,12 +67,26 @@ def consumer_env(work):
     return env
 
 
-def smoke(archive, work):
+def stage_runtime(archive, work):
     stage = work / "stage"
     jar = ROOT / f"target/{ARTIFACT}-{VERSION}.jar"
     subprocess.run([WRAPPER, "-B", "-ntp", "org.apache.maven.plugins:maven-deploy-plugin:3.2.0:deploy-file",
                     f"-Dfile={jar}", f"-DpomFile={ROOT / 'pom.xml'}", "-DrepositoryId=trial", f"-Durl={stage.as_uri()}",
                     f"-Dfiles={archive}", "-Dtypes=zip", f"-Dclassifiers={archive.stem}"], cwd=ROOT, check=True)
+    settings = work / "settings.xml"
+    settings.write_text(f"""<settings><profiles><profile><id>trial</id><pluginRepositories><pluginRepository>
+      <id>trial</id><url>{stage.as_uri()}</url><snapshots><enabled>true</enabled></snapshots>
+      </pluginRepository></pluginRepositories></profile></profiles><activeProfiles><activeProfile>trial</activeProfile>
+      </activeProfiles></settings>""", encoding="utf-8")
+    return settings
+
+
+def smoke(work, archive, version):
+    if archive:
+        settings = stage_runtime(archive, work)
+    else:
+        settings = work / "settings.xml"
+        settings.write_text("<settings/>", encoding="utf-8")
     app = work / "consumer"
     source = app / "src/main/java/example/Orders.java"
     source.parent.mkdir(parents=True)
@@ -80,17 +94,12 @@ def smoke(archive, work):
     sql = app / "query.sql"
     sql.write_text("SELECT orders.id FROM orders;", encoding="utf-8")
     pom = app / "pom.xml"
-    settings = work / "settings.xml"
-    settings.write_text(f"""<settings><profiles><profile><id>trial</id><pluginRepositories><pluginRepository>
-      <id>trial</id><url>{stage.as_uri()}</url><snapshots><enabled>true</enabled></snapshots>
-      </pluginRepository></pluginRepositories></profile></profiles><activeProfiles><activeProfile>trial</activeProfile>
-      </activeProfiles></settings>""", encoding="utf-8")
     wrapper = app / WRAPPER.name
     shutil.copy2(WRAPPER, wrapper)
     shutil.copytree(ROOT / ".mvn/wrapper", app / ".mvn/wrapper")
     # Bootstrap the stock Maven distribution before restricting PATH on a fresh runner.
     subprocess.run([wrapper, "-v"], cwd=app, check=True)
-    cmd = [wrapper, "-B", "-ntp", "-s", settings, f"-Dmaven.repo.local={work / 'client-repo'}"]
+    cmd = [wrapper, "-B", "-ntp", "-s", settings, "-gs", settings, f"-Dmaven.repo.local={work / 'client-repo'}"]
     env = consumer_env(work)
     reports = app / "target/spring-api-harness"
 
@@ -116,17 +125,17 @@ def smoke(archive, work):
         assert not list(reports.glob("sql-runtime-*"))
         print(report, actual, flush=True)
 
-    cache = work / "client-repo" / GROUP.replace(".", "/") / ARTIFACT / VERSION
-    pom.write_text(consumer_pom(JAVA_EXECUTION), encoding="utf-8")
+    cache = work / "client-repo" / GROUP.replace(".", "/") / ARTIFACT / version
+    pom.write_text(consumer_pom(JAVA_EXECUTION, version), encoding="utf-8")
     java_only = subprocess.run([*cmd, "clean", "verify"], cwd=app, env=env, capture_output=True,
                                text=True, encoding="utf-8", errors="replace")
     assert java_only.returncode == 0, java_only.stdout[-3000:] + java_only.stderr[-1000:]
     assert not list(cache.glob("*.zip"))
     print("Java-only build fetched no runtime ZIP", flush=True)
-    pom.write_text(consumer_pom(SQL_EXECUTIONS), encoding="utf-8")
+    pom.write_text(consumer_pom(SQL_EXECUTIONS, version), encoding="utf-8")
     verify("sql", ["ERROR", "ERROR"], offline=True)
     verify("java-sql", ["PASS", "PASS"])
-    assert list(cache.glob(f"*-{archive.stem}.zip"))
+    assert len(list(cache.glob(f"*-{archive.stem}.zip" if archive else "*.zip"))) == 1
     source.write_text(SOURCE.replace("orders.id", "客.id").replace("SELECT", "select").replace("FROM orders", "FROM orders AS 客"),
                       encoding="utf-8")
     verify("java-sql", ["FAIL", "FAIL"], offline=True)
@@ -142,5 +151,10 @@ def smoke(archive, work):
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("archive", nargs="?", type=Path, help="local SQL runtime ZIP to stage with the built plugin")
+    source.add_argument("--central", metavar="VERSION", help="fetch this release directly from Maven Central")
+    args = parser.parse_args()
     with TemporaryDirectory() as tmp:
-        smoke(Path(sys.argv[1]).resolve(strict=True), Path(tmp).resolve())
+        smoke(Path(tmp).resolve(), args.archive.resolve(strict=True) if args.archive else None, args.central or VERSION)

@@ -4,7 +4,7 @@
 
 アプリのプラグインの `executions` に次を追加し、SQLFluff 4.5.0のPythonを指定して `./mvnw verify` を実行する。`check-java-sql` はモジュールのコンパイル用クラスパスとJDKのコンパイラAPIで呼び出し先・アノテーションの型を解決する。ファイル一覧の指定は不要。処理対象はmainのJavaソースで、テストとビルドディレクトリ内の生成ソースは除く。[JDKコンパイラAPI](https://docs.oracle.com/en/java/javase/25/docs/api/jdk.compiler/com/sun/source/util/JavacTask.html)
 
-Pythonの指定は公開版 `0.1.0` の手順。開発ブランチでは、同じexecutionをPOMに設定してMavenに解析器を取得させる方式を試している。[同梱版の検証手順](#sqlfluff同梱版の動作確認)
+公開版 `0.2.0` はOS別ZIPを取得するが、CentralにはそのZIPが含まれていない。SQLFluff 4.5.0を既に導入している場合は `-Dharness.python=<Pythonの絶対パス>` を明示する。[同梱版の検証手順](#sqlfluff同梱版の動作確認)
 
 ```xml
 <execution>
@@ -96,6 +96,15 @@ OpenAPIは任意。API仕様書をクライアント生成や利用者向けの�
 
 開発版の `check-java-sql` とSQL用の `check-resources` は、OS・CPUに合わせてプラグインと同じ座標・版のZIP（例 `sqlfluff-linux-x86_64` classifier）をMavenのプラグインリポジトリから解決する。ZIPは通常のMavenローカルリポジトリにキャッシュされる。実行ごとにモジュールのビルドディレクトリ内に展開し、終了時に片付ける。既存の `harness.python` を明示すれば、指定したPythonでSQLFluff 4.5.0を実行する。
 
+Linux x86-64で公開版 `0.2.0` を使い、同じ版のソースからビルド・検証済みのZIPを手元に持っている場合は、ハーネスのルートで次を一度実行する方法もある。利用アプリと同じMavenローカルリポジトリに不足分をインストールした後、アプリでは通常どおり `./mvnw verify` を実行する。この方法を空の専用キャッシュで試し、公開JARのSQLファイルとJava内SQLの両方で違反を検出した。ほかの開発者やCIはそれぞれのキャッシュを使う。
+
+```sh
+./mvnw org.apache.maven.plugins:maven-install-plugin:3.1.4:install-file \
+  -Dfile=target/sql-runtimes/sqlfluff-linux-x86_64.zip \
+  -DgroupId=io.github.netakiryosuke -DartifactId=spring-api-harness-maven-plugin \
+  -Dversion=0.2.0 -Dpackaging=zip -Dclassifier=sqlfluff-linux-x86_64 -DgeneratePom=false
+```
+
 以下は**ハーネス開発者向け**の再現手順。LinuxではJDK 25の `JAVA_HOME` とPython 3.12を用意し、ハーネスのルートで実行する。
 
 ```sh
@@ -108,4 +117,4 @@ python3 scripts/sql-runtime/smoke.py target/sql-runtimes/sqlfluff-linux-x86_64.z
 
 試験はプラグインとZIPを一時的なファイルリポジトリに配置する。別のSpring Bootアプリに空のMavenキャッシュを割り当て、利用側のPATHからPythonを外してMaven Wrapperを起動する。Java規約だけのビルドではZIPを取得せず、初回取得前のオフラインSQL検査はERRORになる。取得後はオフラインでSQLファイル・`JdbcClient` のテキストブロックのPASS、FAIL、構文エラーとSARIFを検証する。[検証スクリプト](../scripts/sql-runtime/smoke.py)
 
-試作ZIPはMaven Central未公開。次版を公開する前に、対応OS・CPUとLinuxの互換条件、推移依存・CPythonの版固定と再配布ライセンスを確認する。そのうえで、各環境で試験を通ったZIPをプラグインと同じデプロイに添付・署名する処理を公開ワークフローに追加する。
+`0.2.0` ではプラグインのJARが公開され、3種類のZIPは欠落した。修正版の公開手順は各ランナーでテストを通したZIPを署名対象に含める。公開済みの版を利用者と同じ条件で再検証するには、ハーネスのルートで `python3 scripts/sql-runtime/smoke.py --central <公開版>` を実行する。ビルド済みのローカルJARやZIPは不要。[公開手順](releasing.md)
