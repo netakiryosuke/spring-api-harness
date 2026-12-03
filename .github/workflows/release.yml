@@ -12,7 +12,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  RELEASE_PROFILES: release-artifacts,release-sql-runtimes
+  ATTACH_SQL: org.codehaus.mojo:build-helper-maven-plugin:attach-artifact
 
 jobs:
   sql-runtimes:
@@ -56,7 +56,7 @@ jobs:
           "-DnewVersion=$RELEASE_VERSION" -DgenerateBackupPoms=false
       - name: Verify the release and inspect the Central bundle before signing
         run: |
-          ./mvnw -B -ntp "-P$RELEASE_PROFILES" verify org.sonatype.central:central-publishing-maven-plugin:0.12.0:publish -DskipUpload=true
+          ./mvnw -B -ntp -Prelease-artifacts verify "$ATTACH_SQL" org.sonatype.central:central-publishing-maven-plugin:0.12.0:publish -DskipUpload=true
           python3 scripts/sql-runtime/check-release-bundle.py "$RELEASE_VERSION"
       - name: Sign and publish to Maven Central
         env:
@@ -65,7 +65,7 @@ jobs:
           CENTRAL_TOKEN_USERNAME: ${{ secrets.CENTRAL_TOKEN_USERNAME }}
           CENTRAL_TOKEN_PASSWORD: ${{ secrets.CENTRAL_TOKEN_PASSWORD }}
         run: >-
-          ./mvnw -B -ntp "-P$RELEASE_PROFILES" -DskipTests -Dinvoker.skip package
+          ./mvnw -B -ntp -Prelease-artifacts -DskipTests -Dinvoker.skip package "$ATTACH_SQL"
           org.apache.maven.plugins:maven-gpg-plugin:3.2.8:sign
           org.sonatype.central:central-publishing-maven-plugin:0.12.0:publish
           -Dgpg.signer=bc -Dgpg.bestPractices=true

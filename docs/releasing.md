@@ -30,14 +30,14 @@ git push origin refs/tags/v0.1.0
 
 Actionsの **Publish to Maven Central** で承認待ちの実行を開く。タグと対象コミットのSHAがレビュー済みのリリース対象と一致することを確認し、**Review deployments → Release → Approve and deploy** を選ぶ。公開ジョブはそのコミットのワークフローとMavenビルドを実行する。[Actionsの実行一覧](https://github.com/netakiryosuke/spring-api-harness/actions/workflows/release.yml)・[デプロイの承認方法](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/review-deployments)
 
-タグとPRのどちらでも、Linux x86-64、Windows x86-64、macOS ARM64の各ランナーでSQL解析器を作成し、利用側ビルドで検査したZIPを引き渡す。PRでは模擬版、公開ジョブでは実際のタグ版で、`release-artifacts,release-sql-runtimes` の両プロファイルを使ってCentral向けバンドルを作る。各ZIPのMaven座標と内容のSHA-256をテスト済みの3ファイルと照合し、欠落や不一致があれば失敗する。
+タグとPRのどちらでも、Linux x86-64、Windows x86-64、macOS ARM64の各ランナーでSQL解析器を作成し、利用側ビルドで検査したZIPを引き渡す。PRでは模擬版、公開ジョブでは実際のタグ版で、`release-artifacts` でJARを作り、`build-helper:attach-artifact` でSQL用ZIPを添付してCentral向けバンドルを作る。各ZIPのMaven座標と内容のSHA-256をテスト済みの3ファイルと照合し、欠落や不一致があれば失敗する。
 
 承認後の公開ジョブは、本体・sources・JavadocのJAR、POMとOS別ZIPを同じ版で署名して公開する。`PUBLISHED` の後、独立した `published-sql` ジョブが空のMavenキャッシュから公開版を取得し、3 OSでSQLの準拠・違反・解析エラーを検証する。公開後の配信待ち等でこの検証だけが失敗した場合は、該当する消費側ジョブだけを再実行できる。[Centralの公開状態](https://central.sonatype.org/publish/publish-portal-maven/#waituntil)
 
 公開前にローカルで確かめるには、リリース版を設定した作業コピーの `target/sql-runtimes/` に各OSの検証済みZIPを置き、次を実行する。最後の引数はその作業コピーのPOMの版に合わせる。Centralプラグインの `skipUpload` によりバンドルは `target/central-publishing/central-bundle.zip` に生成される。
 
 ```sh
-./mvnw -Prelease-artifacts,release-sql-runtimes verify \
+./mvnw -Prelease-artifacts verify org.codehaus.mojo:build-helper-maven-plugin:attach-artifact \
   org.sonatype.central:central-publishing-maven-plugin:0.12.0:publish -DskipUpload=true
 python3 scripts/sql-runtime/check-release-bundle.py 0.2.1
 ```
