@@ -100,7 +100,7 @@ jobs:
       - if: runner.os != 'Windows'
         run: ./mvnw -B -ntp -DskipTests -Dinvoker.skip package
       - if: runner.os == 'Windows'
-        run: .\mvnw.cmd -B -ntp -DskipTests -Dinvoker.skip package
+        run: .\mvnw.cmd -B -ntp "-DskipTests" "-Dinvoker.skip" package
       - name: Run the consumer with no Python on PATH
         shell: bash
         run: python scripts/sql-runtime/smoke.py target/sql-runtimes/*.zip
