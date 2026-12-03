@@ -10,6 +10,16 @@ IDEやsources JARで各規約のJavadocを読める。リポジトリから内�
 
 ## 規約が増えるとき
 
+### 保守性と責務分離の評価
+
+現在の6規約を追うことはできるが、規約を継続的に追加する構造としては改善が必要。ハーネス本体のJavaソース17ファイルは同じパッケージにある。`JavaSqlScanner` はJavaからのSQL抽出、`SqlRuntime` は解析器の展開と片付けを担当し、SQL規約の内容を変えてもこの2クラスを編集する必要はない。一方、JavaでもSQLでも、規約を追加する担当者は共通の `Rule` enumを編集する。現方式を続ければ数百の規約定義とJavadocが一つのファイルに集まる。`Rule.DOMAIN` の説明は `DomainCheck` の定数を参照し、`DomainCheck` も診断を作る際に `Rule.DOMAIN` を参照する。[規約定義](../src/main/java/io/github/netakiryosuke/harness/Rule.java)・[レイヤー検査](../src/main/java/io/github/netakiryosuke/harness/DomainCheck.java)
+
+**提案する分け方**は、単一のMavenプラグインの中で、`java`・`layered`・`sql` など、同時に変更する規約と実行処理を近くに置くこと。各セットが規約ID、説明、修正指針、対応する検査を提供し、共通の `Rule` 型には一件分の定義を持たせる。セット内は関心ごとでまとめ、たとえば `layered` の依存方向に関する複数の単純な規約は、同じファイルに標準の `ArchRule` として並べられる。SQLFluffの標準規約はSQLセットの設定で表し、共通コードに個々のSQL規約は書かない。
+
+全体で登録する単位はセットとし、カタログと台帳が使う全IDの索引をその内容から組み立てる。MojoはMavenからモジュールと設定を受け取り、担当セットを起動する。既存セットに一件追加しても、全体の登録箇所を編集する必要がない形を目指す。後続の整理候補として、`Reports` には承認適用の呼び出し、SARIF出力、ログ、Maven例外によるビルドの合否決定が集まっている。まず規約を追加するたびに変更が波及する部分を優先する。[Java検査の入口](../src/main/java/io/github/netakiryosuke/harness/CheckMojo.java)・[結果出力と合否](../src/main/java/io/github/netakiryosuke/harness/Reports.java)
+
+### 登録漏れを再現した例
+
 現行6件には共通の規約IDがあり、重複IDと廃止IDの再利用は初期化時に検出できる。承認台帳はモジュール・規約ID・指紋で索引を引く。カタログ生成、SARIF出力、個別承認の照合は規約を増やしても再利用できる。[規約の索引](../src/main/java/io/github/netakiryosuke/harness/Rule.java)・[承認の照合](../src/main/java/io/github/netakiryosuke/harness/Approvals.java)
 
 **規約を増やす前に解消したいのは、実行の登録漏れ。** 開発版 `258f084` の一時コピーで、`java` セットの試験用IDを `Rule` に一つ追加し、`CheckMojo` には登録せずに `./mvnw verify` を実行した。単体23件・利用側ビルド4件が成功し、Bootの検証用プロジェクトのカタログにはこのIDが載った。同じプロジェクトの `results.sarif` にあったのは従来の2規約だけだった。現在の `catalog` は全定義を列挙し、`check` は規約の呼び出し、POMモジュールのSKIPPED、設定異常のERRORをそれぞれ個別に列挙している。[カタログの生成](../src/main/java/io/github/netakiryosuke/harness/CatalogMojo.java)・[Javaの実行と設定](../src/main/java/io/github/netakiryosuke/harness/CheckMojo.java)
@@ -39,9 +49,9 @@ java -Xmx512m -cp "$(cat target/archunit-scaling.cp)" scripts/experiments/RuleSc
 
 1. 同じ解析器に単純な試験用規約を足す変更が、そのセットの定義・解析器の標準設定と検証例で完結する。セットの登録からカタログと実行予定を導き、既存の各Goalや台帳・SARIF出力の編集を要しない。
 2. 各Goal・モジュールで、予定した規約IDごとに結果がちょうど一つあることを照合する。登録した検査の結果欠落と重複を意図的に起こし、ビルドが失敗することを確認する。準拠コードで違反が0件でも、規約の実行結果は1件必要。
-3. 同一モジュール・同一入力のArchUnit読込回数を測り、規約を増やしても1回であることを利用側ビルドで確認する。javacの共有単位はソースセット・言語オプション・必要な型解決の段階で決める。既存fixtureで規約ID、規約版、状態、診断位置、承認指紋と終了コードを変更前後で照合する。
+3. 既存fixtureで規約ID、規約版、状態、診断位置、承認指紋と終了コードを変更前後で照合する。試験用規約を一つ取り除くときも、稼働中の他セットとその承認記録への変更が不要か確かめる。廃止したIDの再利用防止は維持する。
 
-上の計測で確認したのはArchUnitの読込を共有する効果まで。実際のMaven実行への組込みと登録漏れ検出は次の検証対象とする。既存の規約だけでここを確認してから、規約の候補表に着手する。
+まず既存規約でこの構成を試し、同じ解析器に規約を追加する試験で実際の変更ファイルをレビューしてから、下の候補表に着手する。解析コストの計測は、複数の検査で入力の読込を共有する際の参考値として使う。
 
 ### プロジェクトごとの採用方針
 
