@@ -64,7 +64,7 @@ PR #1は `f7733d1` としてmainにマージ済み。Copilotレビューを受�
 | 利用者 | 実際の例外申請があった場合、その違反・理由を確認 | 同意を記録するか、実装修正を指示。規約自体に不備があれば規約変更として扱う |
 | 開発・利用者 | 次の規約を追加するときに対象を決める | DDDではEntity・Value Object・Repositoryを何で識別するかを決める。OpenAPIの外部参照は拡張候補。OpenAPIの仕様書は、使うプロジェクトが検査対象を明示した場合にだけ検査する |
 | 開発 | 同じ解析器で多数の規約を扱う前に規約セット単位の登録と解析結果の共有を検証する | 同じ入力で実行時間を計測し、規約追加時の変更範囲、診断と承認指紋の互換性を確認する。[規約の拡張方針](rule-design.md#規約が増えるとき) |
-| 開発・利用者 | SQLFluff同梱版を配布する | Linux x86-64で、利用側のPOMだけでSQLファイル・Java内SQLを検査できることを確認した。Windows・macOSのCI結果、サポートするOS・CPU、再配布条件をレビューし、ZIPの署名・Centralへの同時公開を実装してから次版を公開する。[試作の再現手順](resource-checks.md#sqlfluff同梱版の動作確認) |
+| 開発・公開担当 | SQLランタイムの配布を修正する | 公開版 `0.2.0` のJARには取得処理があるが、Centralには3 OSのZIPが欠落。LinuxのSQLファイルとJava内SQLでERRORを再現済み。修正版でネイティブCI・再配布条件・対応環境を確認し、新しいパッチ版の公開後はCentralから利用側テストを通す。[配布ファイル](https://repo.maven.apache.org/maven2/io/github/netakiryosuke/spring-api-harness-maven-plugin/0.2.0/)・[公開手順](releasing.md) |
 | 公開担当 | 次回公開時の承認を確認する | `Release` 環境の必須承認者・対象タグと公開用Secretsの移行を確認し、次の公開ジョブが承認を待ってから署名・公開することを確認する。[公開手順](releasing.md) |
 
 SQL検査は、現行と同じSQLFluffとCPythonを同梱する方式で試作した。事前の解析器比較では44件すべて現行と一致した。利用側のMavenから同梱版を実行しても、引用符なしの日本語1文字の表別名はAL06違反として報告された。[SQL検査の配布と互換性](research.md#sql検査の配布と互換性)

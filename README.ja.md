@@ -6,13 +6,13 @@ Spring BootのAPIで採用した規約をビルド時に検証するMavenプラ�
 
 ## 自分のプロジェクトで使う
 
-1. **アプリのPOMにプラグインを追加する。** 次の設定を `build/plugins` に追加すると、Mavenが公開版 `0.1.0` をCentralから取得します。`check` ゴールは `verify` 時に既定のJava規約を検査します。[Maven Centralの公開版](https://central.sonatype.com/artifact/io.github.netakiryosuke/spring-api-harness-maven-plugin/0.1.0)
+1. **アプリのPOMにプラグインを追加する。** 次の設定を `build/plugins` に追加すると、Mavenが公開版 `0.2.0` をCentralから取得します。`check` ゴールは `verify` 時に既定のJava規約を検査します。[Maven Centralの公開版](https://central.sonatype.com/artifact/io.github.netakiryosuke/spring-api-harness-maven-plugin/0.2.0)
 
    ```xml
    <plugin>
      <groupId>io.github.netakiryosuke</groupId>
      <artifactId>spring-api-harness-maven-plugin</artifactId>
-     <version>0.1.0</version>
+     <version>0.2.0</version>
      <executions>
        <execution>
          <goals>
@@ -61,20 +61,10 @@ Spring JDBCに渡すSQLやJPAのネイティブクエリを検査するには、
 </execution>
 ```
 
-公開版 `0.1.0` でSQLを検査するには、SQLFluff 4.5.0を入れたPython環境が必要です。開発版ではSQL検査時にMavenが解析器を取得する方式を試しています。[同梱版の検証手順](docs/resource-checks.md#sqlfluff同梱版の動作確認)
-
-`0.1.0` をLinux・macOSで使う場合は、次のように一つの環境を複数のプロジェクトで共有できます。
+公開版 `0.2.0` のCentral配布物には、OS別のSQLFluff ZIPが欠けています。2つのSQLゴールは解析器の取得時にERRORになります。SQLFluff 4.5.0を導入済みなら、そのPythonを明示して検査できます。Java規約の `check` は単独で利用できます。[Centralの配布ファイル](https://repo.maven.apache.org/maven2/io/github/netakiryosuke/spring-api-harness-maven-plugin/0.2.0/)
 
 ```sh
-sql_env="$HOME/.cache/spring-api-harness/sqlfluff-4.5.0"
-python3 -m venv "$sql_env"
-"$sql_env/bin/python" -m pip install sqlfluff==4.5.0
-```
-
-検査するときはアプリのルートから次を実行します。仮想環境を有効にしたシェルでは `./mvnw verify` だけでも実行できます。Windowsでは `mvnw.cmd` と仮想環境の `Scripts\python.exe` を使います。
-
-```sh
-./mvnw verify "-Dharness.python=$HOME/.cache/spring-api-harness/sqlfluff-4.5.0/bin/python"
+./mvnw verify -Dharness.python=/absolute/path/to/python
 ```
 
 たとえば `select a.id FROM accounts AS a;` はCP01（キーワードが小文字）とAL06（表の別名が1文字）で失敗し、`SELECT accounts.id FROM accounts;` は両方通ります。AL06が検証するのは長さなので、`accounts AS acc` も通ります。結果は `target/spring-api-harness/sql.sarif` に出ます。OpenAPIは仕様書を管理していて検査したいときだけ追加します。[SQLとOpenAPIの設定](docs/resource-checks.md)
@@ -91,12 +81,12 @@ python3 -m venv "$sql_env"
 
 実装済み規約は `Rule.java` で確認できます。各項目のJavadocに検査範囲と実装先を記載しています。SQLとOpenAPIの具体的な設定もソースから確認できます。[規約定義](src/main/java/io/github/netakiryosuke/harness/Rule.java)・[SQLFluffの設定](src/main/resources/io/github/netakiryosuke/harness/sql.py)・[Spectralの規約セット](src/main/resources/io/github/netakiryosuke/harness/openapi.cjs)
 
-アプリのルートで `./mvnw io.github.netakiryosuke:spring-api-harness-maven-plugin:0.1.0:catalog` を実行すると、`target/spring-api-harness/catalog.md` に各規約のID、規約版、修正指針、そのプロジェクトでの例外申請可否を出力します。
+アプリのルートで `./mvnw io.github.netakiryosuke:spring-api-harness-maven-plugin:0.2.0:catalog` を実行すると、`target/spring-api-harness/catalog.md` に各規約のID、規約版、修正指針、そのプロジェクトでの例外申請可否を出力します。
 
 差分検査は比較元・比較先の完全なコミットIDを用意して、アプリのリポジトリルートで1回実行します。
 
 ```sh
-./mvnw -N io.github.netakiryosuke:spring-api-harness-maven-plugin:0.1.0:check-diff \
+./mvnw -N io.github.netakiryosuke:spring-api-harness-maven-plugin:0.2.0:check-diff \
   "-Dharness.base=$BASE_SHA" "-Dharness.head=$HEAD_SHA"
 ```
 

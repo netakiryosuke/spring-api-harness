@@ -160,5 +160,45 @@
         </plugins>
       </build>
     </profile>
+    <profile>
+      <id>release-sql-runtimes</id>
+      <build>
+        <plugins>
+          <plugin>
+            <groupId>org.codehaus.mojo</groupId>
+            <artifactId>build-helper-maven-plugin</artifactId>
+            <version>3.9.0</version>
+            <executions>
+              <execution>
+                <id>attach-sql-runtimes</id>
+                <phase>package</phase>
+                <goals>
+                  <goal>attach-artifact</goal>
+                </goals>
+                <configuration>
+                  <artifacts>
+                    <artifact>
+                      <file>${project.build.directory}/sql-runtimes/sqlfluff-linux-x86_64.zip</file>
+                      <type>zip</type>
+                      <classifier>sqlfluff-linux-x86_64</classifier>
+                    </artifact>
+                    <artifact>
+                      <file>${project.build.directory}/sql-runtimes/sqlfluff-windows-x86_64.zip</file>
+                      <type>zip</type>
+                      <classifier>sqlfluff-windows-x86_64</classifier>
+                    </artifact>
+                    <artifact>
+                      <file>${project.build.directory}/sql-runtimes/sqlfluff-macos-aarch64.zip</file>
+                      <type>zip</type>
+                      <classifier>sqlfluff-macos-aarch64</classifier>
+                    </artifact>
+                  </artifacts>
+                </configuration>
+              </execution>
+            </executions>
+          </plugin>
+        </plugins>
+      </build>
+    </profile>
   </profiles>
 </project>
