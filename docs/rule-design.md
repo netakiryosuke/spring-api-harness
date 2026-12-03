@@ -18,6 +18,28 @@ IDEやsources JARで各規約のJavadocを読める。リポジトリから内�
 
 全体で登録する単位はセットとし、カタログと台帳が使う全IDの索引をその内容から組み立てる。MojoはMavenからモジュールと設定を受け取り、担当セットを起動する。既存セットに一件追加しても、全体の登録箇所を編集する必要がない形を目指す。後続の整理候補として、`Reports` には承認適用の呼び出し、SARIF出力、ログ、Maven例外によるビルドの合否決定が集まっている。まず規約を追加するたびに変更が波及する部分を優先する。[Java検査の入口](../src/main/java/io/github/netakiryosuke/harness/CheckMojo.java)・[結果出力と合否](../src/main/java/io/github/netakiryosuke/harness/Reports.java)
 
+### パッケージとクラスの分け方
+
+配布単位は一つのMavenプラグインとする。Javaパッケージは「その変更を誰が引き受けるか」、クラスや設定ファイルは「何を一緒に読んで変更するか」で決める。以下は `io.github.netakiryosuke.harness` 配下に置く案。名前は移行時に既存の実装に合わせて調整する。
+
+| パッケージ案 | 担当する変更 | 既存コードと具体例 |
+| --- | --- | --- |
+| `rules.layered` | レイヤード構成の方針とArchUnitによる検査 | `DomainCheck` の依存方向の定義を移す。同じクラス集合と検査目的を持つ複数の `ArchRule` は、例えば `LayerDependencies` の中で名前を付けて並べる。将来の循環検査は、判定や診断の作り方が異なる段階で同じパッケージの別クラスに置く |
+| `rules.java`・`rules.sql`・`rules.openapi`・`rules.dependencies` | 各セットの規約と解析器への対応付け | `ExplicitTypeCheck` のような独自の構文木走査は専用クラスに置く。SQLFluffの標準規約はSQLセットの設定に並べ、対象IDをJavaとPythonで共有する。SQLの抽出、SQLFluffの呼出し、OS別解析器の展開はそれぞれ個別にテストできる境界を保つ。POM差分の意味付けは依存規約セットが担う |
+| `core`・`approval`・`report` | 一件の規約を表す型、検査結果、承認照合、SARIF出力 | 共通型はID・規約版・説明・修正指針・例外可否を持つ。台帳はIDで規約を引き、SARIF出力は判定済みの結果を受け取る。これらはMavenや具体的な規約セットを参照しない |
+| `maven` | Goalと組み込みセットの組み立て | Mojoがモジュールの入力を解決し、対象セットに渡す。ここで組み込みセットを明示的に登録し、同じ登録からカタログの列挙と実行予定を作る。判定結果からMavenの終了状態への変換もここで行う |
+
+依存の向きは、Mavenの入口から各セットと承認・出力処理へ、各セットから共通の規約型と検査結果へ向ける。現在の `CheckResult.Finding` が `Approvals.Entry` を持つ箇所は、検出した事実と承認適用後の表示情報を区別して移す。これで共通型から台帳のJSON形式を参照する循環を避けられる。[現在の検査結果](../src/main/java/io/github/netakiryosuke/harness/CheckResult.java)
+
+たとえば「PresentationからInfrastructureへの直接依存を制限する」という候補を試す場合、`rules.layered` の依存方向の定義に、安定ID・方針・対応する `ArchRule` を一組として追加し、同じセットの準拠例・違反例を更新する。レビューする差分はその定義と検証例で済む。新しい解析方式や新しいセットを導入するときに初めて、解析の呼出しやセットの登録先に変更が及ぶ。
+
+移行は次の順で検証する。
+
+1. 既存6規約のカタログ、各GoalのSARIFと終了コード、承認済み違反の指紋を既存fixtureで記録する。公開中のGoal名・POM設定・台帳形式を利用側の互換契約とする。
+2. 共通の `Rule` を一件分の型へ移し、列挙定数を各セットに戻す。`EnumMap` と `Rule.values()` の利用箇所を移行し、全体の索引でIDの重複と廃止IDの再利用を検出する。まず `java`・`layered` の既存規約で、セットを追加・列挙・実行する経路を通す。
+3. SQL、OpenAPI、依存差分を同じ索引に接続する。SQLファイルとJava内SQLの両方で選択した規約の結果が返ることを確かめる。Javaパッケージ変更時は、JAR内の解析スクリプトの参照とPython同梱版の起動も確認する。
+4. 試験用の規約を一つ追加・削除し、実際の変更ファイル、登録漏れの検出、変更前後の出力をレビューする。複雑な規約だけを専用クラスに切り出し、規約セット間で共有する型だけをパッケージ外に見せる。規約数に応じてMavenモジュールを増やす必要はない。
+
 ### 登録漏れを再現した例
 
 現行6件には共通の規約IDがあり、重複IDと廃止IDの再利用は初期化時に検出できる。承認台帳はモジュール・規約ID・指紋で索引を引く。カタログ生成、SARIF出力、個別承認の照合は規約を増やしても再利用できる。[規約の索引](../src/main/java/io/github/netakiryosuke/harness/Rule.java)・[承認の照合](../src/main/java/io/github/netakiryosuke/harness/Approvals.java)
