@@ -53,20 +53,25 @@ Maven実行環境はJDK 25を優先する。Java 17・8は検査対象として�
 
 本体の検査エンジンはプラグインの依存になる。Bootの統合試験でアプリの配布JARにエンジンが混入しないことを確認した。Mavenの固定バージョンや解析対象JDKとの互換性は更新時に再検証する。対象の宣言と構成は [本体のPOM](../pom.xml) と [検証用のPOM](../src/it/spring-boot/pom.xml) を参照。
 
-### 継続して追跡する項目
+### ブランチの状況
 
-現在のMVPについて、利用者の判断を待っている個別の例外申請は0件。初期依存7件はすべて承認済み。初版 `0.1.0` はMaven Centralから利用できる。[公開ワークフローの実行結果](https://github.com/netakiryosuke/spring-api-harness/actions/runs/46695209429)・[利用側のPOM設定](../README.ja.md#自分のプロジェクトで使う)
+現在のMVPについて、利用者の判断を待っている個別の例外申請は0件。初期依存7件はすべて承認済み。Centralの最新公開版は `0.2.0`。[利用側のPOM設定](../README.ja.md#自分のプロジェクトで使う)・[Centralの配布ファイル](https://repo.maven.apache.org/maven2/io/github/netakiryosuke/spring-api-harness-maven-plugin/0.2.0/)
 
-PR #1は `f7733d1` としてmainにマージ済み。Copilotレビューを受け、コンパイラ設定の上書き、Java内SQLに使う変数の増減、依存差分の組み込みプロパティ・プロファイル・依存オプションの順序を回帰試験に追加した。[PR #1](https://github.com/netakiryosuke/spring-api-harness/pull/1)
+GitHubの既存PR #1〜#4はすべてマージ済み。SQLランタイム試作 `trial-bundled-sql-runtime` と、その前段の調査 `compare-sql-lint-distribution` の内容は `main` に入っている。手元でレビューするブランチは次の2件。[PR #4](https://github.com/netakiryosuke/spring-api-harness/pull/4)
 
-| 担当 | 残っている判断・作業 | 完了の目安 |
+| ブランチ | 現在地 | レビューする差分 |
 | --- | --- | --- |
-| 利用者 | 実際の例外申請があった場合、その違反・理由を確認 | 同意を記録するか、実装修正を指示。規約自体に不備があれば規約変更として扱う |
-| 開発・最優先 | 規約の定義と実行をセット単位にまとめ、追加時の変更範囲を確認する | 同じ解析器に規約を一つ足す差分が、そのセットと検証例で完結することをレビューする。登録漏れ・結果の重複を検出し、既存の診断と承認の互換性を確認する。[パッケージと移行手順](rule-design.md#パッケージとクラスの分け方)・[受け入れ条件](rule-design.md#規約追加を再開する条件) |
-| 開発・利用者 | 保守性の確認後にプロジェクト別の設定をレビューする | 既存の規約を親POMや利用側POMで選ぶ範囲、全件無効時の扱い、SQLファイルとJava内SQLでの選択の統一を検討する。[現行の設定で確認した範囲](rule-design.md#プロジェクトごとの採用方針) |
-| 開発・利用者 | 規約追加の受け入れ条件を満たした後に次の規約を選ぶ | DDDではEntity・Value Object・Repositoryの識別方法をレビューする。OpenAPIの外部参照は、仕様書を管理するプロジェクト向けの拡張候補 |
-| 開発・公開担当 | SQLランタイムの配布を修正する | 公開版 `0.2.0` のJARには取得処理があるが、Centralには3 OSのZIPが欠落。LinuxのSQLファイルとJava内SQLでERRORを再現済み。修正版でネイティブCI・再配布条件・対応環境を確認し、新しいパッチ版の公開後はCentralから利用側テストを通す。[配布ファイル](https://repo.maven.apache.org/maven2/io/github/netakiryosuke/spring-api-harness-maven-plugin/0.2.0/)・[公開手順](releasing.md) |
-| 公開担当 | 次回公開時の承認を確認する | `Release` 環境の必須承認者・対象タグと公開用Secretsの移行を確認し、次の公開ジョブが承認を待ってから署名・公開することを確認する。[公開手順](releasing.md) |
+| `fix-sql-release-artifacts` | ローカル。公開版 `v0.2.0` が起点 | SQL解析器の配布修正。先にこのブランチをレビューする |
+| `assess-rule-scaling` | ローカル。SQL配布修正を取り込み済み | 規約のパッケージ設計、保守性の調査、計測コード。設計側だけを確認するには `git diff fix-sql-release-artifacts...assess-rule-scaling` を使う |
+
+### 残作業
+
+| 順番と担当 | 作業 | 完了の目安 |
+| --- | --- | --- |
+| 1. 開発・公開担当 | SQLの配布修正をレビューして `0.2.1` を公開する | Linuxは署名済みの模擬バンドルから利用側で検証済み。修正版の3 OSのCIと同梱物の再配布条件を確認し、`Release` 環境で承認する。公開後は空のMavenキャッシュからZIPを取得し、SQLファイルとJava内SQLのPASS・FAIL・ERRORを検証する。[公開手順](releasing.md) |
+| 2. 開発・利用者 | 既存6規約の定義と実行をセット単位に移す | 単純な規約を足す差分が、そのセットと検証例で完結することをレビューする。登録漏れ・結果の重複を検出し、既存の規約ID・診断・承認指紋・POM設定の互換性を確認する。[パッケージと移行手順](rule-design.md#パッケージとクラスの分け方)・[受け入れ条件](rule-design.md#規約追加を再開する条件) |
+| 3. 開発・利用者 | 保守性の確認後にプロジェクト別の設定を検討する | 親POMや利用側POMで選ぶ範囲、全件無効時の扱い、SQLファイルとJava内SQLでの選択の統一を検討する。[現行の設定で確認した範囲](rule-design.md#プロジェクトごとの採用方針) |
+| 4. 開発・利用者 | 保守性の確認後に追加する規約を選ぶ | DDDではEntity・Value Object・Repositoryの識別方法をレビューする。OpenAPIの外部参照は、仕様書を管理するプロジェクト向けの拡張候補 |
 
 SQL検査は、現行と同じSQLFluffとCPythonを同梱する方式で試作した。事前の解析器比較では44件すべて現行と一致した。利用側のMavenから同梱版を実行しても、引用符なしの日本語1文字の表別名はAL06違反として報告された。公開版 `0.2.0` で判明したOS別ZIPの欠落は、新しいパッチ版での修正対象とする。[SQL検査の配布と互換性](research.md#sql検査の配布と互換性)
 
