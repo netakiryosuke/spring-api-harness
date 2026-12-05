@@ -8,6 +8,7 @@ import shutil
 import subprocess
 from tempfile import TemporaryDirectory
 from xml.etree import ElementTree
+from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[2]
 WINDOWS = os.name == "nt"
@@ -68,6 +69,10 @@ def consumer_env(work):
 
 
 def stage_runtime(archive, work):
+    with ZipFile(archive) as bundle:
+        assert bundle.read("licenses/spring-api-harness.txt") == (ROOT / "LICENSE").read_bytes()
+        assert b"PYTHON SOFTWARE FOUNDATION LICENSE" in bundle.read("licenses/CPython.txt").upper()
+        assert b"https://pypi.org/project/tqdm/" in bundle.read("licenses/source-notices.txt")
     stage = work / "stage"
     jar = ROOT / f"target/{ARTIFACT}-{VERSION}.jar"
     subprocess.run([WRAPPER, "-B", "-ntp", "org.apache.maven.plugins:maven-deploy-plugin:3.2.0:deploy-file",
