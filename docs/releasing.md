@@ -45,3 +45,15 @@ python3 scripts/sql-runtime/check-release-bundle.py 0.2.1
 途中で失敗したら、ActionsのログとCentral PortalのDeploymentsを確認する。アップロード前のSecrets設定不備なら、設定を直して同じ実行を再試行できる。アップロード後のタイムアウトなら先にPortalで公開状態を確認する。公開済みの版を修正する場合は、新しいバージョンタグを使う。[Deployments](https://central.sonatype.com/publishing/deployments)・[公開版の不変性](https://central.sonatype.org/publish/requirements/immutability/)
 
 初回公開後は、利用側アプリのPOMに公開版を指定し、空のローカルリポジトリを使って `./mvnw -Dmaven.repo.local=<空のディレクトリ> verify` が成功することを確認する。確認後、英語・日本語READMEの導入例をその版に更新する。
+
+## SQL同梱版の公開前確認
+
+GitHubの `Release` 環境で必須承認者として登録されているのは `@netakiryosuke`。公開担当者は、同梱物の調査結果と対応環境を確認したうえでタグ版のデプロイを承認する。開発側でZIPの内容、条件の充足、対応環境での実行結果を確認する。Centralの公開者規約では、適用される著作権表示とライセンス条件を配布物に含める責任を公開者が負う。[GitHubの環境設定](https://github.com/netakiryosuke/spring-api-harness/settings/environments)・[Maven Centralの公開者規約](https://central.sonatype.org/publish/producer-terms/#4-submissions-to-the-central-repository)
+
+PR #5の `ca10075` でCIが生成した3種類のZIPを確認した。SQLFluff本体とPythonパッケージのライセンス文書は `.dist-info` に収録されている。CPythonのライセンス・著作権表示とOpenSSLなどネイティブライブラリの文書は見つからなかった。Linux版はGNU Readline、Windows版はVisual C++ランタイムとUniversal CRTも含む。実際に配布する版のライセンス文書と、`tqdm` のMPL対象部分など該当する場合は対応ソースの取得方法をZIPに入れる。WindowsのDLLは配布元と再配布条件を確認する。[CIの実行結果と添付ZIP](https://github.com/netakiryosuke/spring-api-harness/actions/runs/47556979368)・[CPythonのライセンス](https://docs.python.org/3.12/license.html)・[PyInstallerの例外](https://pyinstaller.org/en/stable/license.html)・[OpenSSLのライセンス](https://www.openssl-library.org/source/license/)・[GNU Readlineのライセンス](https://tiswww.case.edu/php/chet/readline/rltop.html#Introduction)・[Microsoftの再配布条件](https://learn.microsoft.com/en-us/cpp/windows/redistributing-visual-cpp-files)・[MPL 2.0第3節](https://www.mozilla.org/en-US/MPL/2.0/#distribution-of-a-covered-software)
+
+Linux x86-64版は、Ubuntu 26.04のランナーで生成された。ZIPを展開し `readelf --version-info` で必要シンボルを読むと、`libpython3.12.so.1.0` は `GLIBC_2.38`、`libtinfo.so.6` と `termios` 拡張は `GLIBC_2.42` を要求した。同じZIPをUbuntu 22.04（glibc 2.35）、24.04（2.39）、26.04（2.43）のコンテナで起動すると、22.04では `GLIBC_2.38 not found` で失敗し、24.04と26.04では基本のSQL検査が成功した。ライブラリは遅延ロードされる場合があるため、基本検査の成功だけでそのOSの全入力をサポートするとは判断しない。サポートする最も古い環境でビルドし、同じZIPの必須シンボルとSQL検査をその環境で確かめる案を検討する。[PyInstallerのLinux互換性](https://pyinstaller.org/en/stable/usage.html#making-gnu-linux-apps-forward-compatible)
+
+ローカル試作ではDebian 11ベースの `python:3.12-slim-bullseye` でビルドし、非対話のSQL検査に使わない `readline`、`curses`、`termios` をPyInstallerの対象から外した。ZIP内のELFが要求するglibcシンボルの最大は `GLIBC_2.30` になり、Ubuntu 22.04のコンテナで準拠SQLを通し、違反SQLのCP01・AL06を検出できた。これはビルド方式の試作段階で、今後の対応OSやCIのベースイメージは実行結果を見て決める。
+
+WindowsはServer 2025 x64、macOSは26.7.2 ARM64で利用側ビルドが成功した。サポート対象の下限は未確定。
