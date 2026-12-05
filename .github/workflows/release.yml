@@ -50,6 +50,15 @@ jobs:
           pattern: sqlfluff-*
           path: target/sql-runtimes
           merge-multiple: true
+      - name: Require the SQL runtimes before preparing the release
+        shell: bash
+        run: |
+          for classifier in sqlfluff-linux-x86_64 sqlfluff-windows-x86_64 sqlfluff-macos-aarch64; do
+            if [[ ! -f "target/sql-runtimes/$classifier.zip" ]]; then
+              echo "::error::Missing $classifier.zip. Uploading SQL runtimes is on hold pending redistribution review."
+              exit 1
+            fi
+          done
       - name: Set the project version from the tag
         run: >-
           ./mvnw -B -ntp org.codehaus.mojo:versions-maven-plugin:2.25.3:set

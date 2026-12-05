@@ -30,7 +30,7 @@ git push origin refs/tags/v0.1.0
 
 Actionsの **Publish to Maven Central** で承認待ちの実行を開く。タグと対象コミットのSHAがレビュー済みのリリース対象と一致することを確認し、**Review deployments → Release → Approve and deploy** を選ぶ。公開ジョブはそのコミットのワークフローとMavenビルドを実行する。[Actionsの実行一覧](https://github.com/netakiryosuke/spring-api-harness/actions/workflows/release.yml)・[デプロイの承認方法](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/review-deployments)
 
-タグとPRのどちらでも、Linux x86-64、Windows x86-64、macOS ARM64の各ランナーでSQL解析器を作成し、利用側ビルドで検査したZIPを引き渡す。PRでは模擬版、公開ジョブでは実際のタグ版で、`release-artifacts` でJARを作り、`build-helper:attach-artifact` でSQL用ZIPを添付してCentral向けバンドルを作る。各ZIPのMaven座標と内容のSHA-256をテスト済みの3ファイルと照合し、欠落や不一致があれば失敗する。
+Linux x86-64、Windows x86-64、macOS ARM64の各ランナーで、同梱した解析器を利用側ビルドから検査する。現在、実物のZIPはCIランナー内で扱う。CIのバンドル検証では模擬のZIPを添付してMaven座標とSHA-256を照合する。公開ジョブは実物の3種類のZIPが揃うまで署名・公開に進めない。[公開を再開する条件](#sql同梱版の公開前確認)
 
 承認後の公開ジョブは、本体・sources・JavadocのJAR、POMとOS別ZIPを同じ版で署名して公開する。`PUBLISHED` の後、独立した `published-sql` ジョブが空のMavenキャッシュから公開版を取得し、3 OSでSQLの準拠・違反・解析エラーを検証する。公開後の配信待ち等でこの検証だけが失敗した場合は、該当する消費側ジョブだけを再実行できる。[Centralの公開状態](https://central.sonatype.org/publish/publish-portal-maven/#waituntil)
 
@@ -57,3 +57,5 @@ Linux x86-64版は、Ubuntu 26.04のランナーで生成された。ZIPを展�
 ローカル試作ではDebian 11ベースの `python:3.12-slim-bullseye` でビルドし、非対話のSQL検査に使わない `readline`、`curses`、`termios` をPyInstallerの対象から外した。ZIP内のELFが要求するglibcシンボルの最大は `GLIBC_2.30` になり、Ubuntu 22.04のコンテナで準拠SQLを通し、違反SQLのCP01・AL06を検出できた。これはビルド方式の試作段階で、今後の対応OSやCIのベースイメージは実行結果を見て決める。
 
 WindowsはServer 2025 x64、macOSは26.7.2 ARM64で利用側ビルドが成功した。サポート対象の下限は未確定。
+
+公開を再開する際は、実際のZIPごとに同梱したファイルの提供元とバージョンを確認する。必要なライセンス・著作権表示・対応ソースの案内をZIPに含め、対応環境で動作確認した同じZIPを公開ジョブに渡す。確認が済むまで、公開版 `0.2.0` のSQL検査には利用側で用意したSQLFluff 4.5.0を使用できる。[公開済みプラグインでの手順](resource-checks.md#javaに直接書いたsqlを検査する)
