@@ -135,7 +135,9 @@ def smoke(work, archive, version):
     pom.write_text(consumer_pom(SQL_EXECUTIONS, version), encoding="utf-8")
     verify("sql", ["ERROR", "ERROR"], offline=True)
     verify("java-sql", ["PASS", "PASS"])
-    assert len(list(cache.glob(f"*-{archive.stem}.zip" if archive else "*.zip"))) == 1
+    # Maven can cache a SNAPSHOT under both its timestamped name and its base version.
+    runtime_pattern = f"*-{archive.stem}.zip" if archive else "*.zip"
+    assert any(file.is_file() for file in cache.glob(runtime_pattern)), f"Missing {runtime_pattern} in {cache}"
     source.write_text(SOURCE.replace("orders.id", "客.id").replace("SELECT", "select").replace("FROM orders", "FROM orders AS 客"),
                       encoding="utf-8")
     verify("java-sql", ["FAIL", "FAIL"], offline=True)
