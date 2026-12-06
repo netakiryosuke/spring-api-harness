@@ -1,0 +1,165 @@
+package io.github.netakiryosuke.harness.rules.dependencies;
+
+import io.github.netakiryosuke.harness.rules.CheckResult;
+import io.github.netakiryosuke.harness.rules.Rule;
+import org.w3c.dom.Element;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+
+import static io.github.netakiryosuke.harness.rules.dependencies.DependencyRules.*;
+import static io.github.netakiryosuke.harness.rules.dependencies.PomDependencies.*;
+
+public final class BuildChanges {
+    private static final String HARNESS = "spring-api-harness-maven-plugin";
+    private static final Set<String> FILTERS = Set.of("skip", "skipTests", "skipITs", "testFailureIgnore", "includes",
+            "excludes", "test", "groups", "excludedGroups", "disabledRules", "resourceRules", "ruleSets", "files",
+            "basePackage", "ruleSettings", "sqlDialect");
+    private static final Set<String> TEST_PROPERTIES = Set.of("maven.test.skip", "skipTests", "skipITs",
+            "maven.test.failure.ignore", "surefire.skip", "failsafe.skip");
+
+    private record Key(Rule rule, String subject) {}
+
+    /** ビルド環境、検査設定、対象範囲をPOM上の項目単位で比較する。 */
+    public static Map<Rule, List<CheckResult.Finding>> pomChanges(String file, byte[] before, byte[] after) throws Exception {
+        Map<Key, String> old = snapshot(before);
+        Map<Key, String> next = snapshot(after);
+        Set<Key> keys = new LinkedHashSet<>(old.keySet());
+        keys.addAll(next.keySet());
+        Map<Rule, List<CheckResult.Finding>> result = new LinkedHashMap<>();
+        for (Key key : keys) {
+            if (!Objects.equals(old.get(key), next.get(key))) {
+                result.computeIfAbsent(key.rule(), ignored -> new ArrayList<>())
+                        .add(finding(key.rule(), file, key.subject(), old.get(key), next.get(key)));
+            }
+        }
+        return result;
+    }
+
+    /** Git差分で検出する保護ファイルの種類を返す。例外台帳は承認内容そのものとして別に扱う。 */
+    public static Rule forFile(String path) {
+        if (path.equals("mvnw") || path.equals("mvnw.cmd") || path.startsWith(".mvn/wrapper/")
+                || path.equals(".mvn/jvm.config") || path.equals(".mvn/extensions.xml")) {
+            return BUILD_CHANGE;
+        }
+        if (path.equals(".mvn/maven.config")) {
+            return CHECK_SCOPE;
+        }
+        if (path.startsWith(".github/workflows/") || path.startsWith(".github/actions/")
+                || path.equals(".github/CODEOWNERS") || path.equals("action.yml") || path.equals("action.yaml")
+                || path.startsWith(".harness/") && !path.equals(".harness/exceptions.json")) {
+            return GATE_CHANGE;
+        }
+        return null;
+    }
+
+    /** ファイルの内容を出力せず、Gitが記録したモードとオブジェクトIDで変更を識別する。 */
+    public static CheckResult.Finding fileChange(Rule rule, String path, String before, String after) {
+        return finding(rule, path, path, before, after);
+    }
+
+    private static CheckResult.Finding finding(Rule rule, String file, String subject, String before, String after) {
+        String change = before == null ? "追加" : after == null ? "削除" : "変更";
+        return new CheckResult.Finding(file, 0, 0, subject + " の" + change)
+                .identifiedBy(subject, rule.fingerprint(file, subject, before, after));
+    }
+
+    private static Map<Key, String> snapshot(byte[] bytes) throws Exception {
+        Map<Key, String> values = new LinkedHashMap<>();
+        if (bytes == null) {
+            return values;
+        }
+        Element root = readXml(bytes).getDocumentElement();
+        collect(values, root, "");
+        Element profiles = child(root, "profiles");
+        if (profiles != null) {
+            for (Element profile : children(profiles)) {
+                String id = content(child(profile, "id"));
+                String path = "profiles/" + id + "/";
+                collect(values, profile, path);
+            }
+        }
+        return values;
+    }
+
+    private static void collect(Map<Key, String> values, Element model, String prefix) {
+        Element properties = child(model, "properties");
+        if (properties != null) {
+            for (Element property : children(properties)) {
+                String key = property.getLocalName();
+                if (TEST_PROPERTIES.contains(key) || key.startsWith("harness.skip")) {
+                    values.put(new Key(CHECK_SCOPE, prefix + "properties/" + key), canonical(property));
+                } else if (key.equals("java.version") || key.startsWith("maven.compiler.")
+                        || key.equals("spring-boot.version")) {
+                    values.put(new Key(BUILD_CHANGE, prefix + "properties/" + key), canonical(property));
+                } else if (key.startsWith("harness.")) {
+                    values.put(new Key(GATE_CHANGE, prefix + "properties/" + key), canonical(property));
+                }
+            }
+        }
+        Element build = child(model, "build");
+        if (build != null) {
+            plugins(values, child(build, "plugins"), prefix + "build/plugins/");
+            Element management = child(build, "pluginManagement");
+            if (management != null) {
+                plugins(values, child(management, "plugins"), prefix + "build/pluginManagement/");
+            }
+            addSection(values, BUILD_CHANGE, build, "extensions", prefix + "build/");
+        }
+    }
+
+    private static void plugins(Map<Key, String> values, Element list, String prefix) {
+        if (list == null) {
+            return;
+        }
+        for (Element plugin : children(list)) {
+            String artifact = content(child(plugin, "artifactId"));
+            String group = content(child(plugin, "groupId"));
+            String id = prefix + (group.isEmpty() ? "org.apache.maven.plugins" : group) + ":" + artifact;
+            Rule rule = artifact.equals(HARNESS) ? GATE_CHANGE : BUILD_CHANGE;
+            for (String section : List.of("version", "extensions", "dependencies", "inherited")) {
+                addSection(values, rule, plugin, section, id + "/");
+            }
+            values.put(new Key(rule, id), artifact);
+            configuration(values, rule, plugin, id + "/");
+            Element executions = child(plugin, "executions");
+            if (executions != null) {
+                for (Element execution : children(executions)) {
+                    String path = id + "/executions/" + content(child(execution, "id")) + "/";
+                    for (String section : List.of("phase", "goals", "inherited")) {
+                        addSection(values, rule, execution, section, path);
+                    }
+                    configuration(values, rule, execution, path);
+                }
+            }
+        }
+    }
+
+    private static void configuration(Map<Key, String> values, Rule rule, Element owner, String prefix) {
+        Element config = child(owner, "configuration");
+        if (config != null) {
+            for (Element entry : children(config)) {
+                String key = entry.getLocalName();
+                values.put(new Key(FILTERS.contains(key) ? CHECK_SCOPE : rule, prefix + "configuration/" + key), canonical(entry));
+            }
+        }
+    }
+
+    private static void addSection(Map<Key, String> values, Rule rule, Element project, String section, String prefix) {
+        Element child = child(project, section);
+        if (child != null) {
+            values.put(new Key(rule, prefix + section), canonical(child));
+        }
+    }
+
+    private static String content(Element element) {
+        return element == null ? "" : element.getTextContent().strip();
+    }
+
+    private BuildChanges() {}
+}

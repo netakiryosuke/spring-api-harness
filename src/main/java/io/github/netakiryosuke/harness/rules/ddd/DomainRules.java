@@ -1,0 +1,285 @@
+package io.github.netakiryosuke.harness.rules.ddd;
+
+import com.sun.source.tree.*;
+import io.github.netakiryosuke.harness.rules.CheckResult;
+import io.github.netakiryosuke.harness.rules.Rule;
+import io.github.netakiryosuke.harness.rules.StaticRuleSet;
+import io.github.netakiryosuke.harness.rules.java.JavaAnalysis;
+import io.github.netakiryosuke.harness.rules.java.SourceScanner;
+
+import javax.lang.model.element.*;
+import javax.lang.model.type.*;
+import java.util.*;
+
+public final class DomainRules {
+    private static final String NAME = "ddd";
+    /** 識別したDomain型の配置と、書き換えの少ないEntity・Value Objectの表現を揃える。 */
+    static final Rule MODELS = rule("domain-model", "Domainの役割を配置で識別し、EntityとValue Objectにrecordを使う",
+            "Domainに配置してrecordを使用してください。JPA Entityは通常classで構いません。");
+    /** 依存が内側の契約を向くよう、PortとRepositoryの実装をInfrastructureに置く。 */
+    static final Rule PORTS = rule("port-and-repository-placement", "PortとRepositoryの契約と実装を所定の層に置く",
+            "契約をインターフェースとし、実装はInfrastructureへ配置してください。");
+    /** 技術の変更を契約に波及させないよう、HTTPや永続化APIの型を公開しない。 */
+    static final Rule CONTRACTS = rule("independent-contract", "PortとDomain Repositoryに技術固有の型を公開しない",
+            "Domain型または独立した契約型へ変換してください。");
+    /** DomainとSpring DataでRepositoryのコレクション操作の語彙と型を揃える。 */
+    static final Rule CRUD = rule("repository-signature", "Repositoryの操作をSpring Dataの命名と型に合わせる",
+            "Spring DataのCRUDまたは派生クエリで表せる名前、引数、戻り値にしてください。");
+    /** 時計を注入してテストで固定できるよう、業務コードでJDKの現在時刻を直接読まない。 */
+    static final Rule CLOCK = rule("clock", "業務コードでClockを経由する",
+            "Clockを注入し、now(clock)またはclock.instant()を使用してください。");
+    /** 外部通信と永続化処理の詳細を内側の層に漏らさない。 */
+    static final Rule ADAPTERS = rule("infrastructure-access", "永続化・外部HTTPクライアントをInfrastructureに置く",
+            "DomainのRepositoryまたはApplicationのPortを介してください。");
+    /** 列挙の並び替えや命名変更による永続データの破損を、利用側の保存形式に合わせて防ぐ。 */
+    static final Rule ENUMS = rule("enum-persistence", "Enumの永続化を選択した保存形式に揃える",
+            "指定したEnumerated形式またはConvertを使用してください。");
+
+    private static final List<Rule> RULES = List.of(MODELS, PORTS, CONTRACTS, CRUD, CLOCK, ADAPTERS, ENUMS);
+    public static final StaticRuleSet SET = new StaticRuleSet(NAME, RULES, Set.copyOf(RULES), DomainRules::evaluate);
+    private static final Set<String> JPA_ENTITY = Set.of("jakarta.persistence.Entity", "javax.persistence.Entity");
+    private static final Set<String> DATE_FACTORIES = Set.of("java.time.Instant", "java.time.LocalDate", "java.time.LocalDateTime",
+            "java.time.LocalTime", "java.time.OffsetDateTime", "java.time.OffsetTime", "java.time.ZonedDateTime",
+            "java.time.Year", "java.time.YearMonth", "java.time.MonthDay");
+    private static final List<String> STORAGE_TYPES = List.of("jakarta.persistence.EntityManager", "javax.persistence.EntityManager",
+            "org.springframework.jdbc.core.simple.JdbcClient", "org.springframework.jdbc.core.JdbcOperations",
+            "org.springframework.jdbc.core.namedparam.NamedParameterJdbcOperations", "org.springframework.data.repository.Repository");
+    private static final List<String> CLIENT_TYPES = List.of("java.net.http.HttpClient", "org.springframework.web.client.RestOperations",
+            "org.springframework.web.client.RestClient", "org.springframework.web.reactive.function.client.WebClient");
+
+    private static Rule rule(String id, String description, String guidance) {
+        return new Rule(NAME, "ddd." + id, "javac", 1, description, guidance);
+    }
+
+    private static List<CheckResult> evaluate(StaticRuleSet.Inputs inputs, List<Rule> enabled) {
+        if (inputs.basePackage() == null || !javax.lang.model.SourceVersion.isName(inputs.basePackage())) {
+            return enabled.stream().map(rule -> CheckResult.error(rule, "dddセットにはbasePackageが必要です")).toList();
+        }
+        String enumFormat = inputs.settings().get("ddd.enumStorage");
+        Map<Rule, JavaAnalysis.Check> checks = new HashMap<>();
+        for (Rule rule : enabled) {
+            checks.put(rule, (unit, findings) -> new Inspector(unit, rule, findings).scan(unit.tree(), null));
+        }
+        List<CheckResult> result = new ArrayList<>(JavaAnalysis.evaluate(inputs, enabled.stream().filter(rule -> !rule.equals(ENUMS)
+                || Set.of("string", "ordinal", "converter").stream().anyMatch(format -> format.equals(enumFormat)))
+                .toList(), false, checks));
+        if (enabled.contains(ENUMS) && result.stream().noneMatch(check -> ENUMS.equals(check.rule()))) {
+            result.add(enumFormat == null ? CheckResult.skipped(ENUMS, "ddd.enumStorageが未設定")
+                    : CheckResult.error(ENUMS, "ddd.enumStorageは string、ordinal、converter のいずれかです"));
+        }
+        return result;
+    }
+
+    private static final class Inspector extends SourceScanner {
+        private final String base;
+        private final String repositories;
+        private final String ports;
+        private final String portContracts;
+        private final String entities;
+        private final String values;
+        private final String domainRoles;
+        private final String clients;
+
+        Inspector(JavaAnalysis.Unit unit, Rule rule, List<CheckResult.Finding> findings) {
+            super(unit, rule, findings);
+            base = unit.inputs().basePackage();
+            repositories = configured("repositories", base + ".domain.repository");
+            ports = configured("ports", base + ".application.port");
+            portContracts = configured("portContracts", base + ".application.port.contract");
+            entities = configured("entities", base + ".domain.entity");
+            values = configured("valueObjects", base + ".domain.valueobject");
+            domainRoles = configured("aggregates", base + ".domain.aggregate") + ","
+                    + configured("services", base + ".domain.service");
+            clients = configured("externalSdkPackages", "");
+        }
+
+        private String configured(String key, String fallback) {
+            return unit.inputs().settings().getOrDefault("ddd." + key, fallback);
+        }
+
+        @Override
+        public Void visitClass(ClassTree node, Void unused) {
+            if (currentElement() instanceof TypeElement type) {
+                String pkg = pkg(type);
+                if (rule.equals(MODELS) && in(pkg, entities + "," + values + "," + domainRoles)) {
+                    if (!in(pkg, base + ".domain")) {
+                        report(node, "識別したDomain型をDomainに配置してください");
+                    }
+                    if (in(pkg, values) && type.getKind() != ElementKind.RECORD
+                            || in(pkg, entities) && type.getKind() != ElementKind.RECORD && !annotated(type, JPA_ENTITY)) {
+                        report(node, "識別したEntityまたはValue Objectをrecordで宣言してください");
+                    }
+                }
+                if (rule.equals(PORTS)) {
+                    checkPlacement(node, type, pkg);
+                }
+                if (rule.equals(CONTRACTS) && (in(pkg, ports) || in(pkg, repositories))
+                        && type.getInterfaces().stream().anyMatch(this::technical)) {
+                    report(node, "契約の継承に永続化または外部連携の型があります");
+                }
+            }
+            return super.visitClass(node, unused);
+        }
+
+        private void checkPlacement(ClassTree node, TypeElement type, String pkg) {
+            boolean repository = in(pkg, repositories);
+            if (repository && (!type.getKind().isInterface() || !in(pkg, base + ".domain"))) {
+                report(node, "Domain RepositoryはDomainのインターフェースとして宣言してください");
+            }
+            boolean port = in(pkg, ports) && !in(pkg, portContracts) && type.getKind() != ElementKind.RECORD
+                    && type.getKind() != ElementKind.ENUM;
+            if (port && (!type.getKind().isInterface() || !in(pkg, base + ".application"))) {
+                report(node, "ApplicationPortはApplicationのインターフェースとして宣言してください");
+            }
+            if (!type.getKind().isInterface() && !in(pkg, base + ".infrastructure")
+                    && inheritsBusinessInterface(type.asType(), new HashSet<>())) {
+                report(node, "PortまたはRepositoryの実装をInfrastructureへ配置してください");
+            }
+        }
+
+        private boolean inheritsBusinessInterface(TypeMirror type, Set<String> visited) {
+            for (TypeMirror declared : unit.types().directSupertypes(type)) {
+                Element parent = unit.types().asElement(declared);
+                if (parent != null && visited.add(name(parent))) {
+                    if (parent.getKind().isInterface() && in(pkg(parent), repositories + "," + ports)
+                            && !in(pkg(parent), portContracts) || inheritsBusinessInterface(declared, visited)) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+
+        @Override
+        public Void visitMethod(MethodTree node, Void unused) {
+            if (currentElement() instanceof ExecutableElement method && method.getKind() == ElementKind.METHOD) {
+                Element owner = method.getEnclosingElement();
+                String pkg = pkg(owner);
+                if (rule.equals(CONTRACTS) && in(pkg, ports + "," + repositories)
+                        && (technical(method.getReturnType()) || method.getParameters().stream().anyMatch(p -> technical(p.asType())))) {
+                    report(node, "PortまたはRepositoryのシグネチャに技術固有の型があります");
+                }
+                if (rule.equals(CRUD) && owner.getKind().isInterface() && (in(pkg, repositories)
+                        || subtype(owner.asType(), "org.springframework.data.repository.Repository"))) {
+                    RepositorySignatures.violation(unit, method).ifPresent(message -> report(node, message));
+                }
+                if (rule.equals(ENUMS) && annotated(owner, JPA_ENTITY) && method.getParameters().isEmpty()
+                        && method.getSimpleName().toString().startsWith("get")
+                        && (annotated(method, Set.of("jakarta.persistence.Access", "javax.persistence.Access",
+                        "jakarta.persistence.Enumerated", "javax.persistence.Enumerated", "jakarta.persistence.Convert",
+                        "javax.persistence.Convert", "jakarta.persistence.Basic", "javax.persistence.Basic"))
+                        || annotationValue(owner, "Access").equals("PROPERTY"))) {
+                    checkEnum(node, method.getReturnType(), method);
+                }
+            }
+            return super.visitMethod(node, unused);
+        }
+
+        @Override
+        public Void visitVariable(VariableTree node, Void unused) {
+            if (currentElement() instanceof VariableElement field) {
+                String pkg = pkg(field);
+                if (rule.equals(CONTRACTS) && in(pkg, ports) && field.getKind().isField() && technical(field.asType())) {
+                    report(node, "Portの契約型に技術固有型を保持しています");
+                }
+                if (rule.equals(ENUMS) && field.getKind() == ElementKind.FIELD
+                        && annotated(field.getEnclosingElement(), JPA_ENTITY)
+                        && !annotationValue(field.getEnclosingElement(), "Access").equals("PROPERTY")
+                        && !field.getModifiers().contains(Modifier.STATIC) && !field.getModifiers().contains(Modifier.TRANSIENT)) {
+                    checkEnum(node, field.asType(), field);
+                }
+                if (rule.equals(ADAPTERS) && field.getKind().isField() && business(pkg)
+                        && physicalDependency(field.asType())) {
+                    report(node, "業務層のフィールドが永続化・外部通信の実装に依存しています");
+                }
+            }
+            return super.visitVariable(node, unused);
+        }
+
+        @Override
+        public Void visitMethodInvocation(MethodInvocationTree node, Void unused) {
+            if (currentElement() instanceof ExecutableElement method) {
+                checkAccess(node, method);
+            }
+            return super.visitMethodInvocation(node, unused);
+        }
+
+        @Override
+        public Void visitNewClass(NewClassTree node, Void unused) {
+            if (rule.equals(ADAPTERS) && currentElement() instanceof ExecutableElement constructor
+                    && business(sourcePackage()) && physicalDependency(constructor.getEnclosingElement().asType())) {
+                report(node, "業務層から永続化・外部通信の実装を生成しています");
+            }
+            return super.visitNewClass(node, unused);
+        }
+
+        private void checkAccess(Tree node, ExecutableElement method) {
+            if (rule.equals(CLOCK) && in(sourcePackage(), base + ".application," + base + ".domain")
+                    && method.getSimpleName().contentEquals("now") && DATE_FACTORIES.contains(name(method.getEnclosingElement()))
+                    && method.getParameters().stream().noneMatch(p -> subtype(p.asType(), "java.time.Clock"))) {
+                report(node, "Clockを指定しない現在時刻の取得です");
+            }
+            if (rule.equals(ADAPTERS) && business(sourcePackage()) && physicalDependency(method.getEnclosingElement().asType())) {
+                report(node, "業務層から永続化・外部通信の実装を呼び出しています");
+            }
+        }
+
+        private void checkEnum(Tree node, TypeMirror type, Element member) {
+            if (unit.types().asElement(type) instanceof TypeElement entityEnum && entityEnum.getKind() == ElementKind.ENUM
+                    && !annotated(member, Set.of("jakarta.persistence.Transient", "javax.persistence.Transient"))) {
+                String format = unit.inputs().settings().get("ddd.enumStorage");
+                boolean converted = annotated(member, Set.of("jakarta.persistence.Convert", "javax.persistence.Convert"));
+                String enumType = annotationValue(member, "Enumerated");
+                if (format.equals("converter") ? !converted : converted
+                        || !format.equalsIgnoreCase(enumType.isEmpty() ? "ORDINAL" : enumType)) {
+                    report(node, "Enumの保存形式が " + format + " と一致しません");
+                }
+            }
+        }
+
+        private static String annotationValue(Element member, String suffix) {
+            return member.getAnnotationMirrors().stream()
+                    .filter(a -> Set.of("jakarta.persistence." + suffix, "javax.persistence." + suffix).contains(annotationName(a)))
+                    .flatMap(a -> a.getElementValues().values().stream()).findFirst().map(a -> a.getValue().toString()).orElse("");
+        }
+
+        private boolean technical(TypeMirror type) {
+            if (type instanceof ArrayType array) {
+                return technical(array.getComponentType());
+            }
+            if (type instanceof WildcardType wildcard) {
+                return technical(wildcard.getExtendsBound()) || technical(wildcard.getSuperBound());
+            }
+            return type instanceof DeclaredType declared && (physicalDependency(type)
+                    || in(pkg(declared.asElement()), "org.springframework.http,org.springframework.web,java.net.http,"
+                    + "org.springframework.data.jpa,jakarta.persistence,javax.persistence")
+                    && !annotated(declared.asElement(), JPA_ENTITY)
+                    || declared.getTypeArguments().stream().anyMatch(this::technical));
+        }
+
+        private boolean physicalDependency(TypeMirror type) {
+            return STORAGE_TYPES.stream().anyMatch(api -> subtype(type, api))
+                    || CLIENT_TYPES.stream().anyMatch(api -> subtype(type, api))
+                    || type instanceof DeclaredType declared && in(pkg(declared.asElement()), clients);
+        }
+
+        private boolean business(String pkg) {
+            return in(pkg, base + ".domain," + base + ".application," + base + ".presentation");
+        }
+
+        private String sourcePackage() {
+            return unit.tree().getPackageName() == null ? "" : unit.tree().getPackageName().toString();
+        }
+
+        private String pkg(Element element) {
+            return unit.elements().getPackageOf(element).getQualifiedName().toString();
+        }
+
+        private static boolean in(String pkg, String configured) {
+            return Arrays.stream(configured.split(",")).map(String::strip).filter(name -> !name.isEmpty())
+                    .anyMatch(name -> pkg.equals(name) || pkg.startsWith(name + "."));
+        }
+    }
+
+    private DomainRules() {}
+}

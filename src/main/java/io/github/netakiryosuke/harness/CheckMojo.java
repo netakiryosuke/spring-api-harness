@@ -4,6 +4,8 @@ import io.github.netakiryosuke.harness.rules.CheckResult;
 import io.github.netakiryosuke.harness.rules.Rule;
 import io.github.netakiryosuke.harness.rules.RuleCatalog;
 import io.github.netakiryosuke.harness.rules.StaticRuleSet;
+import io.github.netakiryosuke.harness.rules.java.JavaAnalysis;
+import org.apache.maven.artifact.DependencyResolutionRequiredException;
 import org.apache.maven.execution.MavenSession;
 import org.apache.maven.plugin.AbstractMojo;
 import org.apache.maven.plugin.MojoExecutionException;
@@ -11,6 +13,7 @@ import org.apache.maven.plugin.MojoFailureException;
 import org.apache.maven.plugins.annotations.LifecyclePhase;
 import org.apache.maven.plugins.annotations.Mojo;
 import org.apache.maven.plugins.annotations.Parameter;
+import org.apache.maven.plugins.annotations.ResolutionScope;
 import org.apache.maven.project.MavenProject;
 
 import java.io.IOException;
@@ -26,7 +29,8 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 /** 選択した規約セットをJavaソースとコンパイル出力に対して実行する。 */
-@Mojo(name = "check", defaultPhase = LifecyclePhase.VERIFY, threadSafe = true)
+@Mojo(name = "check", defaultPhase = LifecyclePhase.VERIFY, requiresDependencyResolution = ResolutionScope.TEST,
+        threadSafe = true)
 public final class CheckMojo extends AbstractMojo {
     @Parameter(defaultValue = "${project}", readonly = true, required = true)
     private MavenProject project;
@@ -45,6 +49,10 @@ public final class CheckMojo extends AbstractMojo {
     /** 有効なセットに含まれる規約の無効化。 */
     @Parameter
     private List<String> disabledRules;
+
+    /** プロジェクト固有の命名や型の識別条件。キーは規約セット単位で定義する。 */
+    @Parameter
+    private Map<String, String> ruleSettings;
 
     @Parameter(defaultValue = "${project.build.sourceEncoding}")
     private String encoding;
@@ -86,22 +94,27 @@ public final class CheckMojo extends AbstractMojo {
         }
         List<Path> roots = roots(base, build, project.getCompileSourceRoots());
         List<Path> sources = sources(roots);
-        StaticRuleSet.Inputs inputs = new StaticRuleSet.Inputs(base,
-                base.resolve(project.getBuild().getOutputDirectory()).normalize(), roots, sources, basePackage,
-                () -> javaInput(base, build, sources));
-        return configured.stream().flatMap(set -> selected.contains(set.name())
-                ? set.evaluate(inputs, disabled).stream()
-                : set.rules().stream().map(rule -> CheckResult.skipped(rule, set.name() + "規約セット未選択"))).toList();
+        try (JavaAnalysis analysis = new JavaAnalysis()) {
+            StaticRuleSet.Inputs inputs = new StaticRuleSet.Inputs(base,
+                    base.resolve(project.getBuild().getOutputDirectory()).normalize(), roots, sources, basePackage,
+                    () -> javaInput(base, build, sources), ruleSettings == null ? Map.of() : Map.copyOf(ruleSettings), analysis);
+            return configured.stream().flatMap(set -> selected.contains(set.name())
+                    ? set.evaluate(inputs, disabled).stream()
+                    : set.rules().stream().map(rule -> CheckResult.skipped(rule, set.name() + "規約セット未選択"))).toList();
+        }
     }
 
-    private StaticRuleSet.JavaInput javaInput(Path base, Path build, List<Path> main) throws IOException {
+    private StaticRuleSet.JavaInput javaInput(Path base, Path build, List<Path> main)
+            throws IOException, DependencyResolutionRequiredException {
         Set<Path> mainFiles = Set.copyOf(main);
         List<Path> test = sources(roots(base, build, project.getTestCompileSourceRoots())).stream()
                 .filter(file -> !mainFiles.contains(file)).toList();
         Charset charset = encoding == null ? StandardCharsets.UTF_8 : Charset.forName(encoding);
         return new StaticRuleSet.JavaInput(charset, List.of(
-                new StaticRuleSet.SourceSet(main, JavaLanguage.options(project, session, false)),
-                new StaticRuleSet.SourceSet(test, JavaLanguage.options(project, session, true))));
+                new StaticRuleSet.SourceSet(main, JavaLanguage.options(project, session, false),
+                        project.getCompileClasspathElements().stream().map(Path::of).toList()),
+                new StaticRuleSet.SourceSet(test, JavaLanguage.options(project, session, true),
+                        project.getTestClasspathElements().stream().map(Path::of).toList())));
     }
 
     private List<Path> roots(Path base, Path build, List<String> configured) {

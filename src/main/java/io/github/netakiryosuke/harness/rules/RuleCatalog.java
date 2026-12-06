@@ -1,10 +1,14 @@
 package io.github.netakiryosuke.harness.rules;
 
 import io.github.netakiryosuke.harness.rules.dependencies.DependencyRules;
+import io.github.netakiryosuke.harness.rules.ddd.DomainRules;
+import io.github.netakiryosuke.harness.rules.java.JavaQualityRules;
 import io.github.netakiryosuke.harness.rules.java.JavaRules;
 import io.github.netakiryosuke.harness.rules.layered.LayeredRules;
 import io.github.netakiryosuke.harness.rules.openapi.OpenApiRules;
 import io.github.netakiryosuke.harness.rules.sql.SqlRules;
+import io.github.netakiryosuke.harness.rules.spring.SpringRules;
+import io.github.netakiryosuke.harness.rules.testing.TestingRules;
 
 import java.util.HashMap;
 import java.util.List;
@@ -15,7 +19,8 @@ import java.util.stream.Stream;
 /** 組み込みの規約セットを登録し、カタログと例外台帳で使うIDを索引化する。 */
 public final class RuleCatalog {
     private static final Set<String> RETIRED_IDS = Set.of("checkstyle.AvoidStarImport");
-    private static final List<StaticRuleSet> STATIC_SETS = List.of(JavaRules.SET, LayeredRules.SET);
+    private static final List<StaticRuleSet> STATIC_SETS = List.of(TestingRules.SET, SpringRules.SET, DomainRules.SET,
+            JavaQualityRules.SET, JavaRules.SET, LayeredRules.SET);
     private static final List<Rule> RULES = Stream.concat(STATIC_SETS.stream().flatMap(set -> set.rules().stream()),
             Stream.of(DependencyRules.RULES, SqlRules.RULES, OpenApiRules.RULES).flatMap(List::stream)).toList();
     private static final Map<String, Rule> BY_ID = indexById();
