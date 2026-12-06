@@ -1,8 +1,12 @@
 package io.github.netakiryosuke.harness.rules.dependencies;
 
+import io.github.netakiryosuke.harness.rules.CheckResult;
+import io.github.netakiryosuke.harness.rules.Rule;
 import org.junit.jupiter.api.Test;
 
 import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -13,7 +17,7 @@ class BuildChangesTest {
     void buildPolicyDetectsPluginAndScopeChangesWithoutDependingOnWhitespace() throws Exception {
         String before = pom("<version>1</version><configuration><skipTests>false</skipTests></configuration>");
         String after = pom("<version>2</version><configuration><skipTests>true</skipTests></configuration>");
-        var delta = BuildChanges.pomChanges("pom.xml", bytes(before), bytes(after));
+        Map<Rule, List<CheckResult.Finding>> delta = BuildChanges.pomChanges("pom.xml", bytes(before), bytes(after));
         assertEquals(1, delta.get(DependencyRules.BUILD_CHANGE).size());
         assertEquals(1, delta.get(DependencyRules.CHECK_SCOPE).size());
         assertTrue(BuildChanges.pomChanges("pom.xml", bytes(before), bytes(before.replace("><", ">\n<"))).isEmpty());

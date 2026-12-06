@@ -24,7 +24,7 @@ class RuleSetChecksTest {
 
     @Test
     void javaQualityDistinguishesTypedCallsAndReportsIndividualViolations() throws Exception {
-        var source = file("example/Client.java", """
+        Path source = file("example/Client.java", """
                 package example;
                 import java.util.Optional;
                 import java.util.List;
@@ -40,7 +40,7 @@ class RuleSetChecksTest {
                     String optional(Optional<String> input) { return input.get(); }
                     boolean compare(String name) { return "fixed" == name; }
                     String multiline() { return "a\\n" + "b"; }
-                    void leakingResource() throws Exception { var input = Files.newInputStream(Path.of("x")); input.read(); }
+                    void leakingResource() throws Exception { java.io.InputStream input = Files.newInputStream(Path.of("x")); input.read(); }
                     void cause() {
                         try { throw new IllegalArgumentException(); }
                         catch (RuntimeException e) { throw new IllegalStateException(e.getMessage()); }
@@ -48,7 +48,7 @@ class RuleSetChecksTest {
                     @SuppressWarnings("java.value-comparison") void suppression() {}
                 }
                 """);
-        var runs = run(JavaQualityRules.SET, List.of(source), Map.of(), List.of("--release", "21"));
+        Map<String, CheckResult> runs = run(JavaQualityRules.SET, List.of(source), Map.of(), List.of("--release", "21"));
         assertEquals(8, runs.size());
         for (CheckResult result : runs.values()) {
             assertEquals("FAIL", result.status(), result.toString());
@@ -58,8 +58,8 @@ class RuleSetChecksTest {
 
     @Test
     void textBlockRuleSkipsJava8Source() throws Exception {
-        var source = file("Legacy.java", "class Legacy { String words() { return \"a\\n\" + \"b\"; } }");
-        var runs = run(JavaQualityRules.SET, List.of(source), Map.of(), List.of("--release", "8"));
+        Path source = file("Legacy.java", "class Legacy { String words() { return \"a\\n\" + \"b\"; } }");
+        Map<String, CheckResult> runs = run(JavaQualityRules.SET, List.of(source), Map.of(), List.of("--release", "8"));
         assertEquals("SKIPPED", runs.get("java.text-block").status());
         assertFalse(runs.values().stream().anyMatch(result -> result.status().equals("ERROR")));
     }
@@ -95,7 +95,7 @@ class RuleSetChecksTest {
                         package example.application.gateway.contract;
                         public record Reply(String value) {}
                         """));
-        var runs = run(DomainRules.SET, sources, Map.of("ddd.ports", "example.application.gateway",
+        Map<String, CheckResult> runs = run(DomainRules.SET, sources, Map.of("ddd.ports", "example.application.gateway",
                 "ddd.portContracts", "example.application.gateway.contract"), List.of());
         assertEquals(1, runs.get("ddd.domain-model").findings().size(), runs.toString());
         assertEquals(1, runs.get("ddd.port-and-repository-placement").findings().size(), runs.toString());
@@ -124,8 +124,8 @@ class RuleSetChecksTest {
                         }
                         class Client { void save() {} }
                         """));
-        var runs = run(SpringRules.SET, sources, Map.of(), List.of());
-        var findings = runs.get("spring.transaction-boundary").findings();
+        Map<String, CheckResult> runs = run(SpringRules.SET, sources, Map.of(), List.of());
+        List<CheckResult.Finding> findings = runs.get("spring.transaction-boundary").findings();
         assertEquals(1, findings.size(), runs.toString());
         assertTrue(findings.getFirst().target().contains("unguarded"), findings.toString());
         assertEquals("PASS", runs.get("spring.proxy-boundary").status());
@@ -151,7 +151,7 @@ class RuleSetChecksTest {
                         }
                         record Reply(String value) {}
                         """));
-        var runs = run(SpringRules.SET, sources, Map.of("spring.pathPattern", "/[a-z/]+"), List.of());
+        Map<String, CheckResult> runs = run(SpringRules.SET, sources, Map.of("spring.pathPattern", "/[a-z/]+"), List.of());
         for (String id : List.of("spring.http-method-name", "spring.rest-path", "spring.rest-domain-contract",
                 "spring.structured-properties")) {
             assertEquals("FAIL", runs.get(id).status(), runs.toString());
@@ -162,7 +162,7 @@ class RuleSetChecksTest {
     void springRejectsCircularReferencesInPropertiesAndFlowYaml() throws Exception {
         file("src/main/resources/application.properties", "spring.main.allow-circular-references=true");
         file("src/main/resources/application-dev.yml", "spring: { main: { allow-circular-references: true } }");
-        var runs = run(SpringRules.SET, List.of(), Map.of(), List.of());
+        Map<String, CheckResult> runs = run(SpringRules.SET, List.of(), Map.of(), List.of());
         assertEquals(2, runs.get("spring.no-circular-references").findings().size());
     }
 
@@ -181,7 +181,7 @@ class RuleSetChecksTest {
     }
 
     private Map<String, CheckResult> run(StaticRuleSet set, List<Path> files, Map<String, String> settings, List<String> options) {
-        var input = new StaticRuleSet.Inputs(base, base.resolve("classes"), List.of(base), new ArrayList<>(files),
+        StaticRuleSet.Inputs input = new StaticRuleSet.Inputs(base, base.resolve("classes"), List.of(base), new ArrayList<>(files),
                 "example", () -> new StaticRuleSet.JavaInput(StandardCharsets.UTF_8,
                 List.of(new StaticRuleSet.SourceSet(files, options))), settings);
         return set.evaluate(input, Set.of()).stream().collect(Collectors.toMap(result -> result.rule().id(), result -> result));
