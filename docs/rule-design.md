@@ -6,10 +6,11 @@
 
 | 追加する規約 | 編集する場所 |
 | --- | --- |
-| Javaの宣言や構文 | `rules/java/JavaRules.java` に定義と構文木を走査する処理を置く。本番とテストでそれぞれ一度解析した構文木を共有する |
+| Javaの宣言や構文 | `rules/java` に定義と判定を置く。型が必要な規約は `JavaAnalysis` で同一モジュールの本番・テストソースを共有する |
 | レイヤー間の依存 | `rules/layered/LayeredRules.java` に定義と対応する `ArchRule` を置く。モジュールごとに一度読み込んだクラス集合を共有する |
 | SQLFluff・Spectralの標準規約 | `rules/sql/SqlRules.java` または `rules/openapi/OpenApiRules.java` に既存ツールのIDを登録する。標準値を変える場合はアダプターの設定を変更する |
-| POM直接依存の変更 | `rules/dependencies` に定義とPOM比較を置く |
+| DDD、Spring、テスト | `rules/ddd`、`rules/spring`、`rules/testing` にそれぞれの型・構成を判定する実装を置く |
+| POM・CIなどの変更 | `rules/dependencies` に定義と差分判定を置く。`DiffMojo` はGitの変更対象と確定コミットの入力を取り扱う |
 
 規約には、判定する条件と理由をJavadocに書く。同じ入力と目的の単純な規約は同じファイルにまとめ、独自の走査が大きくなったときに実装を分ける。たとえば `var` の検出は、Java規約セット内の `ExplicitTypeCheck` が担当する。 [Java規約](../src/main/java/io/github/netakiryosuke/harness/rules/java/JavaRules.java)・[レイヤー依存規約](../src/main/java/io/github/netakiryosuke/harness/rules/layered/LayeredRules.java)
 
