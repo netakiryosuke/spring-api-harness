@@ -16,11 +16,25 @@ NATIVE_HEADERS = {
     bytes.fromhex("bebafeca"), bytes.fromhex("cafebabf"), bytes.fromhex("bfbafeca"),
 }
 JAVA_OR_MACH_O = bytes.fromhex("cafebabe")
+PE_POINTER_OFFSET = 0x3C
+PE_SIGNATURE = b"PE\0\0"
 
 
-def is_runtime_entry(name, header):
-    return (RUNTIME_ENTRY.search(name) is not None or header in NATIVE_HEADERS
-            or (header == JAVA_OR_MACH_O and not name.endswith(".class")))
+def is_runtime_entry(name, entry, size):
+    if RUNTIME_ENTRY.search(name):
+        return True
+    header = entry.read(4)
+    if header in NATIVE_HEADERS or (header == JAVA_OR_MACH_O and not name.endswith(".class")):
+        return True
+    if not header.startswith(b"MZ") or size < PE_POINTER_OFFSET + 4:
+        return False
+    # The DOS header points to the PE signature, so MZ alone is insufficient.
+    entry.seek(PE_POINTER_OFFSET)
+    offset = int.from_bytes(entry.read(4), "little")
+    if offset + len(PE_SIGNATURE) > size:
+        return False
+    entry.seek(offset)
+    return entry.read(len(PE_SIGNATURE)) == PE_SIGNATURE
 
 
 def check(version):
@@ -41,7 +55,7 @@ def check(version):
                     if item.is_dir():
                         continue
                     with jar.open(item) as entry:
-                        if is_runtime_entry(item.filename, entry.read(4)):
+                        if is_runtime_entry(item.filename, entry, item.file_size):
                             raise ValueError(f"Unexpected binary or archive in {file}: {item.filename}")
                 if file == prefix + ".jar" and jar.read("META-INF/LICENSE") != LICENSE.read_bytes():
                     raise ValueError("The plugin JAR is missing the project license")
