@@ -11,6 +11,9 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Locale;
 
 /** 有効化できる規約の説明を出力する。 */
 @Mojo(name = "catalog", threadSafe = true)
@@ -21,6 +24,10 @@ public final class CatalogMojo extends AbstractMojo {
     @Parameter(defaultValue = "${project.basedir}", readonly = true, required = true)
     private File directory;
 
+    /** Markdownの出力先。省略時はビルドディレクトリに保存する。 */
+    @Parameter(property = "harness.catalogOutput")
+    private File outputFile;
+
     @Override
     public void execute() throws MojoExecutionException {
         Approvals policy;
@@ -29,19 +36,51 @@ public final class CatalogMojo extends AbstractMojo {
         } catch (IOException e) {
             throw new MojoExecutionException("例外台帳を読み込めません", e);
         }
-        StringBuilder text = new StringBuilder("# 規約一覧\n");
-        for (Rule rule : RuleCatalog.rules()) {
-            text.append("\n## ").append(rule.id()).append("\n\n")
-                    .append(rule.description()).append("。").append(rule.guidance()).append("\n\n")
-                    .append("規約セット: ").append(rule.set()).append(" / 検証手段: ").append(rule.tool())
-                    .append(" / 規約版: ").append(rule.revision())
-                    .append(" / 例外申請: ").append(policy.waivable(rule) ? "可" : "不可").append('\n');
-        }
-        Path path = buildDirectory.toPath().resolve(Reports.DIRECTORY).resolve("catalog.md");
+        Path path = outputFile == null ? buildDirectory.toPath().resolve(Reports.DIRECTORY).resolve("catalog.md")
+                : directory.toPath().resolve(outputFile.toPath());
         try {
-            Reports.write(path, text.toString().getBytes(StandardCharsets.UTF_8));
+            Reports.write(path, render(policy).getBytes(StandardCharsets.UTF_8));
         } catch (IOException e) {
             throw new MojoExecutionException("規約一覧を保存できません: " + path, e);
         }
+    }
+
+    private static String render(Approvals policy) {
+        List<Rule> rules = RuleCatalog.rules().stream()
+                .sorted(Comparator.comparing(Rule::set).thenComparing(Rule::id)).toList();
+        StringBuilder text = new StringBuilder("""
+                # 規約一覧
+
+                <!-- catalog Goalで規約定義から生成 -->
+
+                規約IDから判定内容、修正方法、検証ツール、規約版を確認できます。
+
+                | 規約ID | 規約セット | 判定内容 | 例外申請 |
+                | --- | --- | --- | --- |
+                """);
+        for (Rule rule : rules) {
+            String anchor = rule.id().toLowerCase(Locale.ROOT).replace(".", "");
+            text.append("| [`").append(rule.id()).append("`](#").append(anchor).append(") | `")
+                    .append(rule.set()).append("` | ").append(escapeCell(rule.description()))
+                    .append(" | ").append(waivable(policy, rule)).append(" |\n");
+        }
+        for (Rule rule : rules) {
+            text.append("\n## ").append(rule.id()).append("\n\n")
+                    .append(rule.description()).append("。\n\n")
+                    .append(rule.guidance()).append("\n\n")
+                    .append("- 規約セット `").append(rule.set()).append("`\n")
+                    .append("- 検証ツール ").append(rule.tool()).append('\n')
+                    .append("- 規約版 ").append(rule.revision()).append('\n')
+                    .append("- 例外申請 ").append(waivable(policy, rule)).append('\n');
+        }
+        return text.toString();
+    }
+
+    private static String escapeCell(String value) {
+        return value.replace("\\", "\\\\").replace("|", "\\|").replace('\n', ' ');
+    }
+
+    private static String waivable(Approvals policy, Rule rule) {
+        return policy.waivable(rule) ? "可" : "不可";
     }
 }

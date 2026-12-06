@@ -57,6 +57,7 @@ SQLキーワードの小文字（CP01）と1文字の表別名（AL06）を検�
 
 ## 開発・公開
 
+- [規約表と各規約の詳細](docs/rules.md)
 - [開発版の規約セットとMaven設定](docs/architecture.md#規約セットの選択)
 - [パッケージ構成と規約の追加手順](docs/rule-design.md)
 - [開発状況とレビュー待ち](docs/mvp.md)
