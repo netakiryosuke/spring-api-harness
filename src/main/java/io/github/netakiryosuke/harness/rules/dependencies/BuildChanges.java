@@ -13,6 +13,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.stream.Collectors;
 
 import static io.github.netakiryosuke.harness.rules.dependencies.DependencyRules.*;
 import static io.github.netakiryosuke.harness.rules.dependencies.PomDependencies.*;
@@ -27,7 +28,14 @@ public final class BuildChanges {
 
     private record Key(Rule rule, String subject) {}
 
-    private record Snapshot(Map<Key, String> fields, Map<Key, List<String>> executionOrder) {
+    private record Execution(String id, String phase) {
+        boolean canSharePhase(Execution other) {
+            return phase.equals(other.phase) || phase.isEmpty() || other.phase.isEmpty()
+                    || phase.contains("${") || other.phase.contains("${");
+        }
+    }
+
+    private record Snapshot(Map<Key, String> fields, Map<Key, List<Execution>> executionOrder) {
         Snapshot() {
             this(new LinkedHashMap<>(), new LinkedHashMap<>());
         }
@@ -49,18 +57,39 @@ public final class BuildChanges {
             }
         }
         previous.executionOrder().forEach((key, oldOrder) -> {
-            List<String> newOrder = current.executionOrder().get(key);
-            if (newOrder == null) {
-                return;
-            }
-            Set<String> common = new LinkedHashSet<>(oldOrder);
-            common.retainAll(newOrder);
-            if (!oldOrder.stream().filter(common::contains).toList().equals(newOrder.stream().filter(common::contains).toList())) {
+            List<Execution> newOrder = current.executionOrder().get(key);
+            if (newOrder != null && executionOrderChanged(oldOrder, newOrder)) {
                 result.computeIfAbsent(key.rule(), ignored -> new ArrayList<>())
-                        .add(finding(key.rule(), file, key.subject(), oldOrder.toString(), newOrder.toString()));
+                        .add(finding(key.rule(), file, key.subject(), orderValue(oldOrder), orderValue(newOrder)));
             }
         });
         return result;
+    }
+
+    private static boolean executionOrderChanged(List<Execution> before, List<Execution> after) {
+        Map<String, Integer> positions = new LinkedHashMap<>();
+        for (int i = 0; i < after.size(); i++) {
+            positions.put(after.get(i).id(), i);
+        }
+        for (int i = 0; i < before.size(); i++) {
+            Execution first = before.get(i);
+            Integer firstPosition = positions.get(first.id());
+            if (firstPosition == null) {
+                continue;
+            }
+            for (Execution second : before.subList(i + 1, before.size())) {
+                Integer secondPosition = positions.get(second.id());
+                if (secondPosition != null && secondPosition < firstPosition
+                        && (first.canSharePhase(second) || after.get(firstPosition).canSharePhase(after.get(secondPosition)))) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static String orderValue(List<Execution> order) {
+        return order.stream().map(execution -> execution.id() + "\0" + execution.phase()).collect(Collectors.joining("\0"));
     }
 
     /** Git差分で検出する保護ファイルの種類を返す。例外台帳は承認内容そのものとして別に扱う。 */
@@ -199,8 +228,8 @@ public final class BuildChanges {
                 for (Element execution : children(executions)) {
                     String executionId = content(child(execution, "id"));
                     String phase = content(child(execution, "phase"));
-                    snapshot.executionOrder().computeIfAbsent(new Key(rule, id + "/executions/order/" + phase),
-                            ignored -> new ArrayList<>()).add(executionId);
+                    snapshot.executionOrder().computeIfAbsent(new Key(rule, id + "/executions/order"),
+                            ignored -> new ArrayList<>()).add(new Execution(executionId, phase));
                     String path = id + "/executions/" + executionId + "/";
                     for (String section : List.of("phase", "goals", "inherited")) {
                         addSection(values, rule, execution, section, path);

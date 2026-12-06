@@ -92,10 +92,22 @@ class BuildChangesTest {
         List<CheckResult.Finding> findings = BuildChanges.pomChanges("pom.xml", bytes(before), bytes(after))
                 .get(DependencyRules.BUILD_CHANGE);
         String plugin = "build/plugins/${group}:maven-surefire-plugin";
-        assertEquals(Set.of(plugin, plugin + "/executions/order/verify"),
+        assertEquals(Set.of(plugin, plugin + "/executions/order"),
                 findings.stream().map(CheckResult.Finding::target).collect(Collectors.toSet()));
         assertTrue(BuildChanges.pomChanges("pom.xml", bytes(before),
                 bytes(before.replace(first + separate, separate + first))).isEmpty());
+    }
+
+    @Test
+    void executionWithoutAnExplicitPhaseCanRunInTheSamePhaseAsAnotherExecution() throws Exception {
+        String implicit = "<execution><id>implicit</id><goals><goal>test</goal></goals></execution>";
+        String explicit = "<execution><id>explicit</id><phase>test</phase><goals><goal>test</goal></goals></execution>";
+        String before = pom("<executions>" + implicit + explicit + "</executions>");
+        String after = before.replace(implicit + explicit, explicit + implicit);
+        List<CheckResult.Finding> findings = BuildChanges.pomChanges("pom.xml", bytes(before), bytes(after))
+                .get(DependencyRules.BUILD_CHANGE);
+        assertEquals(1, findings.size(), findings.toString());
+        assertTrue(findings.getFirst().target().endsWith("/executions/order"));
     }
 
     private static byte[] bytes(String source) {
