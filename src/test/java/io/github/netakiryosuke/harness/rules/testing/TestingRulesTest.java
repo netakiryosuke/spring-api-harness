@@ -190,7 +190,7 @@ class TestingRulesTest {
                 @Sql(scripts = {"relative.sql", "/schema.sql", "classpath:/tables.sql"})
                 class RepositoryTests {
                     @Sql void saves() {}
-                    @Sql(statements = "INSERT INTO events VALUES (1)") void loads() {}
+                    @Sql(statements = "INSERT INTO events VALUES ('abc; DROP TABLE events'); /* ; DROP */ INSERT INTO events VALUES ('d''; ALTER')") void loads() {}
                 }
                 """);
         for (String script : List.of("example/RepositoryTests.sql", "example/RepositoryTests.saves.sql",
@@ -235,7 +235,8 @@ class TestingRulesTest {
                 import org.springframework.test.context.jdbc.SqlGroup;
                 @DataJdbcTest @interface RepositorySlice {}
                 @RepositorySlice class RepositoryTests {
-                    @SqlGroup({@Sql("/missing.sql"), @Sql("/missing.sql"), @Sql(statements = "-- setup\\nDROP TABLE events")})
+                    @SqlGroup({@Sql("/missing.sql"), @Sql("/missing.sql"),
+                            @Sql(statements = "INSERT INTO events VALUES (1); -- setup\\nDROP TABLE events")})
                     void loads() {}
                 }
                 class OtherTests {

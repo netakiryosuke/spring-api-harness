@@ -22,6 +22,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -36,7 +37,12 @@ final class DataJdbcSql extends TreePathScanner<Void, Void> {
     private static final String SQL = "org.springframework.test.context.jdbc.Sql";
     private static final String SQL_GROUP = "org.springframework.test.context.jdbc.SqlGroup";
     private static final String CLASSPATH = "classpath:";
-    private static final Pattern DDL = Pattern.compile("(?i)(CREATE|ALTER|DROP|RENAME|COMMENT)\\b");
+    private static final Set<String> DDL = Set.of("CREATE", "ALTER", "DROP", "RENAME", "COMMENT", "TRUNCATE");
+    // リテラルとコメントをまとめて読むことで、内部のセミコロンを文の区切りから除く。
+    private static final Pattern SQL_TOKEN = Pattern.compile(
+            "(?s)--[^\\r\\n]*|/\\*.*?(?:\\*/|\\z)"
+                    + "|'(?:''|\\\\.|[^'\\\\])*+(?:'|\\z)|\"(?:\"\"|\\\\.|[^\"\\\\])*+(?:\"|\\z)"
+                    + "|;|\\s++|\\w++|.");
 
     private final Rule rule;
     private final JavaAnalysis.Unit unit;
@@ -180,25 +186,18 @@ final class DataJdbcSql extends TreePathScanner<Void, Void> {
     }
 
     private static String ddlCommand(String sql) {
-        int start = 0;
-        while (start < sql.length()) {
-            if (Character.isWhitespace(sql.charAt(start)) || sql.charAt(start) == ';') {
-                start++;
-            } else if (sql.startsWith("--", start)) {
-                do {
-                    start++;
-                } while (start < sql.length() && sql.charAt(start) != '\n' && sql.charAt(start) != '\r');
-            } else if (sql.startsWith("/*", start)) {
-                int end = sql.indexOf("*/", start + 2);
-                if (end < 0) {
-                    return null;
-                }
-                start = end + 2;
-            } else {
-                break;
+        boolean atStart = true;
+        Matcher tokens = SQL_TOKEN.matcher(sql);
+        while (tokens.find()) {
+            String token = tokens.group();
+            if (token.isBlank() || token.startsWith("--") || token.startsWith("/*")) {
+                continue;
             }
+            if (atStart && DDL.contains(token.toUpperCase(Locale.ROOT))) {
+                return token;
+            }
+            atStart = token.equals(";");
         }
-        Matcher command = DDL.matcher(sql).region(start, sql.length());
-        return command.lookingAt() ? command.group() : null;
+        return null;
     }
 }
