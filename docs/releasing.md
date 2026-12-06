@@ -30,7 +30,7 @@ git push origin refs/tags/v0.1.0
 
 Actionsの **Publish to Maven Central** で承認待ちの実行を開く。タグと対象コミットのSHAがレビュー済みのリリース対象と一致することを確認し、**Review deployments → Release → Approve and deploy** を選ぶ。公開ジョブはそのコミットのワークフローとMavenビルドを実行する。[Actionsの実行一覧](https://github.com/netakiryosuke/spring-api-harness/actions/workflows/release.yml)・[デプロイの承認方法](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/review-deployments)
 
-Linux x86-64、Windows x86-64、macOS ARM64の各ランナーで、利用側ビルドが提供元からSQLランタイムを取得して使用することを検証する。Centralへの公開対象は本体・sources・JavadocのJARとPOM、および署名・チェックサム。Python、ネイティブライブラリ、wheelを含む実行環境は利用側がAstralとPyPIから取得する。公開ジョブは、事前バンドルが所定のファイルだけを含むことと、本体JARにプロジェクトのライセンスがあることを検証する。[SQLランタイムの自動取得](resource-checks.md#sqlランタイムの自動取得)・[Maven Centralの公開者規約](https://central.sonatype.org/publish/producer-terms/)
+Linux x86-64、Windows x86-64、macOS ARM64の各ランナーで、利用側ビルドが提供元からSQLランタイムを取得して使用することを検証する。Centralへの公開対象は本体・sources・JavadocのJARとPOM、および署名・チェックサム。Python、ネイティブライブラリ、wheelを含む実行環境は利用側がAstralとPyPIから取得する。公開ジョブは事前バンドルの構成と本体JARのライセンスを検証し、JAR内の実行ファイルやアーカイブは拡張子やELF・Mach-Oヘッダーから検出する。[SQLランタイムの自動取得](resource-checks.md#sqlランタイムの自動取得)・[Maven Centralの公開者規約](https://central.sonatype.org/publish/producer-terms/)
 
 `PUBLISHED` の後、独立した `published-sql` ジョブが空のMavenキャッシュから公開版を取得し、3 OSでSQLの準拠・違反・解析エラーを検証する。公開後の配信待ち等でこの検証だけが失敗した場合は、該当する消費側ジョブだけを再実行できる。[Centralの公開状態](https://central.sonatype.org/publish/publish-portal-maven/#waituntil)
 

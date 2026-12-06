@@ -44,6 +44,7 @@ jobs:
           java-version: '25'
       - name: Verify the Central bundle contains only the plugin artifacts
         run: |
+          python3 scripts/sql-runtime/test-release-bundle.py
           version=0.0.0-rc.1
           ./mvnw -B -ntp org.codehaus.mojo:versions-maven-plugin:2.25.3:set "-DnewVersion=$version" -DgenerateBackupPoms=false
           ./mvnw -B -ntp -Prelease-artifacts -DskipTests -Dinvoker.skip package org.sonatype.central:central-publishing-maven-plugin:0.12.0:publish -DskipUpload=true

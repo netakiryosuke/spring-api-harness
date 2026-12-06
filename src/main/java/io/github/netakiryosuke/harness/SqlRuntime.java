@@ -1,5 +1,6 @@
 package io.github.netakiryosuke.harness;
 
+import java.io.Closeable;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -7,11 +8,16 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.net.http.HttpTimeoutException;
+import java.nio.channels.FileChannel;
+import java.nio.channels.FileLock;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
 import java.security.DigestInputStream;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -21,7 +27,10 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
 import java.util.Properties;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.stream.Stream;
 
 /** SQL検査に必要なPythonとSQLFluffを、利用側のビルドディレクトリに用意する。 */
@@ -77,7 +86,7 @@ record SqlRuntime(String executable) {
                 throw new IOException("オフラインでSQLランタイムを取得できません。初回はオンラインで実行するか、harness.pythonを指定してください");
             }
             Files.createDirectories(parent);
-            install(parent, cached, python, origin, checksum, requirements, windows);
+            install(cached, python, origin, checksum, requirements, windows);
         }
         return new SqlRuntime(python.toString());
     }
@@ -86,19 +95,12 @@ record SqlRuntime(String executable) {
         return ResourceAnalyzer.run(type, source, content, executable, "sql.py", options);
     }
 
-    private static void install(Path parent, Path cached, Path python, URI origin, String checksum,
-                                byte[] requirements, boolean windows) throws IOException, InterruptedException {
-        Path staging = Files.createTempDirectory(parent, "setup-");
-        try {
+    static void install(Path cached, Path python, URI origin, String checksum, byte[] requirements, boolean windows)
+            throws IOException, InterruptedException {
+        Path staging = Files.createTempDirectory(cached.getParent(), "setup-");
+        try (Closeable cleanup = () -> deleteTree(staging)) {
             Path archive = staging.resolve("python.tar.gz");
-            HttpRequest request = HttpRequest.newBuilder(origin).timeout(TIMEOUT).build();
-            try (HttpClient http = HttpClient.newBuilder().connectTimeout(TIMEOUT)
-                    .followRedirects(HttpClient.Redirect.NORMAL).build()) {
-                HttpResponse<Path> response = http.send(request, HttpResponse.BodyHandlers.ofFile(archive));
-                if (response.statusCode() != 200) {
-                    throw new IOException("Pythonの取得に失敗しました (HTTP " + response.statusCode() + "): " + origin);
-                }
-            }
+            download(origin, archive, TIMEOUT);
             verifyArchive(archive, checksum);
             execute(staging, windows, List.of("tar", "-xzf", archive.toString()), "Pythonの展開");
             Files.delete(archive);
@@ -109,25 +111,69 @@ record SqlRuntime(String executable) {
                     "--no-user", "--index-url", "https://pypi.org/simple", "--only-binary", ":all:",
                     "--require-hashes", "-r", lock.toString()), "SQLFluffの導入");
             Files.createFile(staging.resolve(READY));
+            publish(staging, cached, python);
+        }
+    }
+
+    static void download(URI origin, Path archive, Duration timeout) throws IOException, InterruptedException {
+        HttpRequest request = HttpRequest.newBuilder(origin).timeout(timeout).build();
+        try (HttpClient http = HttpClient.newBuilder().connectTimeout(timeout)
+                .followRedirects(HttpClient.Redirect.NORMAL).build()) {
+            CompletableFuture<HttpResponse<Path>> response = http.sendAsync(request, HttpResponse.BodyHandlers.ofFile(archive));
             try {
+                // JDK 25's request timeout ends at the headers. The future waits for the file to finish.
+                int status = response.get(timeout.toNanos(), TimeUnit.NANOSECONDS).statusCode();
+                if (status != 200) {
+                    throw new IOException("Pythonの取得に失敗しました (HTTP " + status + "): " + origin);
+                }
+            } catch (TimeoutException e) {
+                response.cancel(true);
+                http.shutdownNow();
+                throw new HttpTimeoutException("Pythonの取得がタイムアウトしました: " + origin);
+            } catch (InterruptedException e) {
+                response.cancel(true);
+                http.shutdownNow();
+                throw e;
+            } catch (ExecutionException e) {
+                if (e.getCause() instanceof IOException failure) {
+                    throw failure;
+                }
+                throw new IOException("Pythonの取得に失敗しました: " + origin, e.getCause());
+            }
+        }
+    }
+
+    static void publish(Path staging, Path cached, Path python) throws IOException {
+        Path lock = cached.resolveSibling(cached.getFileName() + ".lock");
+        // Share the monitor across Maven class loaders so this JVM opens only one channel per lock file.
+        String monitor = ("spring-api-harness:sql:" + lock.getParent().toRealPath().resolve(lock.getFileName())).intern();
+        synchronized (monitor) {
+            // Keep the lock file so separate Maven processes keep locking the same file.
+            try (FileChannel channel = FileChannel.open(lock, StandardOpenOption.CREATE, StandardOpenOption.WRITE);
+                 FileLock cacheLock = channel.lock()) {
+                if (ready(cached, python)) {
+                    return;
+                }
+                deleteTree(cached);
                 try {
                     Files.move(staging, cached, StandardCopyOption.ATOMIC_MOVE);
                 } catch (AtomicMoveNotSupportedException e) {
                     Files.move(staging, cached);
                 }
-            } catch (IOException e) {
-                if (!ready(cached, python)) {
-                    throw e;
-                }
             }
-        } finally {
-            if (Files.exists(staging)) {
-                try (Stream<Path> paths = Files.walk(staging)) {
-                    for (Path path : paths.sorted(Comparator.reverseOrder()).toList()) {
-                        Files.delete(path);
-                    }
-                }
-            }
+        }
+    }
+
+    private static void deleteTree(Path root) throws IOException {
+        if (!Files.exists(root, LinkOption.NOFOLLOW_LINKS)) {
+            return;
+        }
+        List<Path> paths;
+        try (Stream<Path> walk = Files.walk(root)) {
+            paths = walk.sorted(Comparator.reverseOrder()).toList();
+        }
+        for (Path path : paths) {
+            Files.delete(path);
         }
     }
 
