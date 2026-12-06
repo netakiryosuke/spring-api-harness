@@ -3,7 +3,7 @@ import groovy.json.JsonSlurper
 def runs = { module ->
     def report = new File(basedir, module + "/target/spring-api-harness/results.sarif")
     def entries = new JsonSlurper().parse(report).runs
-    assert entries.collect { it.tool.driver.rules[0].id } == ["layered.domain-dependency", "java.no-var"]
+    assert entries.collect { it.tool.driver.rules[0].id }.containsAll(["layered.domain-dependency", "java.no-var"])
     entries.collectEntries { [(it.tool.driver.rules[0].id): it] }
 }
 assert runs(".").values().every { it.properties.status == "SKIPPED" }

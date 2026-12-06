@@ -77,6 +77,17 @@
       "approvedBy": "リポジトリ利用者（チャットで承認）",
       "approvedAt": "2026-11-29",
       "reason": "DomainでBean Validationを使用する利用側の統合試験用。Bootの親POMから4.2.0が解決されることを確認。 2026-11-29に安定版と動作を確認し、今回の追加を承認。"
+    },
+    {
+      "module": ".",
+      "ruleId": "maven.direct-dependency-change",
+      "file": "pom.xml",
+      "target": "org.yaml:snakeyaml:jar: (追加前) → 2.7",
+      "fingerprint": "03fe00992b30544a118ff933450f47447e044a962acb070368c8ec95096e5b4b",
+      "disposition": "accepted",
+      "approvedBy": "リポジトリ利用者（チャットで承認）",
+      "approvedAt": "2026-12-07",
+      "reason": "SpringのYAML設定を解析するため。Apache-2.0で、配布JARに同梱せずMavenから取得する構成であることを確認し、今回の追加を承認。"
     }
   ]
 }

@@ -1,0 +1,333 @@
+package io.github.netakiryosuke.harness.rules.testing;
+
+import io.github.netakiryosuke.harness.rules.CheckResult;
+import io.github.netakiryosuke.harness.rules.StaticRuleSet;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+import static java.nio.charset.StandardCharsets.UTF_8;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class TestingRulesTest {
+    private static final String NO_INJECT_MOCKS = "testing.no-inject-mocks";
+    private static final String GIVEN_WHEN_THEN = "testing.given-when-then";
+    private static final String USE_MOCKMVC_TESTER = "testing.use-mockmvc-tester";
+    private static final String DATA_JDBC_SQL = "testing.data-jdbc-sql";
+
+    @TempDir
+    Path base;
+    private final List<Path> mainSources = new ArrayList<>();
+    private final List<Path> testSources = new ArrayList<>();
+
+    @Test
+    void detectsMockitoAnnotationOnlyInTestSources() throws IOException {
+        testSource("org/mockito/InjectMocks.java", "package org.mockito; public @interface InjectMocks {}");
+        mainSources.add(write("src/main/java/example/Application.java", """
+                package example;
+                class Application {
+                    @org.mockito.InjectMocks Object collaborator;
+                }
+                """));
+        testSource("example/UnitTests.java", """
+                package example;
+                import org.mockito.InjectMocks;
+                class UnitTests {
+                    @InjectMocks Object service;
+                    @example.OtherTests.InjectMocks Object helper;
+                    void manualSetup() { Object direct = new Object(); }
+                }
+                class OtherTests {
+                    @interface InjectMocks {}
+                }
+                """);
+
+        CheckResult outcome = result(NO_INJECT_MOCKS);
+
+        assertEquals("FAIL", outcome.status());
+        assertEquals(1, outcome.findings().size());
+        assertLocated(outcome.findings().getFirst(), "src/test/java/example/UnitTests.java", 4);
+    }
+
+    @Test
+    void countsOnlyStandalonePhaseMarkersAtTheTopLevelOfJUnitTests() throws IOException {
+        testSource("org/junit/jupiter/api/Test.java", "package org.junit.jupiter.api; public @interface Test {}");
+        testSource("org/junit/jupiter/params/ParameterizedTest.java", """
+                package org.junit.jupiter.params;
+                public @interface ParameterizedTest {}
+                """);
+        testSource("example/PhaseTests.java", """
+                package example;
+                import org.junit.jupiter.api.Test;
+                import org.junit.jupiter.params.ParameterizedTest;
+                class PhaseTests {
+                    @Test @interface Scenario {}
+                    @Test void threePhases() {
+                        // Given
+                        int before = 0, next = 1;
+                        // When
+                        int actual = before + next;
+                        // Then
+                        if (actual != 1) throw new AssertionError();
+                    }
+                    @ParameterizedTest void combined() {
+                        // Given
+                        int before = 1;
+                        // When・Then
+                        if (before != 1) throw new AssertionError();
+                    }
+                    @Scenario void wrongOrder() {
+                        // Given
+                        // Then
+                        // When
+                    }
+                    @Test void fakeComments() {
+                        String banner = \"""
+                                // Given
+                                // When・Then
+                                \""";
+                        Runnable callback = () -> {
+                            // Given
+                            // When・Then
+                        };
+                        /*
+                        // Given
+                        // When・Then
+                        */
+                        callback.run(); // Given
+                        // When・Then
+                    }
+                    void helper() {}
+                }
+                """);
+
+        CheckResult outcome = result(GIVEN_WHEN_THEN);
+
+        assertEquals("FAIL", outcome.status());
+        assertEquals(2, outcome.findings().size());
+        assertLocated(outcome.findings().get(0), "src/test/java/example/PhaseTests.java", 20);
+        assertLocated(outcome.findings().get(1), "src/test/java/example/PhaseTests.java", 25);
+    }
+
+    @Test
+    void recognizesJavaUnicodeCommentDelimitersWithCrLfLineEndings() throws IOException {
+        testSource("org/junit/jupiter/api/Test.java", "package org.junit.jupiter.api; public @interface Test {}");
+        testSource("example/PhaseTests.java", """
+                package example;
+                import org.junit.jupiter.api.Test;
+                class PhaseTests {
+                    @Test void combined() {
+                        COMMENT Given
+                        int before = 1;
+                        COMMENT When・Then
+                        if (before != 1) throw new AssertionError();
+                    }
+                }
+                """.replace("COMMENT", "\\u002f\\u002f").replace("\n", "\r\n"));
+
+        CheckResult outcome = result(GIVEN_WHEN_THEN);
+
+        assertEquals("PASS", outcome.status(), outcome.toString());
+    }
+
+    @Test
+    void distinguishesMockMvcCallsFromTesterSetupAndUnrelatedMethods() throws IOException {
+        testSource("org/springframework/test/web/servlet/MockMvc.java", """
+                package org.springframework.test.web.servlet;
+                public final class MockMvc {
+                    public Object perform(Object request) { return request; }
+                }
+                """);
+        testSource("org/springframework/test/web/servlet/assertj/MockMvcTester.java", """
+                package org.springframework.test.web.servlet.assertj;
+                import org.springframework.test.web.servlet.MockMvc;
+                public final class MockMvcTester {
+                    public static MockMvcTester create(MockMvc mvc) { return new MockMvcTester(); }
+                }
+                """);
+        testSource("example/ControllerTests.java", """
+                package example;
+                import java.util.function.Function;
+                import org.springframework.test.web.servlet.MockMvc;
+                import org.springframework.test.web.servlet.assertj.MockMvcTester;
+                class ControllerTests {
+                    void calls(MockMvc mvc) {
+                        MockMvcTester tester = MockMvcTester.create(mvc);
+                        perform("unrelated");
+                        mvc.perform("request");
+                        Function<Object, Object> direct = mvc::perform;
+                    }
+                    Object perform(Object request) { return request; }
+                }
+                """);
+
+        CheckResult outcome = result(USE_MOCKMVC_TESTER);
+
+        assertEquals("FAIL", outcome.status());
+        assertEquals(2, outcome.findings().size());
+        assertLocated(outcome.findings().get(0), "src/test/java/example/ControllerTests.java", 9);
+        assertLocated(outcome.findings().get(1), "src/test/java/example/ControllerTests.java", 10);
+    }
+
+    @Test
+    void acceptsDataJdbcSqlWithExplicitAndImplicitClasspathResources() throws IOException {
+        sqlAnnotations();
+        testSource("example/RepositoryTests.java", """
+                package example;
+                import org.springframework.boot.test.autoconfigure.data.jdbc.DataJdbcTest;
+                import org.springframework.test.context.jdbc.Sql;
+                @DataJdbcTest
+                @Sql
+                @Sql(scripts = {"relative.sql", "/schema.sql", "classpath:/tables.sql"})
+                class RepositoryTests {
+                    @Sql void saves() {}
+                    @Sql(statements = "INSERT INTO events VALUES (1)") void loads() {}
+                }
+                """);
+        for (String script : List.of("example/RepositoryTests.sql", "example/RepositoryTests.saves.sql",
+                "example/relative.sql", "schema.sql", "tables.sql")) {
+            write("fixtures/" + script, "SELECT 1;");
+        }
+
+        CheckResult outcome = result(DATA_JDBC_SQL, Map.of("testing.resourceRoots", "fixtures"));
+
+        assertEquals("PASS", outcome.status(), outcome.toString());
+    }
+
+    @Test
+    void resolvesComposedSqlRelativeToTheTestPackage() throws IOException {
+        sqlAnnotations();
+        testSource("shared/RepositorySlice.java", """
+                package shared;
+                import org.springframework.boot.data.jdbc.test.autoconfigure.DataJdbcTest;
+                import org.springframework.test.context.jdbc.Sql;
+                @DataJdbcTest @Sql("data.sql")
+                public @interface RepositorySlice {}
+                """);
+        testSource("example/RepositoryTests.java", """
+                package example;
+                import shared.RepositorySlice;
+                @RepositorySlice class RepositoryTests {}
+                """);
+        write("src/main/resources/example/data.sql", "INSERT INTO events VALUES (1);");
+
+        CheckResult outcome = result(DATA_JDBC_SQL);
+
+        assertEquals("PASS", outcome.status(), outcome.toString());
+    }
+
+    @Test
+    void reportsMissingResourcesAndInlineDdlInComposedDataJdbcTests() throws IOException {
+        sqlAnnotations();
+        testSource("example/RepositoryTests.java", """
+                package example;
+                import org.springframework.boot.data.jdbc.test.autoconfigure.DataJdbcTest;
+                import org.springframework.test.context.jdbc.Sql;
+                import org.springframework.test.context.jdbc.SqlGroup;
+                @DataJdbcTest @interface RepositorySlice {}
+                @RepositorySlice class RepositoryTests {
+                    @SqlGroup({@Sql("/missing.sql"), @Sql("/missing.sql"), @Sql(statements = "-- setup\\nDROP TABLE events")})
+                    void loads() {}
+                }
+                class OtherTests {
+                    @Sql("/other.sql") void ignored() {}
+                }
+                """);
+
+        CheckResult outcome = result(DATA_JDBC_SQL);
+
+        assertEquals("FAIL", outcome.status(), outcome.toString());
+        assertEquals(3, outcome.findings().size());
+        for (CheckResult.Finding finding : outcome.findings()) {
+            assertLocated(finding, "src/test/java/example/RepositoryTests.java", 7);
+        }
+        List<String> messages = outcome.findings().stream().map(CheckResult.Finding::message).toList();
+        assertTrue(messages.stream().anyMatch(message -> message.contains("/missing.sql")));
+        assertTrue(messages.stream().anyMatch(message -> message.contains("DROP")));
+        assertEquals(3, outcome.findings().stream().map(CheckResult.Finding::fingerprint).distinct().count());
+    }
+
+    @Test
+    void distinguishesNoTargetsFromBrokenTypeResolution() throws IOException {
+        assertTrue(results(Map.of()).stream().allMatch(result -> result.status().equals("SKIPPED")));
+
+        sqlAnnotations();
+        testSource("example/Helper.java", """
+                package example;
+                import org.springframework.boot.data.jdbc.test.autoconfigure.DataJdbcTest;
+                import org.springframework.test.context.jdbc.Sql;
+                @DataJdbcTest class Helper { void noFixtures() {} }
+                class Other { @Sql("/irrelevant.sql") void helper() {} }
+                """);
+        assertEquals("SKIPPED", result(GIVEN_WHEN_THEN).status());
+        assertEquals("SKIPPED", result(DATA_JDBC_SQL).status());
+        assertEquals("PASS", result(NO_INJECT_MOCKS).status());
+        assertEquals("PASS", result(USE_MOCKMVC_TESTER).status());
+
+        testSource("example/Broken.java", "package example; class Broken { Missing dependency; }");
+        assertTrue(results(Map.of()).stream().allMatch(result -> result.status().equals("ERROR")));
+    }
+
+    private static void assertLocated(CheckResult.Finding finding, String file, int line) {
+        assertEquals(file, finding.file());
+        assertEquals(line, finding.line());
+        assertTrue(finding.column() > 0);
+        assertNotNull(finding.target());
+        assertNotNull(finding.fingerprint());
+    }
+
+    private void sqlAnnotations() throws IOException {
+        for (String boot : List.of("org.springframework.boot.test.autoconfigure.data.jdbc",
+                "org.springframework.boot.data.jdbc.test.autoconfigure")) {
+            testSource(boot.replace('.', '/') + "/DataJdbcTest.java", "package " + boot + "; public @interface DataJdbcTest {}");
+        }
+        testSource("org/springframework/test/context/jdbc/Sql.java", """
+                package org.springframework.test.context.jdbc;
+                import java.lang.annotation.Repeatable;
+                @Repeatable(SqlGroup.class)
+                public @interface Sql {
+                    String[] value() default {};
+                    String[] scripts() default {};
+                    String[] statements() default {};
+                }
+                """);
+        testSource("org/springframework/test/context/jdbc/SqlGroup.java", """
+                package org.springframework.test.context.jdbc;
+                public @interface SqlGroup { Sql[] value(); }
+                """);
+    }
+
+    private CheckResult result(String rule) {
+        return result(rule, Map.of());
+    }
+
+    private CheckResult result(String rule, Map<String, String> settings) {
+        return results(settings).stream().filter(result -> result.rule().id().equals(rule)).findFirst().orElseThrow();
+    }
+
+    private List<CheckResult> results(Map<String, String> settings) {
+        StaticRuleSet.JavaInput javaInput = new StaticRuleSet.JavaInput(UTF_8, List.of(
+                new StaticRuleSet.SourceSet(mainSources, List.of()), new StaticRuleSet.SourceSet(testSources, List.of())));
+        return TestingRules.SET.evaluate(new StaticRuleSet.Inputs(base, base.resolve("target/classes"), List.of(),
+                List.of(), "example", () -> javaInput, settings), Set.of());
+    }
+
+    private void testSource(String name, String body) throws IOException {
+        testSources.add(write("src/test/java/" + name, body));
+    }
+
+    private Path write(String name, String body) throws IOException {
+        Path path = base.resolve(name);
+        Files.createDirectories(path.getParent());
+        return Files.writeString(path, body);
+    }
+}

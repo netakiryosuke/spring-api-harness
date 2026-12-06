@@ -1,5 +1,6 @@
 package io.github.netakiryosuke.harness.rules;
 
+import io.github.netakiryosuke.harness.rules.java.JavaAnalysis;
 
 import java.io.IOException;
 import java.nio.charset.Charset;
@@ -21,11 +22,25 @@ public record StaticRuleSet(String name, List<Rule> rules, Set<Rule> disableable
     }
 
     public record Inputs(Path base, Path output, List<Path> roots, List<Path> sources, String basePackage,
-                         Callable<JavaInput> javaInput) {}
+                         Callable<JavaInput> javaInput, Map<String, String> settings, JavaAnalysis analysis) {
+        public Inputs(Path base, Path output, List<Path> roots, List<Path> sources, String basePackage,
+                      Callable<JavaInput> javaInput) {
+            this(base, output, roots, sources, basePackage, javaInput, Map.of(), null);
+        }
+
+        public Inputs(Path base, Path output, List<Path> roots, List<Path> sources, String basePackage,
+                      Callable<JavaInput> javaInput, Map<String, String> settings) {
+            this(base, output, roots, sources, basePackage, javaInput, Map.copyOf(settings), null);
+        }
+    }
 
     public record JavaInput(Charset encoding, List<SourceSet> sourceSets) {}
 
-    public record SourceSet(List<Path> files, List<String> languageOptions) {}
+    public record SourceSet(List<Path> files, List<String> languageOptions, List<Path> classpath) {
+        public SourceSet(List<Path> files, List<String> languageOptions) {
+            this(files, languageOptions, List.of());
+        }
+    }
 
     @FunctionalInterface
     public interface Evaluator {
