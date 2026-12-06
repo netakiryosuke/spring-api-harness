@@ -2,9 +2,9 @@
 
 ## Javaに直接書いたSQLを検査する
 
-アプリのプラグインの `executions` に次を追加し、SQLFluff 4.5.0のPythonを指定して `./mvnw verify` を実行する。`check-java-sql` はモジュールのコンパイル用クラスパスとJDKのコンパイラAPIで呼び出し先・アノテーションの型を解決する。ファイル一覧の指定は不要。処理対象はmainのJavaソースで、テストとビルドディレクトリ内の生成ソースは除く。[JDKコンパイラAPI](https://docs.oracle.com/en/java/javase/25/docs/api/jdk.compiler/com/sun/source/util/JavacTask.html)
+アプリのプラグインの `executions` に次を追加し、`./mvnw verify` を実行する。`check-java-sql` はモジュールのコンパイル用クラスパスとJDKのコンパイラAPIで呼び出し先・アノテーションの型を解決する。ファイル一覧の指定は不要。処理対象はmainのJavaソースで、テストとビルドディレクトリ内の生成ソースは除く。[JDKコンパイラAPI](https://docs.oracle.com/en/java/javase/25/docs/api/jdk.compiler/com/sun/source/util/JavacTask.html)
 
-Pythonの指定は公開版 `0.1.0` の手順。開発ブランチでは、同じexecutionをPOMに設定してMavenに解析器を取得させる方式を試している。[同梱版の検証手順](#sqlfluff同梱版の動作確認)
+公開版 `0.2.0` はOS別ZIPを取得するが、CentralにはそのZIPが含まれていない。SQLFluff 4.5.0を既に導入している場合は `-Dharness.python=<Pythonの絶対パス>` を明示する。[開発版の自動取得](#sqlランタイムの自動取得)
 
 ```xml
 <execution>
@@ -87,25 +87,22 @@ OpenAPIは任意。API仕様書をクライアント生成や利用者向けの�
 </execution>
 ```
 
-- SQLは専用のPython環境に `pip install sqlfluff==4.5.0` で導入し、`-Dharness.python=<Python実行ファイルの絶対パス>` を渡す。方言を明示する。必要ならexecutionの `<resourceRules><resourceRule>sqlfluff.CP01</resourceRule></resourceRules>` のように絞れる。生のSQLファイルを対象にしており、構文解析不能やインライン設定の変更はERRORになる。[SQLFluffの規約](https://docs.sqlfluff.com/en/stable/reference/rules/)
+- SQLの方言は明示する。公開版 `0.2.0` を使う場合は、SQLFluff 4.5.0を導入したPythonを `-Dharness.python=<Python実行ファイルの絶対パス>` で指定する。開発版は対応環境で自動取得できる。必要ならexecutionの `<resourceRules><resourceRule>sqlfluff.CP01</resourceRule></resourceRules>` のように絞れる。生のSQLファイルを対象にしており、構文解析不能やインライン設定の変更はERRORになる。[SQLFluffの規約](https://docs.sqlfluff.com/en/stable/reference/rules/)
 - OpenAPIはNode.jsと `npm install --prefix <ツール用ディレクトリ> --ignore-scripts @stoplight/spectral-cli@6.17.1` で準備する。`-Dharness.spectralPackage=<ツール用ディレクトリ>/node_modules/@stoplight/spectral-cli/package.json` に絶対パスを渡す。OpenAPI 3.0・3.1の単一JSON/YAML文書について、Spectralの標準規約で各操作のoperationIdを確認する。スキーマや参照解決の失敗はERROR。外部ファイル・URL参照は検査対象外としてERRORを返す。実装との一致は将来の契約テストで扱う。[Spectral](https://github.com/stoplightio/spectral)
 - 利用側の `./mvnw verify` から起動し、`target/spring-api-harness/sql.sarif` と `openapi.sarif` を生成する。OpenAPIの個別承認は依存差分と同じ台帳でレビューする。別の操作に承認が波及しないよう、指紋には対象ファイルの内容も含めている。改行コード以外の編集では再承認が必要になる。
 - 実ツールを使う回帰試験はプラグインをローカルにインストール後、Linuxで `python3 scripts/test-resources.py <Python実行ファイル> <Spectralのpackage.json>` から実行できる。通常のJava試験とは独立したCIジョブでも実行する。利用側で再現環境を固定する場合はPythonとNode.jsの推移依存もロックする。
 
-## SQLFluff同梱版の動作確認
+## SQLランタイムの自動取得
 
-開発版の `check-java-sql` とSQL用の `check-resources` は、OS・CPUに合わせてプラグインと同じ座標・版のZIP（例 `sqlfluff-linux-x86_64` classifier）をMavenのプラグインリポジトリから解決する。ZIPは通常のMavenローカルリポジトリにキャッシュされる。実行ごとにモジュールのビルドディレクトリ内に展開し、終了時に片付ける。既存の `harness.python` を明示すれば、指定したPythonでSQLFluff 4.5.0を実行する。
+開発版では、SQLを検査する最初のオンライン実行時に、CPython 3.12.16をAstralのGitHub Releasesから、SQLFluff 4.5.0と依存wheelをPyPIから直接取得する。CPythonは展開前にSHA-256を照合する。wheelは固定した版とSHA-256に一致するものをpipで導入する。対応環境はLinux x86-64（glibc）、Windows x86-64、macOS ARM64。展開にはOSの `tar` を使用し、GNU tarでは `gzip` も必要となる。[Astralの固定リリース](https://github.com/astral-sh/python-build-standalone/releases/tag/20261201)・[wheelの固定定義](../src/main/resources/io/github/netakiryosuke/harness/sql-requirements.lock)
 
-以下は**ハーネス開発者向け**の再現手順。LinuxではJDK 25の `JAVA_HOME` とPython 3.12を用意し、ハーネスのルートで実行する。
+通常はモジュールの `target/spring-api-harness/sql-runtime/` へ配置する。初回取得後は同じビルドディレクトリからオフラインでも検査できる。`clean` や新しいCIランナーでは取得が再度必要になる。未取得のオフライン実行や通信・導入の失敗はERRORになる。自動取得に未対応の環境や取得先に接続できない環境でも、既存のSQLFluff 4.5.0を `harness.python` で指定できる。
+
+ハーネス開発者はJDK 25の `JAVA_HOME` と試験用のPython 3.12以降を用意し、次のコマンドで確認する。試験ドライバーはプラグインとPOMを一時リポジトリに置き、空のMavenキャッシュとPythonのないPATHでSpring Bootアプリを検査する。Java規約だけの実行では自動取得が発生しないこと、取得前のオフライン実行はERRORになること、取得後はSQLファイルとJdbcClientでPASS・FAIL・ERRORを判定できることを確認する。[検証スクリプト](../scripts/sql-runtime/smoke.py)
 
 ```sh
-python3 -m venv target/sql-builder
-target/sql-builder/bin/python -m pip install -r scripts/sql-runtime/requirements.txt
-target/sql-builder/bin/python scripts/sql-runtime/build.py
 ./mvnw -B -ntp verify
-python3 scripts/sql-runtime/smoke.py target/sql-runtimes/sqlfluff-linux-x86_64.zip
+python3 scripts/sql-runtime/smoke.py
 ```
 
-試験はプラグインとZIPを一時的なファイルリポジトリに配置する。別のSpring Bootアプリに空のMavenキャッシュを割り当て、利用側のPATHからPythonを外してMaven Wrapperを起動する。Java規約だけのビルドではZIPを取得せず、初回取得前のオフラインSQL検査はERRORになる。取得後はオフラインでSQLファイル・`JdbcClient` のテキストブロックのPASS、FAIL、構文エラーとSARIFを検証する。[検証スクリプト](../scripts/sql-runtime/smoke.py)
-
-試作ZIPはMaven Central未公開。次版を公開する前に、対応OS・CPUとLinuxの互換条件、推移依存・CPythonの版固定と再配布ライセンスを確認する。そのうえで、各環境で試験を通ったZIPをプラグインと同じデプロイに添付・署名する処理を公開ワークフローに追加する。
+自動取得に対応した公開版を利用者と同じ条件で検証するには、`python3 scripts/sql-runtime/smoke.py --central <公開版>` を実行する。[公開手順](releasing.md)

@@ -6,13 +6,13 @@ A Maven plugin that checks Spring Boot API conventions during a build. Developer
 
 ## Use it in your project
 
-1. **Add the plugin to your application POM.** Put this entry under `build/plugins`. Maven downloads version `0.1.0` from Maven Central. The `check` goal runs the default Java rule set during `verify`. [Published artifact](https://central.sonatype.com/artifact/io.github.netakiryosuke/spring-api-harness-maven-plugin/0.1.0)
+1. **Add the plugin to your application POM.** Put this entry under `build/plugins`. Maven downloads version `0.2.0` from Maven Central. The `check` goal runs the default Java rule set during `verify`. [Published artifact](https://central.sonatype.com/artifact/io.github.netakiryosuke/spring-api-harness-maven-plugin/0.2.0)
 
    ```xml
    <plugin>
      <groupId>io.github.netakiryosuke</groupId>
      <artifactId>spring-api-harness-maven-plugin</artifactId>
-     <version>0.1.0</version>
+     <version>0.2.0</version>
      <executions>
        <execution>
          <goals>
@@ -61,21 +61,13 @@ For standalone SQL files, use the following execution. You can enable either exe
 </execution>
 ```
 
-Published version `0.1.0` requires a Python environment with SQLFluff 4.5.0. An unreleased prototype lets Maven fetch the analyzer when a SQL goal runs. [Bundled runtime trial](docs/resource-checks.md#sqlfluff同梱版の動作確認)
-
-For `0.1.0` on Linux or macOS, you can share one environment across projects.
+Version `0.2.0` on Central is missing the platform-specific SQLFluff ZIPs. Both SQL goals report an artifact resolution error before examining SQL. If you already have SQLFluff 4.5.0, point the plugin at its Python interpreter. The Java-only `check` goal works independently. [Published files](https://repo.maven.apache.org/maven2/io/github/netakiryosuke/spring-api-harness-maven-plugin/0.2.0/)
 
 ```sh
-sql_env="$HOME/.cache/spring-api-harness/sqlfluff-4.5.0"
-python3 -m venv "$sql_env"
-"$sql_env/bin/python" -m pip install sqlfluff==4.5.0
+./mvnw verify -Dharness.python=/absolute/path/to/python
 ```
 
-Run the check from your application root. If the virtual environment is active in your shell, `./mvnw verify` also works. On Windows, use `mvnw.cmd` and the environment's `Scripts\python.exe`.
-
-```sh
-./mvnw verify "-Dharness.python=$HOME/.cache/spring-api-harness/sqlfluff-4.5.0/bin/python"
-```
+The development version downloads pinned CPython and SQLFluff releases when a configured SQL goal first needs them. It stores them in the application's build directory. On supported platforms, the same POM configuration works without a preinstalled Python or a virtual environment. The first run needs access to GitHub Releases and PyPI. [SQL runtime setup](docs/resource-checks.md#sqlランタイムの自動取得)
 
 For example, `select a.id FROM accounts AS a;` fails both CP01 (lowercase keyword) and AL06 (one-character table alias). `SELECT accounts.id FROM accounts;` passes both. AL06 checks length, so `accounts AS acc` also passes. The report is in `target/spring-api-harness/sql.sarif`. OpenAPI is a separate opt-in check for projects that maintain a specification. [SQL and OpenAPI configuration](docs/resource-checks.md)
 
@@ -91,12 +83,12 @@ For example, `select a.id FROM accounts AS a;` fails both CP01 (lowercase keywor
 
 To review the checks in source, start with the rule definitions. Each entry documents its scope and points to its implementation. The SQL and OpenAPI settings live alongside the plugin. [Rule.java](src/main/java/io/github/netakiryosuke/harness/Rule.java) · [SQLFluff settings](src/main/resources/io/github/netakiryosuke/harness/sql.py) · [Spectral ruleset](src/main/resources/io/github/netakiryosuke/harness/openapi.cjs)
 
-From the application root, run `./mvnw io.github.netakiryosuke:spring-api-harness-maven-plugin:0.1.0:catalog` to generate `target/spring-api-harness/catalog.md`. It lists each available rule’s ID, revision, remediation and waiver policy for your project.
+From the application root, run `./mvnw io.github.netakiryosuke:spring-api-harness-maven-plugin:0.2.0:catalog` to generate `target/spring-api-harness/catalog.md`. It lists each available rule’s ID, revision, remediation and waiver policy for your project.
 
 Run `check-diff` once at the application repository root, with both commits available locally.
 
 ```sh
-./mvnw -N io.github.netakiryosuke:spring-api-harness-maven-plugin:0.1.0:check-diff \
+./mvnw -N io.github.netakiryosuke:spring-api-harness-maven-plugin:0.2.0:check-diff \
   "-Dharness.base=$BASE_SHA" "-Dharness.head=$HEAD_SHA"
 ```
 
@@ -107,7 +99,7 @@ An unresolved blocking finding (`FAIL`) or an analysis error (`ERROR`) fails the
 | Where | What a green build tells you |
 | --- | --- |
 | This repository's [verify workflow](.github/workflows/verify.yml) | The plugin builds and passes its tests. Maven Invoker runs four sample consumer projects in [src/it](src/it), including one expected to fail. A separate job runs real SQLFluff and Spectral against valid and invalid inputs and checks the exit codes and SARIF. On PRs, the workflow also applies the dependency check to this repository's own changes. |
-| Your application's CI | The goals you configure run against your own project. Run the same application `./mvnw verify` command as locally. Provision SQLFluff when SQL is enabled. The optional dependency-diff action takes the PR base and head SHAs. [Consumer workflow example](docs/ci-governance.md#consumer-workflow-example) |
+| Your application's CI | The goals you configure run against your own project. Run the same application `./mvnw verify` command as locally. SQL setup depends on the plugin version as described above. The optional dependency-diff action takes the PR base and head SHAs. [Consumer workflow example](docs/ci-governance.md#consumer-workflow-example) |
 | This repository's release workflow | Pushing `v0.1.0` requests approval to publish Maven version `0.1.0`. Once the required reviewer approves the deployment to the `Release` environment, the job tests, signs and publishes that version. Success means Maven Central confirmed publication. [Release setup](docs/releasing.md) |
 
 `src/it` contains integration-test inputs for plugin maintainers. The [resource test script](scripts/test-resources.py) creates its SQL and OpenAPI inputs in a temporary consumer project. Applications only need their own POM configuration, files and selected tools.

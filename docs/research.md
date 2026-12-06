@@ -73,4 +73,14 @@ Linux x86-64で、既存の検証例から取り出したSQLと境界例を合�
 
 各バージョンが列挙する標準の規約IDはSQLFluffが79、sqruffが78。SQLFluffだけにあるTQ01は、T-SQLのストアドプロシージャ名の `SP_` 接頭辞を調べる。方言は28対27で、sqruffの一覧にSOQLがない。規約IDの一致は全SQL入力での判定一致を保証しない。[SQLFluff 4.5.0](https://github.com/sqlfluff/sqlfluff/tree/4.5.0)・[sqruff 0.44.0](https://github.com/quarylabs/sqruff/tree/v0.44.0)
 
-既存のLint結果を維持するならSQLFluff同梱を第一候補とする。上記は解析器単体の試験結果。製品化時はSQLを有効にした場合だけ該当OS・CPUの配布物をMavenで解決し、利用側の `target/` に展開する。Windows・macOSを含む対応環境で、Pythonの事前導入なしに両方のSQLゴールが動くこと、既存のSARIF・ゲート判定・ユーザーのホームディレクトリに専用環境を作らない条件を満たすことを確認する。
+### 提供元から取得する方式の試作
+
+利用側はPOMにSQL検査を設定し、`./mvnw verify` を実行する。CentralのプラグインJARには検査アダプターと取得する版・SHA-256を記す。SQL検査を有効にした場合だけ、ハーネスが利用側のマシンでCPythonをAstralの公式リリースから、SQLFluffと依存をPyPIから取得する。ハーネスの公開物にPython、DLL、wheelを添付したり、当リポジトリにミラーしたりする構成は含めない。ZIPを再配布する際のWindows CRTなどの追加条件は、元の配布元が提供したものを利用側が直接取得する設計と区別して評価する。初回のGitHub ReleasesとPyPIへの通信は、この方式の導入条件となる。[Astralの公開リリース](https://github.com/astral-sh/python-build-standalone/releases/tag/20261201)・[pipのハッシュ検証](https://pip.pypa.io/en/stable/topics/secure-installs/)・[Centralの公開者規約](https://central.sonatype.org/publish/producer-terms/)
+
+- CPython 3.12.16（Astral `20261201`）のLinux x86-64、Windows x86-64、macOS ARM64のアーカイブを元の配布元から取得し、公開SHA-256と一致すること、ライセンス文書を含むことを確認した。SQLFluff 4.5.0と推移依存のバージョンを固定し、PyPIが提示するハッシュに一致するwheelだけで導入した。LinuxとWindowsで実行し、macOS ARM64は必要な15個のwheelの取得まで確認した。
+- Ubuntu 22.04（glibc 2.35）のコンテナとWindows x64で、取得したランタイムと既存のアダプターを使い、準拠SQLとCP01・AL06の違反を確認した。Ubuntuでは構文エラーも確認した。
+- ローカルのMavenプラグイン試作では、LinuxとWindows x64でPythonをPATHから外し、利用側POMに `harness.python` を設定せずに、SQLファイルと `JdbcClient` の検査が成功した。Linuxは空のMavenキャッシュから実行した。初回の取得後、Linuxはオフラインで両方の規約違反とJava内SQLの構文エラー、WindowsはオフラインでJava内SQLの規約違反を検出した。試作JARに第三者のバイナリやwheelは含まれていなかった。
+
+製品化では、展開時のパスとリンクの検証、取得失敗時の後片付け、更新や並列実行で途中状態を再利用しないこと、オフラインと `clean` を含むキャッシュの挙動を確かめる。試作はOSの `tar` を使用した。対応環境でそのまま利用できることを確認するか、JVM内で扱える既存ライブラリを選ぶ。マクロな配布条件として、Centralにはプラグインのみ、第三者配布物の取得は利用側、展開先はビルド領域から始める。WindowsとmacOSを含む利用側ビルドの確認は、取得元と配布物の内容をレビューした後に行う。
+
+同梱案の試作ではMavenのclassifier付きZIPを使用した。同じバイナリをJARのリソースとして収録する場合も、配布するコンポーネントごとの条件を満たす必要がある。CPython、PyInstaller、各パッケージには、それぞれ条件に沿って配布できる手段がある。今回のWindows版はCRTを含め、公開用の最終ファイルと条件の対応を確認できていない。既存のSQLFluffの判定とPOM設定による導入を維持する案として、提供元から直接取得する方式を優先する。Centralへの接続だけで完結することを優先する場合は、同梱対象の縮小と再配布条件の確認を続ける。[同梱ZIPで確認した事項](releasing.md#sql同梱版の公開前確認)・[Maven Centralの公開者規約](https://central.sonatype.org/publish/producer-terms/)

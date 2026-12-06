@@ -4,6 +4,7 @@ import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.json.JsonMapper;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -23,7 +24,7 @@ final class ResourceAnalyzer {
     static <T> T run(Class<T> resultType, String sourceName, String content, String executable, String script, String... options)
             throws IOException, InterruptedException {
         Path temporary = Files.createTempDirectory("spring-api-harness-");
-        Path adapter = script == null ? null : temporary.resolve(script);
+        Path adapter = temporary.resolve(script);
         Path snapshot = temporary.resolve("source");
         Path output = temporary.resolve("diagnostics.json");
         Path errors = temporary.resolve("errors");
@@ -31,18 +32,16 @@ final class ResourceAnalyzer {
             Files.writeString(snapshot, content);
             List<String> command = new ArrayList<>();
             command.add(executable);
-            if (adapter != null) {
-                try (InputStream stream = ResourceAnalyzer.class.getResourceAsStream(script)) {
-                    if (stream == null) {
-                        throw new IOException("解析器のアダプターが見つかりません: " + script);
-                    }
-                    Files.copy(stream, adapter);
+            try (InputStream stream = ResourceAnalyzer.class.getResourceAsStream(script)) {
+                if (stream == null) {
+                    throw new IOException("解析器のアダプターが見つかりません: " + script);
                 }
-                if (script.equals("sql.py")) {
-                    command.add("-I");
-                }
-                command.add(adapter.toString());
+                Files.copy(stream, adapter);
             }
+            if (script.equals("sql.py")) {
+                command.addAll(List.of("-I", "-B", "-X", "utf8"));
+            }
+            command.add(adapter.toString());
             command.add(snapshot.toString());
             command.addAll(List.of(options));
             Process process = new ProcessBuilder(command).directory(temporary.toFile())
@@ -52,7 +51,7 @@ final class ResourceAnalyzer {
                     throw new IOException(sourceName + ": 解析がタイムアウトしました");
                 }
                 if (process.exitValue() != 0) {
-                    throw new IOException(sourceName + ": " + Files.readString(errors).strip());
+                    throw new IOException(sourceName + ": " + new String(Files.readAllBytes(errors), StandardCharsets.UTF_8).strip());
                 }
             } finally {
                 if (process.isAlive()) {
@@ -61,10 +60,7 @@ final class ResourceAnalyzer {
             }
             return JSON.readValue(output.toFile(), resultType);
         } finally {
-            if (adapter != null) {
-                Files.deleteIfExists(adapter);
-            }
-            for (Path generated : List.of(snapshot, output, errors, temporary)) {
+            for (Path generated : List.of(adapter, snapshot, output, errors, temporary)) {
                 Files.deleteIfExists(generated);
             }
         }

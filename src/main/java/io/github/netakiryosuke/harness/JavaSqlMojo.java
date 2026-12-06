@@ -53,10 +53,9 @@ public final class JavaSqlMojo extends SqlMojo {
                 errors.addAll(scan.errors());
                 count = scan.statements().size();
                 if (count > 0) {
-                    try (SqlRuntime runtime = openRuntime(build)) {
-                        for (int start = 0; start < count; start += BATCH_SIZE) {
-                            inspect(runtime, scan.statements().subList(start, Math.min(start + BATCH_SIZE, count)), findings, errors);
-                        }
+                    SqlRuntime runtime = openRuntime(build);
+                    for (int start = 0; start < count; start += BATCH_SIZE) {
+                        inspect(runtime, scan.statements().subList(start, Math.min(start + BATCH_SIZE, count)), findings, errors);
                     }
                 }
             }

@@ -1,0 +1,51 @@
+name: Test upstream SQL setup
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: corretto
+          java-version: '25'
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - if: runner.os != 'Windows'
+        run: ./mvnw -B -ntp -DskipTests -Dinvoker.skip package
+      - if: runner.os == 'Windows'
+        run: .\mvnw.cmd -B -ntp "-DskipTests" "-Dinvoker.skip" package
+      - name: Run the consumer with no Python on PATH
+        shell: bash
+        run: python scripts/sql-runtime/smoke.py
+
+  verify-bundle:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: corretto
+          java-version: '25'
+      - name: Verify the Central bundle contains only the plugin artifacts
+        run: |
+          python3 scripts/sql-runtime/test-release-bundle.py
+          version=0.0.0-rc.1
+          ./mvnw -B -ntp org.codehaus.mojo:versions-maven-plugin:2.25.3:set "-DnewVersion=$version" -DgenerateBackupPoms=false
+          ./mvnw -B -ntp -Prelease-artifacts -DskipTests -Dinvoker.skip package org.sonatype.central:central-publishing-maven-plugin:0.12.0:publish -DskipUpload=true
+          python3 scripts/sql-runtime/check-release-bundle.py "$version"
