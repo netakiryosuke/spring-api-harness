@@ -1,61 +1,22 @@
-# 規約の設計案
-
-## 実装済みの規約を読む
-
-実装済みの規約は `Rule.java` の各定数からたどれる。各規約のJavadocには何を守るための規約か、どんなコードが違反になるかを記す。実装は参照先から確認できる。各定数のID、規約版、説明、修正指針、例外の方針は、診断と `catalog` Goalがそのまま使う。SQLFluffやSpectralが実行する設定は同梱のスクリプトで確認できる。下の候補表は将来の検討に使う。[規約定義](../src/main/java/io/github/netakiryosuke/harness/Rule.java)・[SQLFluff設定](../src/main/resources/io/github/netakiryosuke/harness/sql.py)・[Spectral設定](../src/main/resources/io/github/netakiryosuke/harness/openapi.cjs)
-
-検査範囲は判定に必要な条件で表す。たとえば層間の依存方向は、依存元と禁止する依存先で定まる。具体的な境界例はfixtureで確かめる。
-
-IDEやsources JARで各規約のJavadocを読める。リポジトリから内部クラスも含むHTMLを生成するには、`./mvnw -Prelease-artifacts -Dshow=package javadoc:javadoc` を実行し、`target/reports/apidocs/io/github/netakiryosuke/harness/Rule.html` を開く。
+# 規約の保守と追加
 
 ## 規約が増えるとき
 
-現状は6件を一つのenumに置き、各Goalが担当する検査を呼び出す。承認台帳や外部診断がIDを参照するたびに全件を走査する必要はなく、起動時に作る索引で重複IDと廃止IDの再利用も検出する。一方、Java規約を追加すると共通のenumと `CheckMojo` の双方を編集する。数百規約を運用した場合のレビュー負荷や実行時間は未測定である。
+規約は、変更を一緒に読むセットのパッケージに置く。ハーネス全体で登録する単位はセット。カタログと実行は同じセット定義から規約IDを取得する。静的検査では、予定した規約に結果がちょうど1件返ることを確認する。欠落、重複、予定外の結果はERRORになる。 [組み込みセットの登録](../src/main/java/io/github/netakiryosuke/harness/rules/RuleCatalog.java)・[静的検査の結果照合](../src/main/java/io/github/netakiryosuke/harness/rules/StaticRuleSet.java)
 
-同じ解析器に規約を増やす段階で、関連する定義と実行登録を規約セット別にまとめ、カタログはその登録を列挙する。ArchUnitならモジュールのクラスを一度読み込んで複数の `ArchRule` を評価し、javacなら同じソースセットの構文木を複数の検査で共有する。標準ルールは解析器の設定にまとめる。追加時には意図した違反が規約ID付きで実際に検出されるfixtureを添える。セット分割の前後でカタログ、診断、承認指紋の互換性と、同じ入力での実行時間を比較する。
+| 追加する規約 | 編集する場所 |
+| --- | --- |
+| Javaの宣言や構文 | `rules/java/JavaRules.java` に定義と構文木を走査する処理を置く。本番とテストでそれぞれ一度解析した構文木を共有する |
+| レイヤー間の依存 | `rules/layered/LayeredRules.java` に定義と対応する `ArchRule` を置く。モジュールごとに一度読み込んだクラス集合を共有する |
+| SQLFluff・Spectralの標準規約 | `rules/sql/SqlRules.java` または `rules/openapi/OpenApiRules.java` に既存ツールのIDを登録する。標準値を変える場合はアダプターの設定を変更する |
+| POM直接依存の変更 | `rules/dependencies` に定義とPOM比較を置く |
 
-## 規約を書く場所と識別方法
+規約には、判定する条件と理由をJavadocに書く。同じ入力と目的の単純な規約は同じファイルにまとめ、独自の走査が大きくなったときに実装を分ける。たとえば `var` の検出は、Java規約セット内の `ExplicitTypeCheck` が担当する。 [Java規約](../src/main/java/io/github/netakiryosuke/harness/rules/java/JavaRules.java)・[レイヤー依存規約](../src/main/java/io/github/netakiryosuke/harness/rules/layered/LayeredRules.java)
 
-- ArchUnitではセットごとに関連する標準の `ArchRule` をまとめる。たとえば「DomainからInfrastructureへの依存を禁止」は送信元・宛先のパッケージ述語で記述し、`as()` に方針、`because()` に理由を置く。アダプターが `ClassFileImporter`、`evaluate()`、`EvaluationResult` を使用する。対象クラスや依存元・先は違反ハンドラーから取得できる範囲で渡す。自由文の解析にしか頼れない規約は例外対象にしない。[ArchUnitガイド](https://www.archunit.org/userguide/html/000_Index.html)
-- Checkstyleは標準XMLのモジュール、PMDはrulesetを維持する。ルール名と既定値を再実装せず、Checkstyleでは監査イベントからチェック、ファイル、行・列を取得する。一つのルールを異なる設定で使う場合は設定インスタンスのIDを明示する。[Checkstyle設定](https://checkstyle.org/config.html)・[PMD](https://pmd.github.io/)
-- ツールが公開する安定IDを優先し、衝突を避けるためにツール名を付ける（例 `sqlfluff.CP01`）。独自規約はセット内に意味のある固定キーを一つ定義する（例 `layered.domain-dependency`）。クラス名・フィールド名はリファクタリングで変わり、説明文は翻訳で変わる。独自アノテーションは検出を自動化できるがJava以外の規約に効かない。初期はセット内の「固定キーとArchRule」の対応で足りる。旧IDを再利用せず、意味が変わるときは規約版を上げる。
-- 一件の違反は、規約ID・版、モジュール、正規化した対象の組で識別する。例として依存辺には依存元メンバーと依存先、POM変更にはモジュールと依存座標・変更前後の値を用いる。表示用の行番号・説明文を識別の根拠にしない。同じ箇所を一意に区別できない場合は自動照合を拒む。承認は台帳を置いたリポジトリ内の相対モジュール・ファイル・違反の内容に限定し、無関係なコミットが進んでも再利用する。
-- カタログは有効化に使う同じセットを列挙し、ArchUnitの `getDescription()`、既存チェックのID・設定、共通既定値からID、説明、方式、対象、設定、重大度、例外可否、修正指針を出す。標準データで足りない項目だけセット定義に補う。Javadocはランタイムで取得できずXMLにも適用できないため生成の前提にしない。固定順・UTF-8で出力し、重複IDや実行不能な定義は生成時にもエラーにする。単純な規約の追加はセット定義とfixtureの変更で完結させる。
+## 追加時の確認
 
-## 候補の検証方法
+1. 安定した規約IDと版を決める。既存ツールにIDがあれば、`sqlfluff.CP01` のようにツール名を付ける。廃止済みのIDは再利用しない。
+2. セット内に規約と実装を登録し、準拠例・違反例をテストする。SQLファイルとJava内SQLは同じSQL規約を使う。SQLFluffで実行された規約の選択が登録と一致することも確かめる。
+3. `./mvnw verify` を実行し、カタログの規約ID、SARIFの診断位置、承認指紋、終了コードを確認する。意味を維持した移動では、既存の規約IDと版を維持する。
 
-難度は「低＝標準規約やファイル照合」「中＝設定・型情報・fixtureが必要」「高＝実行時の振る舞いやプロジェクト固有の意味を扱う」を目安とする。採用時期は提案である。
-
-| 候補 | 検証方法 | 限界・誤検知と難度 |
-| --- | --- | --- |
-| Domainから他層への依存方向（MVP） | ArchUnitで同じベースパッケージ内の指定した層への型参照を検査 | 中。対象外のパッケージへの参照や、リフレクションやDIで動的に選ぶ実装は判定しない |
-| 全層の依存方向、層の飛び越し | 許可する送信元・先の表を規約セットに置きArchUnitで照合 | 中。DTOや起動時の構成クラスの扱いは設計ごとに異なる |
-| 循環、モジュール境界 | ArchUnitのslice・cycle、Modulith採用時はモジュール検証 | 中～高。パッケージ境界とリアクター境界の違い、複数出力の同時解析が必要 |
-| パッケージ構成・公開範囲 | パッケージ・アクセス修飾子・参照元の検査 | 中。新しい機能パッケージを自動で誤分類しない仕組みが必要 |
-| Entityはclass、Value Objectはrecord | 設定した役割別パッケージ／既存のマーカーから対象を選び、型種別を検査 | 中。対象を特定する合意が先。Entityでinterface・record・enum等を除外。VOの意味や深い不変性は保証できない |
-| Domain Service、Entity、VOの配置 | 役割マーカーとパッケージの組を検査 | 中。パッケージだけで役割を識別すると、誤配置そのものを見落とす |
-| Repositoryはinterface、実装はInfrastructure | 役割を特定してinterface判定、実装型の配置を照合 | 中。利用側でSpring Data生成実装や複数アダプターを許すかで結果が変わる |
-| Domainから外部技術への依存（候補） | プロジェクトが境界を設けたい技術と禁止する参照を定め、別の規約として検査 | 中。採用する永続化方式やモデルの配置に依存する。層間の依存方向だけからこの方針は決まらない |
-| VO不変条件、Bean Validation・コンストラクタ・独自検証 | 構造はAST、値の境界と生成経路は振る舞いテスト | 高。注釈の存在は検証が実行された証拠にならない。制約内容はドメインレビュー |
-| setter、ファクトリ、イミュータビリティ | 公開setter・コンストラクタ、非finalフィールドは構造検査。可変コレクション等はテスト | 中～高。setter風でない変更メソッド、内部参照の流出は命名だけで判別できない |
-| ApplicationServiceとユースケースの対応・粒度 | 宣言済みユースケースIDの対応を照合。振る舞いは受け入れテスト | 高。一意性と欠落は機械で検出可能。粒度や業務上の妥当性はAI補助と人間レビュー |
-| トランザクション境界、Service間依存 | 注釈の配置・型参照は静的検査、実トランザクションは統合テスト | 中～高。代理呼び出し、自己呼び出し、プログラムによる境界を考慮 |
-| レイヤー別DTO、Request/Responseの配置・型 | メソッド境界と型のパッケージ・形状を検査。Application DTOの禁止はセットで選択 | 中。外部型や共有値、単なる末尾名をDTOと誤認し得る |
-| Controller名とHTTPメソッド | Springのマッピングを解決してメソッド名を比較。実行時マッピングもfixtureにする | 中～高。合成注釈、複数HTTPメソッド、同一Controllerの同型引数による衝突時の命名が未決 |
-| 入力検証、HTTPステータス、RFC 9457 | MockMvcで無効入力を送り、ステータス、content type、ProblemDetail本文を確認 | 中。必須項目は仕様とアプリ契約を区別。例外ハンドラーの注釈だけで返却内容は決まらない。[RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) |
-| OpenAPIと実装の一致 | Spectralで仕様をlintし、契約テストで実レスポンスを照合 | 高。仕様単独のlintでは実装との一致は確認できない |
-| DAO利用条件、永続化方式 | 配置・依存は静的検査、関係の意味とDAOの必要性は設計レビュー | 高。SQLとドメインの対応にプロジェクト固有の判断が必要 |
-| SQL予約語の大文字、1文字の表別名 | SQLFluffのCP01にupper、AL06の最短長に2を設定 | 低～中。AL06の対象は表別名。列別名まで含めるかは要決定。方言とテンプレートを指定。[SQLFluff rules](https://docs.sqlfluff.com/en/stable/reference/rules/) |
-| SELECT *、JOIN | SQLFluffの方言別構文木で判定し、標準規約の検出範囲をfixtureで確認 | 中。件数集計、EXISTS、JOINの種類・結合順の方針を明確化 |
-| SQLファイル、DBマイグレーション配置・命名 | リソースパス、版番号、重複、命名パターンを検査 | 低～中。Flyway等の採用有無と設定したフォルダを基準にする |
-| Javaに埋め込まれたSQL | 定数文字列・テキストブロックのみ抽出し位置を対応付ける | 高。動的SQLの再構成は困難。パーサー未対応を準拠扱いしない |
-| コメント原則禁止 | コメントトークンを取得し、ライセンス、許可Javadoc等を識別 | 中。文字列中のURLやコメント記号は対象外。必要な説明かは意味判断を伴う |
-| `var` の原則禁止 | JDKコンパイラの型解決前の構文木で宣言を検査し、違反ごとに台帳と照合 | PMDのUseExplicitTypesはラムダ引数の `var` を許す。ここでは明示した `(var x) ->` も検査し、型省略の `x ->` は許容する。Java 8で型名として使う `var` は対象外。[PMDの標準規約](https://docs.pmd-code.org/latest/pmd_rules_java_codestyle.html#useexplicittypes) |
-| フィールド注入、Optional、null | 注入種別と構文はArchUnit/Checkstyle/PMD、null経路は型解析とテスト | 中～高。戻り値の設計やnull許容の妥当性は人間が判断 |
-| フォーマット | Spotlessのcheck、明示的なapply | 低。改行、フォーマッタ・JDKの版を固定 |
-| 直接依存の追加・削除・版変更（MVP） | 同じモジュールのPOM要素を正規化しGitの2ツリー間で比較 | 中。書式差は除外。親、プロファイル、BOM、推移依存の解決結果には別の検証が必要 |
-| Java・Boot・親・BOM・プラグイン変更 | POMの対象カテゴリ別に差分を検出。解決後の比較は追加段階 | 中～高。共有プロパティ一つが複数依存に波及する。未対応変更はCIで要確認 |
-| Wrapper、CI、ハーネス版・設定、規約無効化 | 保護対象パスとPOMの構造差分を検査。変更前の設定で判断 | 中。親POM、.mvn、外部workflow参照も対象 |
-| Suppress、検査の除外 | 許可した抑制・対象範囲の変更を検出し規約変更としてレビュー | 高。すべての迂回の自動発見は保証できない。信頼側で入力範囲を固定する |
-
-意味的な命名やビジネスロジックの適切さは、人間のレビューで判断する。AIは判断材料を整理し、修正可能な違反を診断できる。どの方式でも検査可能な範囲を超えた「準拠」は表明しない。
+実装済みの規約一覧は、アプリから `./mvnw io.github.netakiryosuke:spring-api-harness-maven-plugin:0.2.1:catalog` を実行すると確認できる。出力先は `target/spring-api-harness/catalog.md`。 [例外の単位と承認台帳](ci-governance.md)・[規約原案](../PROMPT.md#8-実現したい規約の例)

@@ -4,7 +4,7 @@
 
 アプリのプラグインの `executions` に次を追加し、`./mvnw verify` を実行する。`check-java-sql` はモジュールのコンパイル用クラスパスとJDKのコンパイラAPIで呼び出し先・アノテーションの型を解決する。ファイル一覧の指定は不要。処理対象はmainのJavaソースで、テストとビルドディレクトリ内の生成ソースは除く。[JDKコンパイラAPI](https://docs.oracle.com/en/java/javase/25/docs/api/jdk.compiler/com/sun/source/util/JavacTask.html)
 
-公開版 `0.2.0` はOS別ZIPを取得するが、CentralにはそのZIPが含まれていない。SQLFluff 4.5.0を既に導入している場合は `-Dharness.python=<Pythonの絶対パス>` を明示する。[開発版の自動取得](#sqlランタイムの自動取得)
+公開版 `0.2.1` は、対応環境でPythonとSQLFluffを自動取得する。[SQLランタイムの自動取得](#sqlランタイムの自動取得)
 
 ```xml
 <execution>
@@ -87,14 +87,14 @@ OpenAPIは任意。API仕様書をクライアント生成や利用者向けの�
 </execution>
 ```
 
-- SQLの方言は明示する。公開版 `0.2.0` を使う場合は、SQLFluff 4.5.0を導入したPythonを `-Dharness.python=<Python実行ファイルの絶対パス>` で指定する。開発版は対応環境で自動取得できる。必要ならexecutionの `<resourceRules><resourceRule>sqlfluff.CP01</resourceRule></resourceRules>` のように絞れる。生のSQLファイルを対象にしており、構文解析不能やインライン設定の変更はERRORになる。[SQLFluffの規約](https://docs.sqlfluff.com/en/stable/reference/rules/)
+- SQLの方言は明示する。公開版 `0.2.1` は対応環境で解析器を自動取得する。必要ならexecutionの `<resourceRules><resourceRule>sqlfluff.CP01</resourceRule></resourceRules>` のように絞れる。生のSQLファイルを対象にしており、構文解析不能やインライン設定の変更はERRORになる。[SQLFluffの規約](https://docs.sqlfluff.com/en/stable/reference/rules/)
 - OpenAPIはNode.jsと `npm install --prefix <ツール用ディレクトリ> --ignore-scripts @stoplight/spectral-cli@6.17.1` で準備する。`-Dharness.spectralPackage=<ツール用ディレクトリ>/node_modules/@stoplight/spectral-cli/package.json` に絶対パスを渡す。OpenAPI 3.0・3.1の単一JSON/YAML文書について、Spectralの標準規約で各操作のoperationIdを確認する。スキーマや参照解決の失敗はERROR。外部ファイル・URL参照は検査対象外としてERRORを返す。実装との一致は将来の契約テストで扱う。[Spectral](https://github.com/stoplightio/spectral)
 - 利用側の `./mvnw verify` から起動し、`target/spring-api-harness/sql.sarif` と `openapi.sarif` を生成する。OpenAPIの個別承認は依存差分と同じ台帳でレビューする。別の操作に承認が波及しないよう、指紋には対象ファイルの内容も含めている。改行コード以外の編集では再承認が必要になる。
 - 実ツールを使う回帰試験はプラグインをローカルにインストール後、Linuxで `python3 scripts/test-resources.py <Python実行ファイル> <Spectralのpackage.json>` から実行できる。通常のJava試験とは独立したCIジョブでも実行する。利用側で再現環境を固定する場合はPythonとNode.jsの推移依存もロックする。
 
 ## SQLランタイムの自動取得
 
-開発版では、SQLを検査する最初のオンライン実行時に、CPython 3.12.16をAstralのGitHub Releasesから、SQLFluff 4.5.0と依存wheelをPyPIから直接取得する。CPythonは展開前にSHA-256を照合する。wheelは固定した版とSHA-256に一致するものをpipで導入する。対応環境はLinux x86-64（glibc）、Windows x86-64、macOS ARM64。展開にはOSの `tar` を使用し、GNU tarでは `gzip` も必要となる。[Astralの固定リリース](https://github.com/astral-sh/python-build-standalone/releases/tag/20261201)・[wheelの固定定義](../src/main/resources/io/github/netakiryosuke/harness/sql-requirements.lock)
+公開版 `0.2.1` では、SQLを検査する最初のオンライン実行時に、CPython 3.12.16をAstralのGitHub Releasesから、SQLFluff 4.5.0と依存wheelをPyPIから直接取得する。CPythonは展開前にSHA-256を照合する。wheelは固定した版とSHA-256に一致するものをpipで導入する。対応環境はLinux x86-64（glibc）、Windows x86-64、macOS ARM64。展開にはOSの `tar` を使用し、GNU tarでは `gzip` も必要となる。[Astralの固定リリース](https://github.com/astral-sh/python-build-standalone/releases/tag/20261201)・[wheelの固定定義](../src/main/resources/io/github/netakiryosuke/harness/sql-requirements.lock)
 
 通常はモジュールの `target/spring-api-harness/sql-runtime/` へ配置する。初回取得後は同じビルドディレクトリからオフラインでも検査できる。`clean` や新しいCIランナーでは取得が再度必要になる。未取得のオフライン実行や通信・導入の失敗はERRORになる。自動取得に未対応の環境や取得先に接続できない環境でも、既存のSQLFluff 4.5.0を `harness.python` で指定できる。
 

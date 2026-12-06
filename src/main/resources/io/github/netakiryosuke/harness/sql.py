@@ -25,23 +25,33 @@ param_regex = (?<![:\w]):[a-zA-Z_]\w*|(?<!\w)\?[0-9]*
 """
 
 
-def inspect(source, dialect, jdbc=False):
+def lint(source, config, expected):
+    linter = Linter(config=config)
+    rules = linter.get_rulepack()
+    active = {rule.code for rule in rules.rules}
+    if active != expected:
+        raise ValueError(f"SQLFluff active rules {sorted(active)} differ from configured rules {sorted(expected)}")
+    return linter.lint_parsed(linter.parse_string(source), rules)
+
+
+def inspect(source, dialect, rule_codes, jdbc=False):
     if version("sqlfluff") != SUPPORTED_VERSION:
         raise ValueError(f"SQLFluff {SUPPORTED_VERSION} is required")
     lines = source.splitlines()
     if any(line.lstrip().lower().startswith(("-- sqlfluff", "--sqlfluff")) for line in lines):
         raise ValueError("Inline SQLFluff configuration requires review")
-    config = FluffConfig.from_string(CONFIG, overrides={"dialect": dialect, "rules": "CP01,AL06"})
-    result = Linter(config=config).lint_string(source)
+    expected = set(rule_codes.split(","))
+    config = FluffConfig.from_string(CONFIG, overrides={"dialect": dialect, "rules": rule_codes})
+    result = lint(source, config, expected)
     if jdbc and ("?" in source or ":" in source) and any(item.rule_code() == "PRS" for item in result.get_violations()):
         config = FluffConfig.from_string(CONFIG + JDBC_PLACEHOLDERS, overrides={
-            "dialect": dialect, "rules": "CP01,AL06", "templater": "placeholder",
+            "dialect": dialect, "rules": rule_codes, "templater": "placeholder",
         })
-        result = Linter(config=config).lint_string(source)
+        result = lint(source, config, expected)
     findings = []
     for diagnostic in result.get_violations():
         code = diagnostic.rule_code()
-        if code not in {"CP01", "AL06"}:
+        if code not in expected:
             raise ValueError(f"{code} at {diagnostic.line_no}:{diagnostic.line_pos}: {diagnostic.desc()}")
         line, column = diagnostic.line_no, diagnostic.line_pos
         findings.append(dict(code="sqlfluff." + code, line=line, column=column, message=diagnostic.desc(),
@@ -51,13 +61,14 @@ def inspect(source, dialect, jdbc=False):
 
 if __name__ == "__main__":
     source = Path(sys.argv[1]).read_text(encoding="utf-8")
-    if sys.argv[3:] == ["java"]:
+    dialect, rule_codes = sys.argv[2:4]
+    if sys.argv[4:] == ["java"]:
         results = []
         for statement in json.loads(source):
             try:
-                results.append({"findings": inspect(statement, sys.argv[2], jdbc=True)})
+                results.append({"findings": inspect(statement, dialect, rule_codes, jdbc=True)})
             except ValueError as error:
                 results.append({"error": str(error)})
     else:
-        results = inspect(source, sys.argv[2])
+        results = inspect(source, dialect, rule_codes)
     json.dump(results, sys.stdout, ensure_ascii=True)

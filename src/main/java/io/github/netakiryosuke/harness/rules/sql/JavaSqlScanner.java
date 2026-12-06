@@ -1,4 +1,4 @@
-package io.github.netakiryosuke.harness;
+package io.github.netakiryosuke.harness.rules.sql;
 
 import com.sun.source.tree.*;
 import com.sun.source.util.JavacTask;
@@ -32,7 +32,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
-final class JavaSqlScanner extends TreePathScanner<Void, Void> {
+public final class JavaSqlScanner extends TreePathScanner<Void, Void> {
     private static final Set<String> JDBC_METHODS = Set.of("execute", "query", "queryForList", "queryForMap",
             "queryForObject", "queryForRowSet", "queryForStream", "update", "batchUpdate");
     private static final Map<String, Set<String>> API_METHODS = Map.of(
@@ -45,13 +45,13 @@ final class JavaSqlScanner extends TreePathScanner<Void, Void> {
     private static final String SPRING_NATIVE = "org.springframework.data.jpa.repository.NativeQuery";
     private static final Set<String> JPA_NATIVE = Set.of("jakarta.persistence.NamedNativeQuery", "javax.persistence.NamedNativeQuery");
 
-    record Statement(String file, int expressionLine, boolean plainTextBlock, String sql) {
-        int javaLine(int sqlLine) {
+    public record Statement(String file, int expressionLine, boolean plainTextBlock, String sql) {
+        public int javaLine(int sqlLine) {
             return plainTextBlock ? expressionLine + sqlLine : expressionLine;
         }
     }
 
-    record Scan(List<Statement> statements, List<String> errors) {}
+    public record Scan(List<Statement> statements, List<String> errors) {}
 
     private final JavacTask task;
     private final Trees trees;
@@ -108,7 +108,7 @@ final class JavaSqlScanner extends TreePathScanner<Void, Void> {
         return reassigned;
     }
 
-    static Scan scan(Path base, List<Path> sources, List<Path> classpath, Charset encoding,
+    public static Scan scan(Path base, List<Path> sources, List<Path> classpath, Charset encoding,
                      List<String> languageOptions) throws IOException {
         Scan scan = new Scan(new ArrayList<>(), new ArrayList<>());
         if (sources.isEmpty()) {

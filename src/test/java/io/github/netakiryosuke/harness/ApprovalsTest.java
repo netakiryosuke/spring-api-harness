@@ -1,5 +1,10 @@
 package io.github.netakiryosuke.harness;
 
+import io.github.netakiryosuke.harness.rules.CheckResult;
+import io.github.netakiryosuke.harness.rules.Rule;
+import io.github.netakiryosuke.harness.rules.RuleCatalog;
+import io.github.netakiryosuke.harness.rules.dependencies.DependencyRules;
+import io.github.netakiryosuke.harness.rules.dependencies.PomDependencies;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
@@ -29,7 +34,7 @@ class ApprovalsTest {
     private Approvals approvals(Rule rule, CheckResult.Finding finding) throws Exception {
         String id = finding.fingerprint();
         assertNotNull(id);
-        Approvals.Entry entry = new Approvals.Entry(PROJECT, rule.id, finding.file(), finding.target(), id,
+        Approvals.Entry entry = new Approvals.Entry(PROJECT, rule.id(), finding.file(), finding.target(), id,
                 "accepted", "reviewer", APPROVED_AT, "互換性試験済み");
         byte[] data = JSON.writeValueAsBytes(new Approvals.Ledger(List.of(), List.of(entry)));
         return Approvals.read(new ByteArrayInputStream(data));
@@ -40,8 +45,8 @@ class ApprovalsTest {
         List<CheckResult.Finding> findings = pom("").changesTo("pom.xml", pom("<dependency><groupId>example</groupId>"
                 + "<artifactId>a</artifactId><version>1</version></dependency>"
                 + "<dependency><groupId>example</groupId><artifactId>b</artifactId><version>1</version></dependency>"));
-        Approvals store = approvals(Rule.DEPENDENCIES, findings.getFirst());
-        CheckResult mixed = store.apply(PROJECT, CheckResult.completed(Rule.DEPENDENCIES, findings));
+        Approvals store = approvals(DependencyRules.DIRECT_DEPENDENCIES, findings.getFirst());
+        CheckResult mixed = store.apply(PROJECT, CheckResult.completed(DependencyRules.DIRECT_DEPENDENCIES, findings));
         Path report = directory.resolve("mixed.sarif");
         assertThrows(MojoFailureException.class,
                 () -> Reports.report(report, List.of(mixed), Map.of(), store, new SystemStreamLog()));
@@ -54,8 +59,8 @@ class ApprovalsTest {
     @Test
     void rejectsAmbiguousDuplicateFindings() throws Exception {
         CheckResult.Finding finding = pom("").changesTo("pom.xml", pom("", "2")).getFirst();
-        Approvals store = approvals(Rule.DEPENDENCIES, finding);
-        CheckResult duplicated = CheckResult.completed(Rule.DEPENDENCIES, List.of(finding, finding));
+        Approvals store = approvals(DependencyRules.DIRECT_DEPENDENCIES, finding);
+        CheckResult duplicated = CheckResult.completed(DependencyRules.DIRECT_DEPENDENCIES, List.of(finding, finding));
         CheckResult result = store.apply(PROJECT, duplicated);
         assertEquals("FAIL", result.status());
         assertTrue(result.findings().stream().allMatch(f -> f.fingerprint() == null));
@@ -63,20 +68,20 @@ class ApprovalsTest {
 
     @Test
     void neverWaivesHardRuleOrExecutionErrorEvenWithMatchingRecord() throws Exception {
-        for (Rule rule : List.of(Rule.DOMAIN, Rule.KEYWORDS, Rule.ALIASES)) {
+        for (Rule rule : List.of(RuleCatalog.byId("layered.domain-dependency"), RuleCatalog.byId("sqlfluff.CP01"), RuleCatalog.byId("sqlfluff.AL06"))) {
             assertFalse(Approvals.EMPTY.waivable(rule));
-            CheckResult.Finding diagnostic = new CheckResult.Finding("fixture", 1, 1, rule.description)
+            CheckResult.Finding diagnostic = new CheckResult.Finding("fixture", 1, 1, rule.description())
                     .identifiedBy("target", rule.fingerprint("fixture", "target"));
             assertThrows(IOException.class, () -> approvals(rule, diagnostic));
         }
         Approvals store = Approvals.read(bytes("""
                 {"nonWaivableRules":["spectral.operation-operationId"],"exceptions":[]}
                 """));
-        assertTrue(Approvals.EMPTY.waivable(Rule.OPERATION_ID));
-        assertFalse(store.waivable(Rule.OPERATION_ID));
-        assertFalse(store.waivable(Rule.DOMAIN));
-        assertTrue(store.waivable(Rule.DEPENDENCIES));
-        assertEquals("ERROR", store.apply(PROJECT, CheckResult.error(Rule.KEYWORDS, "解析不能")).status());
+        assertTrue(Approvals.EMPTY.waivable(RuleCatalog.byId("spectral.operation-operationId")));
+        assertFalse(store.waivable(RuleCatalog.byId("spectral.operation-operationId")));
+        assertFalse(store.waivable(RuleCatalog.byId("layered.domain-dependency")));
+        assertTrue(store.waivable(DependencyRules.DIRECT_DEPENDENCIES));
+        assertEquals("ERROR", store.apply(PROJECT, CheckResult.error(RuleCatalog.byId("sqlfluff.CP01"), "解析不能")).status());
     }
 
     @Test
@@ -84,10 +89,10 @@ class ApprovalsTest {
         PomDependencies before = pom("");
         PomDependencies after = pom("<scope>runtime</scope>", "2");
         List<CheckResult.Finding> change = before.changesTo("pom.xml", after);
-        Approvals approvals = approvals(Rule.DEPENDENCIES, change.getFirst());
-        assertEquals("WAIVED", approvals.apply(PROJECT, CheckResult.completed(Rule.DEPENDENCIES, change)).status());
+        Approvals approvals = approvals(DependencyRules.DIRECT_DEPENDENCIES, change.getFirst());
+        assertEquals("WAIVED", approvals.apply(PROJECT, CheckResult.completed(DependencyRules.DIRECT_DEPENDENCIES, change)).status());
         for (PomDependencies other : List.of(pom("<scope>test</scope>", "2"), pom("<scope>runtime</scope>", "3"))) {
-            CheckResult changed = CheckResult.completed(Rule.DEPENDENCIES, before.changesTo("pom.xml", other));
+            CheckResult changed = CheckResult.completed(DependencyRules.DIRECT_DEPENDENCIES, before.changesTo("pom.xml", other));
             assertEquals("FAIL", approvals.apply(PROJECT, changed).status());
         }
     }
@@ -127,7 +132,7 @@ class ApprovalsTest {
         for (String date : List.of("2026-01-15", APPROVED_AT, "2026-01-15T00:30:01Z")) {
             record.put("approvedAt", date);
             CheckResult result = Approvals.read(bytes(ledger.toString()))
-                    .apply(PROJECT, CheckResult.completed(Rule.DEPENDENCIES, List.of(finding)));
+                    .apply(PROJECT, CheckResult.completed(DependencyRules.DIRECT_DEPENDENCIES, List.of(finding)));
             assertEquals(date, result.findings().getFirst().approval().approvedAt());
         }
         for (String invalid : List.of("", "2026-02-30", "2026-01-15T09:30", "yesterday")) {
@@ -155,7 +160,7 @@ class ApprovalsTest {
 
     private static ObjectNode approvalRecord(CheckResult.Finding finding) {
         return JSON.createObjectNode().put("module", PROJECT).put("file", finding.file()).put("target", finding.target())
-                .put("fingerprint", finding.fingerprint()).put("ruleId", Rule.DEPENDENCIES.id)
+                .put("fingerprint", finding.fingerprint()).put("ruleId", DependencyRules.DIRECT_DEPENDENCIES.id())
                 .put("disposition", "accepted").put("approvedBy", "Fixture reviewer").put("reason", "互換性試験");
     }
 
@@ -164,12 +169,12 @@ class ApprovalsTest {
         Files.createDirectory(directory.resolve(".git"));
         Path module = Files.createDirectories(directory.resolve(PROJECT));
         CheckResult.Finding finding = new CheckResult.Finding("pom.xml", 0, 0, "lib 1 → 2")
-                .identifiedBy("lib 1 → 2", Rule.DEPENDENCIES.fingerprint("pom.xml", "lib", "1", "2"));
-        CheckResult check = CheckResult.completed(Rule.DEPENDENCIES, List.of(finding));
+                .identifiedBy("lib 1 → 2", DependencyRules.DIRECT_DEPENDENCIES.fingerprint("pom.xml", "lib", "1", "2"));
+        CheckResult check = CheckResult.completed(DependencyRules.DIRECT_DEPENDENCIES, List.of(finding));
         assertEquals("FAIL", Approvals.workingTree(module).approvals().apply(PROJECT, check).status());
         Path file = directory.resolve(Approvals.FILE);
         Files.createDirectories(file.getParent());
-        Approvals.Entry entry = new Approvals.Entry(PROJECT, Rule.DEPENDENCIES.id, finding.file(), finding.target(),
+        Approvals.Entry entry = new Approvals.Entry(PROJECT, DependencyRules.DIRECT_DEPENDENCIES.id(), finding.file(), finding.target(),
                 finding.fingerprint(), "false-positive", "reviewer", "2026-01-15", "確認済み");
         Files.write(file, JSON.writeValueAsBytes(new Approvals.Ledger(List.of(), List.of(entry))));
         Approvals.Scope scope = Approvals.workingTree(module);

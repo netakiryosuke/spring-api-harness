@@ -2,34 +2,32 @@
 
 [日本語](README.ja.md)
 
-A Maven plugin that checks Spring Boot API conventions during a build. Developers and coding agents get the same rule IDs, findings and build result locally and in CI. The plugin and its analysis libraries stay off the application's runtime classpath.
+A Maven plugin that checks Java conventions, SQL, and dependency changes in Spring Boot applications.
 
-## Use it in your project
+## Getting started
 
-1. **Add the plugin to your application POM.** Put this entry under `build/plugins`. Maven downloads version `0.2.0` from Maven Central. The `check` goal runs the default Java rule set during `verify`. [Published artifact](https://central.sonatype.com/artifact/io.github.netakiryosuke/spring-api-harness-maven-plugin/0.2.0)
+Add the plugin under `build/plugins` in your application's `pom.xml`. Run `./mvnw verify` with JDK 25 and Maven Wrapper 3.10.2. On Windows, use `.\mvnw.cmd verify`. Maven can run with JDK 25 while checking sources that target Java 8 or 17.
 
-   ```xml
-   <plugin>
-     <groupId>io.github.netakiryosuke</groupId>
-     <artifactId>spring-api-harness-maven-plugin</artifactId>
-     <version>0.2.0</version>
-     <executions>
-       <execution>
-         <goals>
-           <goal>check</goal>
-         </goals>
-       </execution>
-     </executions>
-   </plugin>
-   ```
+```xml
+<plugin>
+  <groupId>io.github.netakiryosuke</groupId>
+  <artifactId>spring-api-harness-maven-plugin</artifactId>
+  <version>0.2.1</version>
+  <executions>
+    <execution>
+      <goals>
+        <goal>check</goal>
+      </goals>
+    </execution>
+  </executions>
+</plugin>
+```
 
-2. **Run the application's build.** Run `./mvnw verify` (or `.\mvnw.cmd verify` on Windows) from the application root with Maven Wrapper 3.10.2 and JDK 25. An unwaived `var` declaration fails the build and produces a diagnostic in `target/spring-api-harness/results.sarif`. Applications targeting Java 8 and 17 are also tested with Maven running on JDK 25.
+By default, `check` flags type inference with `var` in main and test sources. To check dependencies from the domain layer, enable `layered` and set `basePackage`. [Layered POM example](docs/architecture.md#mavenとの接続) · [Release on Maven Central](https://central.sonatype.com/artifact/io.github.netakiryosuke/spring-api-harness-maven-plugin/0.2.1)
 
-To check domain dependencies as well, enable the `layered` rule set alongside `java` and set `basePackage` to the parent of your layers. [Layered POM example](docs/architecture.md#mavenとの接続)
+## Checking SQL
 
-### Check SQL in Java or in SQL files
-
-For SQL embedded in Spring JDBC calls or JPA native queries, add the execution below under the plugin’s `executions`. Maven scans the module’s main Java sources. For example, `jdbcClient.sql("select a.id FROM accounts AS a")` fails both SQL rules and points to the Java source in `target/spring-api-harness/java-sql.sarif`. JPQL is outside the SQL check.
+Add the following execution to the same plugin to check Spring JDBC and JPA native queries. Set `sqlDialect` to match your database.
 
 ```xml
 <execution>
@@ -43,70 +41,23 @@ For SQL embedded in Spring JDBC calls or JPA native queries, add the execution b
 </execution>
 ```
 
-For standalone SQL files, use the following execution. You can enable either execution or both. Set the dialect for your database and list files relative to the module POM.
+The check flags lowercase SQL keywords (CP01) and one-character table aliases (AL06). Version `0.2.1` provisions Python and SQLFluff automatically on supported platforms. The first run needs access to GitHub Releases and PyPI. Use `check-resources` for standalone SQL files. [SQL file configuration and supported platforms](docs/resource-checks.md)
 
-```xml
-<execution>
-  <id>check-sql</id>
-  <goals>
-    <goal>check-resources</goal>
-  </goals>
-  <configuration>
-    <resourceSet>sql</resourceSet>
-    <sqlDialect>postgres</sqlDialect>
-    <files>
-      <file>src/main/resources/sql/orders.sql</file>
-    </files>
-  </configuration>
-</execution>
-```
+## Finding reports
 
-Version `0.2.0` on Central is missing the platform-specific SQLFluff ZIPs. Both SQL goals report an artifact resolution error before examining SQL. If you already have SQLFluff 4.5.0, point the plugin at its Python interpreter. The Java-only `check` goal works independently. [Published files](https://repo.maven.apache.org/maven2/io/github/netakiryosuke/spring-api-harness-maven-plugin/0.2.0/)
-
-```sh
-./mvnw verify -Dharness.python=/absolute/path/to/python
-```
-
-The development version downloads pinned CPython and SQLFluff releases when a configured SQL goal first needs them. It stores them in the application's build directory. On supported platforms, the same POM configuration works without a preinstalled Python or a virtual environment. The first run needs access to GitHub Releases and PyPI. [SQL runtime setup](docs/resource-checks.md#sqlランタイムの自動取得)
-
-For example, `select a.id FROM accounts AS a;` fails both CP01 (lowercase keyword) and AL06 (one-character table alias). `SELECT accounts.id FROM accounts;` passes both. AL06 checks length, so `accounts AS acc` also passes. The report is in `target/spring-api-harness/sql.sarif`. OpenAPI is a separate opt-in check for projects that maintain a specification. [SQL and OpenAPI configuration](docs/resource-checks.md)
-
-### Goals, results and exceptions
-
-| Goal | Checks or generates | Output under `target/spring-api-harness/` |
+| Goal | What it checks or generates | Output under `target/spring-api-harness/` |
 | --- | --- | --- |
-| `check` | Explicit types in main and test Java sources (`java`, the default set) and domain dependencies (`layered`) | `results.sarif` |
-| `check-java-sql` | Spring JDBC and JPA native SQL in main Java sources | `java-sql.sarif` |
-| `check-resources` | Explicitly selected SQL files or OpenAPI documents | `sql.sarif` or `openapi.sarif` |
-| `check-diff` | Direct Maven dependency changes between two full Git commit IDs | `diff.sarif` |
-| `catalog` | Rule IDs, descriptions and remediation guidance | `catalog.md` |
+| `check` | Java conventions and domain dependencies | `results.sarif` |
+| `check-java-sql` | SQL embedded in Java | `java-sql.sarif` |
+| `check-resources` | Selected SQL files or OpenAPI documents | `sql.sarif` or `openapi.sarif` |
+| `check-diff` | Direct Maven dependency changes between two Git commits | `diff.sarif` |
+| `catalog` | Rule IDs, descriptions, remediation, and waiver policy | `catalog.md` |
 
-To review the checks in source, start with the rule definitions. Each entry documents its scope and points to its implementation. The SQL and OpenAPI settings live alongside the plugin. [Rule.java](src/main/java/io/github/netakiryosuke/harness/Rule.java) · [SQLFluff settings](src/main/resources/io/github/netakiryosuke/harness/sql.py) · [Spectral ruleset](src/main/resources/io/github/netakiryosuke/harness/openapi.cjs)
+Unresolved violations (`FAIL`) and analysis errors (`ERROR`) fail the build. For rules that allow exceptions, record a human-approved finding in `.harness/exceptions.json`. Matching findings appear as `WAIVED` in later runs. [Consumer CI and waivers](docs/ci-governance.md)
 
-From the application root, run `./mvnw io.github.netakiryosuke:spring-api-harness-maven-plugin:0.2.0:catalog` to generate `target/spring-api-harness/catalog.md`. It lists each available rule’s ID, revision, remediation and waiver policy for your project.
+## Development and release
 
-Run `check-diff` once at the application repository root, with both commits available locally.
-
-```sh
-./mvnw -N io.github.netakiryosuke:spring-api-harness-maven-plugin:0.2.0:check-diff \
-  "-Dharness.base=$BASE_SHA" "-Dharness.head=$HEAD_SHA"
-```
-
-An unresolved blocking finding (`FAIL`) or an analysis error (`ERROR`) fails the build. An explicitly skipped check is recorded as `SKIPPED`. A human can approve an eligible finding in chat or PR review. An agent can record that decision in the version-controlled `.harness/exceptions.json`. Only the matching finding becomes `WAIVED`. New violations still fail. The domain dependency rule and both SQL rules prohibit exceptions. The `java.no-var` rule flags explicit uses of `var`, including lambda parameters and record patterns. You can request an exception for a single declaration. Direct dependency changes also allow individual exceptions. The optional OpenAPI operation ID rule allows a waiver request for an individual operation. [Ledger example](docs/ci-governance.md#承認した一件を再実行でも許可する)
-
-## What runs in CI?
-
-| Where | What a green build tells you |
-| --- | --- |
-| This repository's [verify workflow](.github/workflows/verify.yml) | The plugin builds and passes its tests. Maven Invoker runs four sample consumer projects in [src/it](src/it), including one expected to fail. A separate job runs real SQLFluff and Spectral against valid and invalid inputs and checks the exit codes and SARIF. On PRs, the workflow also applies the dependency check to this repository's own changes. |
-| Your application's CI | The goals you configure run against your own project. Run the same application `./mvnw verify` command as locally. SQL setup depends on the plugin version as described above. The optional dependency-diff action takes the PR base and head SHAs. [Consumer workflow example](docs/ci-governance.md#consumer-workflow-example) |
-| This repository's release workflow | Pushing `v0.1.0` requests approval to publish Maven version `0.1.0`. Once the required reviewer approves the deployment to the `Release` environment, the job tests, signs and publishes that version. Success means Maven Central confirmed publication. [Release setup](docs/releasing.md) |
-
-`src/it` contains integration-test inputs for plugin maintainers. The [resource test script](scripts/test-resources.py) creates its SQL and OpenAPI inputs in a temporary consumer project. Applications only need their own POM configuration, files and selected tools.
-
-## Project documentation
-
-- [Maven Central release guide (Japanese)](docs/releasing.md)
-- [MVP status and decisions pending review](docs/mvp.md#レビュー待ちと引き継ぎ)
-- [Architecture and requirements](docs/architecture.md) · [Rule design](docs/rule-design.md) · [Research](docs/research.md)
-- [Original project brief](PROMPT.md) · [MIT license](LICENSE)
+- [Package layout and adding a rule](docs/rule-design.md)
+- [Development status and review items](docs/mvp.md)
+- [Maven Central release guide](docs/releasing.md) · [Research notes](docs/research.md) · [Original project brief](PROMPT.md)
+- [MIT license](LICENSE)

@@ -1,5 +1,7 @@
 package io.github.netakiryosuke.harness;
 
+import io.github.netakiryosuke.harness.rules.CheckResult;
+import io.github.netakiryosuke.harness.rules.dependencies.PomDependencies;
 import org.junit.jupiter.api.Test;
 
 import java.nio.charset.StandardCharsets;
