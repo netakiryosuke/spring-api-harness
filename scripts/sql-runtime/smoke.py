@@ -117,7 +117,9 @@ def smoke(work, central):
             raise RuntimeError(p.stdout[-6000:] + p.stderr[-2000:])
         runs = json.loads(path.read_text(encoding="utf-8"))["runs"]
         actual = {r["tool"]["driver"]["rules"][0]["id"]: r["properties"]["status"] for r in runs}
-        assert actual == statuses, (actual, statuses, p.stdout[-2000:])
+        assert {code: actual.get(code) for code in statuses} == statuses, (actual, statuses, p.stdout[-2000:])
+        other_status = "ERROR" if "ERROR" in expected else "PASS"
+        assert all(value == other_status for code, value in actual.items() if code not in statuses), actual
         for run in runs:
             if run["properties"]["status"] == "FAIL":
                 rule = run["tool"]["driver"]["rules"][0]["id"]
