@@ -4,12 +4,11 @@ import io.github.netakiryosuke.harness.rules.CheckResult;
 import io.github.netakiryosuke.harness.rules.Rule;
 import io.github.netakiryosuke.harness.rules.dependencies.DependencyRules;
 
-import org.apache.maven.model.Build;
 import org.apache.maven.model.Dependency;
 import org.apache.maven.model.DependencyManagement;
+import org.apache.maven.model.InputLocation;
 import org.apache.maven.model.Model;
 import org.apache.maven.model.Plugin;
-import org.apache.maven.model.Profile;
 import org.apache.maven.plugin.AbstractMojo;
 import org.apache.maven.plugin.MojoExecutionException;
 import org.apache.maven.plugin.MojoFailureException;
@@ -24,6 +23,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.regex.Pattern;
 
@@ -106,44 +106,34 @@ public final class MavenPolicyMojo extends AbstractMojo {
 
     private CheckResult pluginVersions() {
         Rule rule = DependencyRules.PLUGIN_VERSIONS;
-        Set<String> declarations = new HashSet<>();
-        Set<String> pinned = new HashSet<>();
-        for (MavenProject current = project; current != null; current = current.getParent()) {
-            Build build = current.getOriginalModel().getBuild();
-            addPlugins(build, declarations, pinned);
-            for (Profile profile : current.getActiveProfiles()) {
-                if (profile.getBuild() != null) {
-                    profile.getBuild().getPlugins().forEach(plugin -> {
-                        declarations.add(plugin.getKey());
-                        if (present(plugin.getVersion())) {
-                            pinned.add(plugin.getKey());
-                        }
-                    });
-                    if (profile.getBuild().getPluginManagement() != null) {
-                        profile.getBuild().getPluginManagement().getPlugins().stream().filter(plugin -> present(plugin.getVersion()))
-                                .map(Plugin::getKey).forEach(pinned::add);
-                    }
-                }
-            }
-        }
-        return CheckResult.completed(rule, declarations.stream().filter(key -> !pinned.contains(key)).sorted()
+        Map<String, Plugin> managed = project.getPluginManagement() == null
+                ? Map.of() : project.getPluginManagement().getPluginsAsMap();
+        return CheckResult.completed(rule, project.getBuildPlugins().stream()
+                .filter(plugin -> declaredPlugin(plugin, managed.get(plugin.getKey())))
+                .filter(plugin -> !present(plugin.getVersion()) || !declaredInPom(plugin.getLocation("version")))
+                .map(Plugin::getKey).sorted()
                 .map(key -> finding(rule, key, "MavenプラグインのバージョンをPOMで管理してください")).toList());
     }
 
-    private static void addPlugins(Build build, Set<String> declarations, Set<String> pinned) {
-        if (build == null) {
-            return;
+    private static boolean declaredPlugin(Plugin plugin, Plugin managed) {
+        InputLocation declaration = plugin.getLocation("");
+        if (!declaredInPom(declaration)) {
+            return false;
         }
-        for (Plugin plugin : build.getPlugins()) {
-            declarations.add(plugin.getKey());
-            if (present(plugin.getVersion())) {
-                pinned.add(plugin.getKey());
-            }
-        }
-        if (build.getPluginManagement() != null) {
-            build.getPluginManagement().getPlugins().stream().filter(plugin -> present(plugin.getVersion()))
-                    .map(Plugin::getKey).forEach(pinned::add);
-        }
+        InputLocation management = managed == null ? null : managed.getLocation("");
+        // A management-only entry can be copied into the effective build for lifecycle plugins.
+        return management == null || management.getSource() == null
+                || declaration.getLineNumber() != management.getLineNumber()
+                || declaration.getColumnNumber() != management.getColumnNumber()
+                || !Objects.equals(declaration.getSource().getModelId(), management.getSource().getModelId())
+                || !Objects.equals(declaration.getSource().getLocation(), management.getSource().getLocation());
+    }
+
+    private static boolean declaredInPom(InputLocation location) {
+        // Maven keeps the originating location when inheriting or managing a version.
+        // Lifecycle defaults and versions resolved from repositories are not POM declarations.
+        return location != null && location.getLineNumber() > 0 && location.getSource() != null
+                && !Objects.toString(location.getSource().getModelId(), "").endsWith(":super-pom");
     }
 
     private CheckResult versionProperties() {

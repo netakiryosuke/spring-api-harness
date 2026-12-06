@@ -65,6 +65,39 @@ class BuildChangesTest {
                 findings.stream().map(CheckResult.Finding::target).collect(Collectors.toSet()));
     }
 
+    @Test
+    void reportsPackagingModulesAndConfigurationMerging() throws Exception {
+        String before = pom("<configuration><trimStackTrace>false</trimStackTrace></configuration>")
+                .replace("<build>", "<packaging>pom</packaging><modules><module>api</module></modules><build>");
+        String after = before.replace("<packaging>pom</packaging>", "<packaging>jar</packaging>")
+                .replace("<module>api</module>", "<module>web</module>")
+                .replace("<configuration>", "<configuration combine.self=\"override\" combine.children=\"append\">");
+        List<CheckResult.Finding> findings = BuildChanges.pomChanges("pom.xml", bytes(before), bytes(after))
+                .get(DependencyRules.CHECK_SCOPE);
+        assertEquals(Set.of("packaging", "modules",
+                "build/plugins/org.apache.maven.plugins:maven-surefire-plugin/configuration/@combine.self",
+                "build/plugins/org.apache.maven.plugins:maven-surefire-plugin/configuration/@combine.children"),
+                findings.stream().map(CheckResult.Finding::target).collect(Collectors.toSet()));
+    }
+
+    @Test
+    void detectsPluginCoordinatePropertiesAndOnlyRelativeExecutionOrderWithinAPhase() throws Exception {
+        String first = "<execution><id>create</id><phase>verify</phase></execution>";
+        String second = "<execution><id>inspect</id><phase>verify</phase></execution>";
+        String separate = "<execution><id>compile</id><phase>compile</phase></execution>";
+        String before = pom("<executions>" + first + separate + second + "</executions>")
+                .replace("<build>", "<properties><group>example.old</group></properties><build>")
+                .replace("<artifactId>", "<groupId>${group}</groupId><artifactId>");
+        String after = before.replace("example.old", "example.new").replace(first + separate + second, second + first + separate);
+        List<CheckResult.Finding> findings = BuildChanges.pomChanges("pom.xml", bytes(before), bytes(after))
+                .get(DependencyRules.BUILD_CHANGE);
+        String plugin = "build/plugins/${group}:maven-surefire-plugin";
+        assertEquals(Set.of(plugin, plugin + "/executions/order/verify"),
+                findings.stream().map(CheckResult.Finding::target).collect(Collectors.toSet()));
+        assertTrue(BuildChanges.pomChanges("pom.xml", bytes(before),
+                bytes(before.replace(first + separate, separate + first))).isEmpty());
+    }
+
     private static byte[] bytes(String source) {
         return source.getBytes(StandardCharsets.UTF_8);
     }

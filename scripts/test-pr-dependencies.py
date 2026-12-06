@@ -6,6 +6,8 @@ import subprocess
 from tempfile import TemporaryDirectory
 
 CHECK = Path(__file__).resolve().with_name("check-pr-dependencies.sh")
+WRAPPER = CHECK.parent.parent / "mvnw"
+CHECK_BUILD = "io.github.netakiryosuke:spring-api-harness-maven-plugin:0.1.0-SNAPSHOT:check-build"
 REPORT = Path("target/spring-api-harness/diff.sarif")
 LEDGER = Path(".harness/exceptions.json")
 RULE = "maven.direct-dependency-change"
@@ -103,6 +105,36 @@ def exercise(root):
     assert "完全な履歴" in shallow_run["properties"]["reason"]
 
 
+def exercise_plugin_versions(root):
+    project = '<project xmlns="http://maven.apache.org/POM/4.0.0"><modelVersion>4.0.0</modelVersion>'
+    parent = '<groupId>example</groupId><artifactId>parent</artifactId><version>1</version>'
+    surefire = '<artifactId>maven-surefire-plugin</artifactId>'
+    parent_pom = root / "pom.xml"
+    child = root / "child"
+    child.mkdir()
+    child_pom = child / "pom.xml"
+    child_project = project + f"<parent>{parent}</parent><artifactId>child</artifactId>"
+    declared = f"<build><plugins><plugin>{surefire}</plugin></plugins></build>"
+    managed = f"<build><pluginManagement><plugins><plugin>{surefire}{{}}</plugin></plugins></pluginManagement></build>"
+
+    def verify(label, status, parent_build="", child_build=declared):
+        parent_pom.write_text(project + parent + "<packaging>pom</packaging>" + parent_build + "</project>", encoding="utf-8")
+        child_pom.write_text(child_project + child_build + "</project>", encoding="utf-8")
+        completed = subprocess.run([WRAPPER, "-B", "-ntp", "-f", child_pom, CHECK_BUILD], capture_output=True, text=True)
+        assert (completed.returncode == 0) == (status == "PASS"), completed.stdout + completed.stderr
+        assert f"{status} maven.plugin-versions" in completed.stdout, completed.stdout
+        print(f"{label}: {status}", flush=True)
+
+    pinned = "<version>3.6.1</version>"
+    verify("inherited explicit version", "PASS", declared.replace(surefire, surefire + pinned))
+    verify("non-inherited version", "FAIL", declared.replace(surefire, surefire + pinned + "<inherited>false</inherited>"))
+    verify("managed explicit version", "PASS", managed.format(pinned))
+    verify("Maven lifecycle version", "FAIL")
+    verify("management-only entry", "PASS", child_build=managed.format("<configuration><skipTests>false</skipTests></configuration>"))
+
+
 if __name__ == "__main__":
     with TemporaryDirectory() as work:
-        exercise(Path(work))
+        root = Path(work)
+        exercise(root)
+        exercise_plugin_versions(root)

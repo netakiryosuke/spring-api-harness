@@ -27,10 +27,18 @@ public final class BuildChanges {
 
     private record Key(Rule rule, String subject) {}
 
+    private record Snapshot(Map<Key, String> fields, Map<Key, List<String>> executionOrder) {
+        Snapshot() {
+            this(new LinkedHashMap<>(), new LinkedHashMap<>());
+        }
+    }
+
     /** ビルド環境、検査設定、対象範囲をPOM上の項目単位で比較する。 */
     public static Map<Rule, List<CheckResult.Finding>> pomChanges(String file, byte[] before, byte[] after) throws Exception {
-        Map<Key, String> old = snapshot(before);
-        Map<Key, String> next = snapshot(after);
+        Snapshot previous = snapshot(before);
+        Snapshot current = snapshot(after);
+        Map<Key, String> old = previous.fields();
+        Map<Key, String> next = current.fields();
         Set<Key> keys = new LinkedHashSet<>(old.keySet());
         keys.addAll(next.keySet());
         Map<Rule, List<CheckResult.Finding>> result = new LinkedHashMap<>();
@@ -40,6 +48,18 @@ public final class BuildChanges {
                         .add(finding(key.rule(), file, key.subject(), old.get(key), next.get(key)));
             }
         }
+        previous.executionOrder().forEach((key, oldOrder) -> {
+            List<String> newOrder = current.executionOrder().get(key);
+            if (newOrder == null) {
+                return;
+            }
+            Set<String> common = new LinkedHashSet<>(oldOrder);
+            common.retainAll(newOrder);
+            if (!oldOrder.stream().filter(common::contains).toList().equals(newOrder.stream().filter(common::contains).toList())) {
+                result.computeIfAbsent(key.rule(), ignored -> new ArrayList<>())
+                        .add(finding(key.rule(), file, key.subject(), oldOrder.toString(), newOrder.toString()));
+            }
+        });
         return result;
     }
 
@@ -71,20 +91,20 @@ public final class BuildChanges {
                 .identifiedBy(subject, rule.fingerprint(file, subject, before, after));
     }
 
-    private static Map<Key, String> snapshot(byte[] bytes) throws Exception {
-        Map<Key, String> values = new LinkedHashMap<>();
+    private static Snapshot snapshot(byte[] bytes) throws Exception {
+        Snapshot snapshot = new Snapshot();
         if (bytes == null) {
-            return values;
+            return snapshot;
         }
         Element root = readXml(bytes).getDocumentElement();
         Map<String, Map<String, String>> profileProperties = new TreeMap<>();
-        collect(values, root, "");
+        collect(snapshot, root, "");
         Element profiles = child(root, "profiles");
         if (profiles != null) {
             for (Element profile : children(profiles)) {
                 String id = content(child(profile, "id"));
                 String path = "profiles/" + id + "/";
-                collect(values, profile, path);
+                collect(snapshot, profile, path);
                 Element properties = child(profile, "properties");
                 if (properties != null) {
                     for (Element property : children(properties)) {
@@ -94,8 +114,8 @@ public final class BuildChanges {
                 }
             }
         }
-        values.replaceAll((key, value) -> withProperties(value, root, profileProperties));
-        return values;
+        snapshot.fields().replaceAll((key, value) -> withProperties(value, root, profileProperties));
+        return snapshot;
     }
 
     private static String withProperties(String value, Element root, Map<String, Map<String, String>> profiles) {
@@ -123,7 +143,13 @@ public final class BuildChanges {
         collectProperties(value, pending);
     }
 
-    private static void collect(Map<Key, String> values, Element model, String prefix) {
+    private static void collect(Snapshot snapshot, Element model, String prefix) {
+        Map<Key, String> values = snapshot.fields();
+        String packaging = content(child(model, "packaging"));
+        if (!packaging.isEmpty() && !packaging.equals("jar")) {
+            values.put(new Key(CHECK_SCOPE, prefix + "packaging"), packaging);
+        }
+        addSection(values, CHECK_SCOPE, model, "modules", prefix);
         Element properties = child(model, "properties");
         if (properties != null) {
             for (Element property : children(properties)) {
@@ -140,10 +166,10 @@ public final class BuildChanges {
         }
         Element build = child(model, "build");
         if (build != null) {
-            plugins(values, child(build, "plugins"), prefix + "build/plugins/");
+            plugins(snapshot, child(build, "plugins"), prefix + "build/plugins/");
             Element management = child(build, "pluginManagement");
             if (management != null) {
-                plugins(values, child(management, "plugins"), prefix + "build/pluginManagement/");
+                plugins(snapshot, child(management, "plugins"), prefix + "build/pluginManagement/");
             }
             addSection(values, BUILD_CHANGE, build, "extensions", prefix + "build/");
             for (String section : List.of("sourceDirectory", "testSourceDirectory", "resources", "testResources")) {
@@ -152,24 +178,30 @@ public final class BuildChanges {
         }
     }
 
-    private static void plugins(Map<Key, String> values, Element list, String prefix) {
+    private static void plugins(Snapshot snapshot, Element list, String prefix) {
         if (list == null) {
             return;
         }
+        Map<Key, String> values = snapshot.fields();
         for (Element plugin : children(list)) {
             String artifact = content(child(plugin, "artifactId"));
             String group = content(child(plugin, "groupId"));
-            String id = prefix + (group.isEmpty() ? "org.apache.maven.plugins" : group) + ":" + artifact;
+            String coordinate = (group.isEmpty() ? "org.apache.maven.plugins" : group) + ":" + artifact;
+            String id = prefix + coordinate;
             Rule rule = artifact.equals(HARNESS) ? GATE_CHANGE : BUILD_CHANGE;
             for (String section : List.of("version", "extensions", "dependencies", "inherited")) {
                 addSection(values, rule, plugin, section, id + "/");
             }
-            values.put(new Key(rule, id), artifact);
+            values.put(new Key(rule, id), coordinate);
             configuration(values, rule, plugin, id + "/");
             Element executions = child(plugin, "executions");
             if (executions != null) {
                 for (Element execution : children(executions)) {
-                    String path = id + "/executions/" + content(child(execution, "id")) + "/";
+                    String executionId = content(child(execution, "id"));
+                    String phase = content(child(execution, "phase"));
+                    snapshot.executionOrder().computeIfAbsent(new Key(rule, id + "/executions/order/" + phase),
+                            ignored -> new ArrayList<>()).add(executionId);
+                    String path = id + "/executions/" + executionId + "/";
                     for (String section : List.of("phase", "goals", "inherited")) {
                         addSection(values, rule, execution, section, path);
                     }
@@ -182,6 +214,11 @@ public final class BuildChanges {
     private static void configuration(Map<Key, String> values, Rule rule, Element owner, String prefix) {
         Element config = child(owner, "configuration");
         if (config != null) {
+            for (String attribute : List.of("combine.self", "combine.children")) {
+                if (config.hasAttribute(attribute)) {
+                    values.put(new Key(CHECK_SCOPE, prefix + "configuration/@" + attribute), config.getAttribute(attribute));
+                }
+            }
             for (Element entry : children(config)) {
                 String key = entry.getLocalName();
                 values.put(new Key(FILTERS.contains(key) ? CHECK_SCOPE : rule, prefix + "configuration/" + key), canonical(entry));

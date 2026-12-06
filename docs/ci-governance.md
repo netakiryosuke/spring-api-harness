@@ -50,7 +50,7 @@ Domainの依存方向、SQLのCP01・AL06は申請不可。直接依存変更と
 
 静的検査は未コミットのJavaソースも含む。直接依存の検査は `check-diff` を使い、現実装は比較元と先の完全なコミットIDを受け取る。baseとheadから一意のmerge baseを求め、merge baseからheadまでのPOMを比較する。CIではイベントのbase/headを渡し、GitHubが作るマージ候補コミットとは区別する。直接依存のscope・optional・exclusionsの並べ替えは同じ設定として扱う。依存管理やBOMが参照する `${project.version}` などの座標も比較に含める。プロファイル内に直接依存を持つPOMの追加・削除、依存解決に必要な値をPOMから確定できない場合、浅い履歴はERRORとなる。利用プロジェクトでのマージ可否はGitHub側の設定による。[Git merge-base](https://git-scm.com/docs/git-merge-base)・[GitHubイベント](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows)
 
-ビルド差分では、ソースとリソースのルート指定も検査範囲として比較する。保護された設定から参照されるプロパティは、同じPOMの定義とプロファイルをたどって承認指紋に含める。親POMなど別ファイルから継承した任意のプロパティや、実行時に渡す値の解決はEffective POMを使う検証の課題として残る。
+ビルド差分では、ソースとリソースのルート、`packaging`、モジュール構成、プラグイン設定のマージ属性を検査範囲として比較する。プラグイン座標や保護された設定が参照するプロパティは、同じPOMの定義とプロファイルをたどって承認指紋に含める。同一フェーズに残る実行の相対順序も比較する。親POMなど別ファイルから継承した任意のプロパティや、実行時に渡す値の解決はEffective POMを使う検証の課題として残る。
 
 | 手法 | 得られる範囲 | 採用判断 |
 | --- | --- | --- |
