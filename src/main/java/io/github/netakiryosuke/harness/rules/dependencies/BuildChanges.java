@@ -11,6 +11,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.TreeMap;
+import java.util.TreeSet;
 
 import static io.github.netakiryosuke.harness.rules.dependencies.DependencyRules.*;
 import static io.github.netakiryosuke.harness.rules.dependencies.PomDependencies.*;
@@ -75,6 +77,7 @@ public final class BuildChanges {
             return values;
         }
         Element root = readXml(bytes).getDocumentElement();
+        Map<String, Map<String, String>> profileProperties = new TreeMap<>();
         collect(values, root, "");
         Element profiles = child(root, "profiles");
         if (profiles != null) {
@@ -82,9 +85,42 @@ public final class BuildChanges {
                 String id = content(child(profile, "id"));
                 String path = "profiles/" + id + "/";
                 collect(values, profile, path);
+                Element properties = child(profile, "properties");
+                if (properties != null) {
+                    for (Element property : children(properties)) {
+                        profileProperties.computeIfAbsent(property.getLocalName(), ignored -> new TreeMap<>())
+                                .put(path, canonical(property));
+                    }
+                }
             }
         }
+        values.replaceAll((key, value) -> withProperties(value, root, profileProperties));
         return values;
+    }
+
+    private static String withProperties(String value, Element root, Map<String, Map<String, String>> profiles) {
+        Set<String> visited = new LinkedHashSet<>();
+        TreeSet<String> pending = new TreeSet<>();
+        collectProperties(value, pending);
+        StringBuilder snapshot = new StringBuilder(value);
+        while (!pending.isEmpty()) {
+            String name = pending.pollFirst();
+            if (!visited.add(name)) {
+                continue;
+            }
+            Element property = propertyField(root, name);
+            if (property != null) {
+                addProperty(snapshot, pending, name, canonical(property));
+            }
+            profiles.getOrDefault(name, Map.of()).forEach((path, definition) ->
+                    addProperty(snapshot, pending, path + name, definition));
+        }
+        return snapshot.toString();
+    }
+
+    private static void addProperty(StringBuilder snapshot, Set<String> pending, String name, String value) {
+        snapshot.append(name.length()).append(':').append(name).append(value.length()).append(':').append(value);
+        collectProperties(value, pending);
     }
 
     private static void collect(Map<Key, String> values, Element model, String prefix) {
@@ -110,6 +146,9 @@ public final class BuildChanges {
                 plugins(values, child(management, "plugins"), prefix + "build/pluginManagement/");
             }
             addSection(values, BUILD_CHANGE, build, "extensions", prefix + "build/");
+            for (String section : List.of("sourceDirectory", "testSourceDirectory", "resources", "testResources")) {
+                addSection(values, CHECK_SCOPE, build, section, prefix + "build/");
+            }
         }
     }
 

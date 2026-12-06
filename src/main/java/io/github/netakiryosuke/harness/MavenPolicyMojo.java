@@ -6,6 +6,7 @@ import io.github.netakiryosuke.harness.rules.dependencies.DependencyRules;
 
 import org.apache.maven.model.Build;
 import org.apache.maven.model.Dependency;
+import org.apache.maven.model.DependencyManagement;
 import org.apache.maven.model.Model;
 import org.apache.maven.model.Plugin;
 import org.apache.maven.model.Profile;
@@ -89,13 +90,18 @@ public final class MavenPolicyMojo extends AbstractMojo {
                     && Set.of("spring-boot-starter-parent", "spring-boot-dependencies").contains(model.getParent().getArtifactId())) {
                 return true;
             }
-            if (model.getDependencyManagement() != null && model.getDependencyManagement().getDependencies().stream().anyMatch(dep ->
-                    BOOT_GROUP.equals(dep.getGroupId()) && "spring-boot-dependencies".equals(dep.getArtifactId())
-                            && "pom".equals(dep.getType()) && "import".equals(dep.getScope()))) {
+            if (importsSpringBoot(model.getDependencyManagement()) || current.getActiveProfiles().stream()
+                    .anyMatch(profile -> importsSpringBoot(profile.getDependencyManagement()))) {
                 return true;
             }
         }
         return false;
+    }
+
+    private static boolean importsSpringBoot(DependencyManagement management) {
+        return management != null && management.getDependencies().stream().anyMatch(dep ->
+                BOOT_GROUP.equals(dep.getGroupId()) && "spring-boot-dependencies".equals(dep.getArtifactId())
+                        && "pom".equals(dep.getType()) && "import".equals(dep.getScope()));
     }
 
     private CheckResult pluginVersions() {

@@ -135,7 +135,7 @@ public final class PomDependencies {
         }
     }
 
-    private static Element propertyField(Element project, String key) {
+    static Element propertyField(Element project, String key) {
         if (!key.startsWith("project.") && !key.startsWith("pom.")) {
             return child(child(project, "properties"), key);
         }
@@ -150,7 +150,7 @@ public final class PomDependencies {
         return !fromParent && value == null && !name.equals("artifactId") ? child(parent, name) : value;
     }
 
-    private static void collectProperties(String text, java.util.Set<String> keys) {
+    static void collectProperties(String text, java.util.Set<String> keys) {
         PROPERTY.matcher(text).results().forEach(match -> keys.add(match.group(1)));
     }
 
