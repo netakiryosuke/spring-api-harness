@@ -65,10 +65,9 @@ public final class ResourceMojo extends SqlMojo {
             if (resourceSet.equals("openapi") && (spectralPackage == null || !spectralPackage.isFile())) {
                 throw new IOException("Spectral CLIのspectralPackageを指定してください");
             }
-            try (SqlRuntime runtime = resourceSet.equals("sql") ? openRuntime(buildDirectory.toPath()) : null) {
-                for (File input : files) {
-                    inspect(base.toRealPath(), input.toPath(), runtime, findings);
-                }
+            SqlRuntime runtime = resourceSet.equals("sql") ? openRuntime(buildDirectory.toPath()) : null;
+            for (File input : files) {
+                inspect(base.toRealPath(), input.toPath(), runtime, findings);
             }
             for (Rule rule : rules) {
                 checks.add(enabled.contains(rule.id) ? CheckResult.completed(rule, findings.get(rule))

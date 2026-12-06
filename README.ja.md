@@ -67,6 +67,8 @@ Spring JDBCに渡すSQLやJPAのネイティブクエリを検査するには、
 ./mvnw verify -Dharness.python=/absolute/path/to/python
 ```
 
+開発版では、設定されたSQLゴールが最初に解析器を必要としたときに、版を固定したCPythonとSQLFluffを提供元から取得し、アプリのビルドディレクトリに保存します。対応環境では、事前のPython導入やvenvの作成は不要です。初回はGitHub ReleasesとPyPIへの接続が必要です。[SQLランタイムの自動取得](docs/resource-checks.md#sqlランタイムの自動取得)
+
 たとえば `select a.id FROM accounts AS a;` はCP01（キーワードが小文字）とAL06（表の別名が1文字）で失敗し、`SELECT accounts.id FROM accounts;` は両方通ります。AL06が検証するのは長さなので、`accounts AS acc` も通ります。結果は `target/spring-api-harness/sql.sarif` に出ます。OpenAPIは仕様書を管理していて検査したいときだけ追加します。[SQLとOpenAPIの設定](docs/resource-checks.md)
 
 ### Goal・検証結果・例外
@@ -97,7 +99,7 @@ Spring JDBCに渡すSQLやJPAのネイティブクエリを検査するには、
 | 実行する場所 | CIの成功が示すこと |
 | --- | --- |
 | このリポジトリの [verify.yml](.github/workflows/verify.yml) | プラグインがビルドでき、試験が通ったこと。Maven Invokerが [src/it](src/it) の利用側サンプル4件をビルドし、違反サンプルでは想定した失敗を確認します。別ジョブで実際のSQLFluff・Spectralに正常・違反入力を渡し、終了コードとSARIFを照合します。PRでは、このリポジトリ自身の依存変更にもハーネスを適用します。 |
-| 利用するアプリのCI | アプリのコードや指定ファイルに、有効な検査で未承認のBlocking違反や検証エラーが出なかったこと。ローカルと同じ `./mvnw verify` を実行します。SQLを使う場合はSQLFluffを用意します。PRの依存差分を検査するActionにはbase・headのSHAを渡します。[利用側ワークフロー例](docs/ci-governance.md#consumer-workflow-example) |
+| 利用するアプリのCI | アプリのコードや指定ファイルに、有効な検査で未承認のBlocking違反や検証エラーが出なかったこと。ローカルと同じ `./mvnw verify` を実行します。SQLの準備手順は上記のプラグインの版に従います。PRの依存差分を検査するActionにはbase・headのSHAを渡します。[利用側ワークフロー例](docs/ci-governance.md#consumer-workflow-example) |
 | このリポジトリの公開ワークフロー | 例えば `v0.1.0` タグをpushすると、Maven版 `0.1.0` の公開が承認待ちになります。`Release` 環境の承認者が承認するとテスト・署名・公開が始まり、Centralでの公開完了を確認すると成功します。[公開設定](docs/releasing.md) |
 
 `src/it` はプラグインを開発するための統合テスト用です。SQLとOpenAPIの試験入力は [検証スクリプト](scripts/test-resources.py) が一時プロジェクトに作ります。利用側で用意するのは、自分のPOM設定、検査対象ファイル、選択した検査のツールです。

@@ -30,14 +30,14 @@ git push origin refs/tags/v0.1.0
 
 Actionsの **Publish to Maven Central** で承認待ちの実行を開く。タグと対象コミットのSHAがレビュー済みのリリース対象と一致することを確認し、**Review deployments → Release → Approve and deploy** を選ぶ。公開ジョブはそのコミットのワークフローとMavenビルドを実行する。[Actionsの実行一覧](https://github.com/netakiryosuke/spring-api-harness/actions/workflows/release.yml)・[デプロイの承認方法](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/review-deployments)
 
-Linux x86-64、Windows x86-64、macOS ARM64の各ランナーで、同梱した解析器を利用側ビルドから検査する。現在、実物のZIPはCIランナー内で扱う。CIのバンドル検証では模擬のZIPを添付してMaven座標とSHA-256を照合する。公開ジョブは実物の3種類のZIPが揃うまで署名・公開に進めない。[公開を再開する条件](#sql同梱版の公開前確認)
+Linux x86-64、Windows x86-64、macOS ARM64の各ランナーで、利用側ビルドが提供元からSQLランタイムを取得して使用することを検証する。Centralへの公開対象は本体・sources・JavadocのJARとPOM、および署名・チェックサム。Python、ネイティブライブラリ、wheelを含む実行環境は利用側がAstralとPyPIから取得する。公開ジョブは、事前バンドルが所定のファイルだけを含むことと、本体JARにプロジェクトのライセンスがあることを検証する。[SQLランタイムの自動取得](resource-checks.md#sqlランタイムの自動取得)・[Maven Centralの公開者規約](https://central.sonatype.org/publish/producer-terms/)
 
-承認後の公開ジョブは、本体・sources・JavadocのJAR、POMとOS別ZIPを同じ版で署名して公開する。`PUBLISHED` の後、独立した `published-sql` ジョブが空のMavenキャッシュから公開版を取得し、3 OSでSQLの準拠・違反・解析エラーを検証する。公開後の配信待ち等でこの検証だけが失敗した場合は、該当する消費側ジョブだけを再実行できる。[Centralの公開状態](https://central.sonatype.org/publish/publish-portal-maven/#waituntil)
+`PUBLISHED` の後、独立した `published-sql` ジョブが空のMavenキャッシュから公開版を取得し、3 OSでSQLの準拠・違反・解析エラーを検証する。公開後の配信待ち等でこの検証だけが失敗した場合は、該当する消費側ジョブだけを再実行できる。[Centralの公開状態](https://central.sonatype.org/publish/publish-portal-maven/#waituntil)
 
-公開前にローカルで確かめるには、リリース版を設定した作業コピーの `target/sql-runtimes/` に各OSの検証済みZIPを置き、次を実行する。最後の引数はその作業コピーのPOMの版に合わせる。Centralプラグインの `skipUpload` によりバンドルは `target/central-publishing/central-bundle.zip` に生成される。
+公開前にローカルで確かめるには、リリース版を設定した作業コピーで次を実行する。最後の引数はそのPOMの版に合わせる。Centralプラグインの `skipUpload` によりバンドルは `target/central-publishing/central-bundle.zip` に生成される。
 
 ```sh
-./mvnw -Prelease-artifacts verify org.codehaus.mojo:build-helper-maven-plugin:attach-artifact \
+./mvnw -Prelease-artifacts verify \
   org.sonatype.central:central-publishing-maven-plugin:0.12.0:publish -DskipUpload=true
 python3 scripts/sql-runtime/check-release-bundle.py 0.2.1
 ```
@@ -48,11 +48,13 @@ python3 scripts/sql-runtime/check-release-bundle.py 0.2.1
 
 ## SQL同梱版の公開前確認
 
+以下は同梱案を検証した時点の記録。公開候補には提供元からの直接取得を採用した。
+
 GitHubの `Release` 環境で必須承認者として登録されているのは `@netakiryosuke`。公開担当者は、同梱物の調査結果と対応環境を確認したうえでタグ版のデプロイを承認する。開発側でZIPの内容、条件の充足、対応環境での実行結果を確認する。Centralの公開者規約では、適用される著作権表示とライセンス条件を配布物に含める責任を公開者が負う。[GitHubの環境設定](https://github.com/netakiryosuke/spring-api-harness/settings/environments)・[Maven Centralの公開者規約](https://central.sonatype.org/publish/producer-terms/#4-submissions-to-the-central-repository)
 
 PR #5の `ca10075` でCIが生成した3種類のZIPを確認した。SQLFluff本体とPythonパッケージのライセンス文書は `.dist-info` に収録されていた。CPythonのライセンス・著作権表示とOpenSSLなどネイティブライブラリの文書は見つからなかった。Linux版はGNU Readline、Windows版はVisual C++ランタイムとUniversal CRTを含んでいた。この実行のZIPは3件とも削除し、GitHub APIで残り0件を確認した。[CI実行記録](https://github.com/netakiryosuke/spring-api-harness/actions/runs/47556979368)
 
-ビルド時に、使用したCPythonのライセンス、本体のMITライセンス、`tqdm` の該当版のソース取得先をZIPの `licenses/` に収録する。Linuxでは非対話のSQL検査に不要な `readline`、`curses`、`termios` を同梱対象から外した。OpenSSLなどの同梱ライブラリには配布元と版に応じたライセンス文書を収録し、WindowsのDLLは配布元と再配布条件を確認する。Windows CPythonのCRTに関する追加条件も確認対象とする。[CPythonのライセンス](https://docs.python.org/3.12/license.html)・[PyInstallerの例外](https://pyinstaller.org/en/stable/license.html)・[OpenSSLのライセンス](https://www.openssl-library.org/source/license/)・[GNU Readlineのライセンス](https://tiswww.case.edu/php/chet/readline/rltop.html#Introduction)・[CPython 3.12.10のWindows CRT追加条件](https://github.com/python/cpython/blob/v3.12.10/PC/crtlicense.txt)・[Microsoftの再配布条件](https://learn.microsoft.com/en-us/cpp/windows/redistributing-visual-cpp-files)・[MPL 2.0第3節](https://www.mozilla.org/en-US/MPL/2.0/#distribution-of-a-covered-software)
+同梱案では、ビルド時に使用したCPythonのライセンス、本体のMITライセンス、`tqdm` の該当版のソース取得先をZIPの `licenses/` に収録する。Linuxでは非対話のSQL検査に不要な `readline`、`curses`、`termios` を同梱対象から外した。OpenSSLなどの同梱ライブラリには配布元と版に応じたライセンス文書を収録し、WindowsのDLLは配布元と再配布条件を確認する。Windows CPythonのCRTに関する追加条件も確認対象とする。[CPythonのライセンス](https://docs.python.org/3.12/license.html)・[PyInstallerの例外](https://pyinstaller.org/en/stable/license.html)・[OpenSSLのライセンス](https://www.openssl-library.org/source/license/)・[GNU Readlineのライセンス](https://tiswww.case.edu/php/chet/readline/rltop.html#Introduction)・[CPython 3.12.10のWindows CRT追加条件](https://github.com/python/cpython/blob/v3.12.10/PC/crtlicense.txt)・[Microsoftの再配布条件](https://learn.microsoft.com/en-us/cpp/windows/redistributing-visual-cpp-files)・[MPL 2.0第3節](https://www.mozilla.org/en-US/MPL/2.0/#distribution-of-a-covered-software)
 
 PR #5のWindows版を公式CPython 3.12.10のx64埋め込み版とSHA-256で比較した。CPython・VC Runtime・OpenSSL・libffiのDLL計6件は一致した。一方、`ucrtbase.dll` と `api-ms-win-*.dll` の計39件は公式ZIPに含まれていなかった。公式CPythonに含まれるDLLにもWindowsビルド用の追加条件があるため、公式ファイルと一致することだけではCentralの一般配布に必要な条件を充足したとは判断できない。OpenSSLは当時のLinux ZIPで3.5.5、Windows・macOS ZIPで3.0.16だった。[CPython 3.12.10の配布物](https://www.python.org/downloads/release/python-31210/)・[Windows CRT追加条件](https://github.com/python/cpython/blob/v3.12.10/PC/crtlicense.txt)・[Universal CRTの配布](https://learn.microsoft.com/en-us/cpp/windows/universal-crt-deployment)
 

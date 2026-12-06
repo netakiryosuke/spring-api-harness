@@ -67,6 +67,8 @@ Version `0.2.0` on Central is missing the platform-specific SQLFluff ZIPs. Both 
 ./mvnw verify -Dharness.python=/absolute/path/to/python
 ```
 
+The development version downloads pinned CPython and SQLFluff releases when a configured SQL goal first needs them. It stores them in the application's build directory. On supported platforms, the same POM configuration works without a preinstalled Python or a virtual environment. The first run needs access to GitHub Releases and PyPI. [SQL runtime setup](docs/resource-checks.md#sqlランタイムの自動取得)
+
 For example, `select a.id FROM accounts AS a;` fails both CP01 (lowercase keyword) and AL06 (one-character table alias). `SELECT accounts.id FROM accounts;` passes both. AL06 checks length, so `accounts AS acc` also passes. The report is in `target/spring-api-harness/sql.sarif`. OpenAPI is a separate opt-in check for projects that maintain a specification. [SQL and OpenAPI configuration](docs/resource-checks.md)
 
 ### Goals, results and exceptions
@@ -97,7 +99,7 @@ An unresolved blocking finding (`FAIL`) or an analysis error (`ERROR`) fails the
 | Where | What a green build tells you |
 | --- | --- |
 | This repository's [verify workflow](.github/workflows/verify.yml) | The plugin builds and passes its tests. Maven Invoker runs four sample consumer projects in [src/it](src/it), including one expected to fail. A separate job runs real SQLFluff and Spectral against valid and invalid inputs and checks the exit codes and SARIF. On PRs, the workflow also applies the dependency check to this repository's own changes. |
-| Your application's CI | The goals you configure run against your own project. Run the same application `./mvnw verify` command as locally. Provision SQLFluff when SQL is enabled. The optional dependency-diff action takes the PR base and head SHAs. [Consumer workflow example](docs/ci-governance.md#consumer-workflow-example) |
+| Your application's CI | The goals you configure run against your own project. Run the same application `./mvnw verify` command as locally. SQL setup depends on the plugin version as described above. The optional dependency-diff action takes the PR base and head SHAs. [Consumer workflow example](docs/ci-governance.md#consumer-workflow-example) |
 | This repository's release workflow | Pushing `v0.1.0` requests approval to publish Maven version `0.1.0`. Once the required reviewer approves the deployment to the `Release` environment, the job tests, signs and publishes that version. Success means Maven Central confirmed publication. [Release setup](docs/releasing.md) |
 
 `src/it` contains integration-test inputs for plugin maintainers. The [resource test script](scripts/test-resources.py) creates its SQL and OpenAPI inputs in a temporary consumer project. Applications only need their own POM configuration, files and selected tools.

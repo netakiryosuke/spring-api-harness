@@ -78,5 +78,5 @@ jobs:
           npm install --prefix "$RUNNER_TEMP/openapi" --ignore-scripts --no-audit --no-fund @stoplight/spectral-cli@6.17.1
           python3 scripts/test-resources.py "$RUNNER_TEMP/sql/bin/python" "$RUNNER_TEMP/openapi/node_modules/@stoplight/spectral-cli/package.json"
 
-  bundled-sql:
+  upstream-sql:
     uses: ./.github/workflows/sql-runtimes.yml

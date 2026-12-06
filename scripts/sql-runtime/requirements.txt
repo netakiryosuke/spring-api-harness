@@ -1,2 +1,0 @@
-sqlfluff==4.5.0
-pyinstaller==6.22.3

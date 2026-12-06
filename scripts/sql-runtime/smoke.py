@@ -1,4 +1,4 @@
-"""Build a consumer without Python on PATH using a staged runtime or a published plugin version."""
+"""Verify upstream SQL setup without Python on PATH using a staged or published plugin."""
 
 import argparse
 import json
@@ -8,7 +8,6 @@ import shutil
 import subprocess
 from tempfile import TemporaryDirectory
 from xml.etree import ElementTree
-from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[2]
 WINDOWS = os.name == "nt"
@@ -57,7 +56,8 @@ def consumer_env(work):
         commands = work / "path"
         commands.mkdir()
         for name in ("sh", "bash", "uname", "dirname", "basename", "ls", "expr", "readlink", "tr", "cut",
-                     "sed", "awk", "grep", "head", "tail", "cat", "which", "find", "sort", "xargs", "realpath"):
+                     "sed", "awk", "grep", "head", "tail", "cat", "which", "find", "sort", "xargs", "realpath",
+                     "tar", "gzip"):
             executable = shutil.which(name)
             if executable:
                 (commands / name).symlink_to(executable)
@@ -68,16 +68,12 @@ def consumer_env(work):
     return env
 
 
-def stage_runtime(archive, work):
-    with ZipFile(archive) as bundle:
-        assert bundle.read("licenses/spring-api-harness.txt") == (ROOT / "LICENSE").read_bytes()
-        assert b"PYTHON SOFTWARE FOUNDATION LICENSE" in bundle.read("licenses/CPython.txt").upper()
-        assert b"https://pypi.org/project/tqdm/" in bundle.read("licenses/source-notices.txt")
+def stage_plugin(work):
     stage = work / "stage"
     jar = ROOT / f"target/{ARTIFACT}-{VERSION}.jar"
     subprocess.run([WRAPPER, "-B", "-ntp", "org.apache.maven.plugins:maven-deploy-plugin:3.2.0:deploy-file",
-                    f"-Dfile={jar}", f"-DpomFile={ROOT / 'pom.xml'}", "-DrepositoryId=trial", f"-Durl={stage.as_uri()}",
-                    f"-Dfiles={archive}", "-Dtypes=zip", f"-Dclassifiers={archive.stem}"], cwd=ROOT, check=True)
+                    f"-Dfile={jar}", f"-DpomFile={ROOT / 'pom.xml'}",
+                    "-DrepositoryId=trial", f"-Durl={stage.as_uri()}"], cwd=ROOT, check=True)
     settings = work / "settings.xml"
     settings.write_text(f"""<settings><profiles><profile><id>trial</id><pluginRepositories><pluginRepository>
       <id>trial</id><url>{stage.as_uri()}</url><snapshots><enabled>true</enabled></snapshots>
@@ -86,9 +82,10 @@ def stage_runtime(archive, work):
     return settings
 
 
-def smoke(work, archive, version):
-    if archive:
-        settings = stage_runtime(archive, work)
+def smoke(work, central):
+    version = central or VERSION
+    if central is None:
+        settings = stage_plugin(work)
     else:
         settings = work / "settings.xml"
         settings.write_text("<settings/>", encoding="utf-8")
@@ -107,13 +104,15 @@ def smoke(work, archive, version):
     cmd = [wrapper, "-B", "-ntp", "-s", settings, "-gs", settings, f"-Dmaven.repo.local={work / 'client-repo'}"]
     env = consumer_env(work)
     reports = app / "target/spring-api-harness"
+    runtimes = reports / "sql-runtime"
 
     def verify(report, expected, *, offline=False):
-        args = [*cmd, *(["-o"] if offline else []), "clean", "verify"]
+        args = [*cmd, *(["-o"] if offline else []), "verify"]
+        path = reports / f"{report}.sarif"
+        path.unlink(missing_ok=True)
         p = subprocess.run(args, cwd=app, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace")
         statuses = dict(zip(("sqlfluff.CP01", "sqlfluff.AL06"), expected, strict=True))
         success = all(value == "PASS" for value in statuses.values())
-        path = reports / f"{report}.sarif"
         if (p.returncode == 0) != success or not path.is_file():
             raise RuntimeError(p.stdout[-6000:] + p.stderr[-2000:])
         runs = json.loads(path.read_text(encoding="utf-8"))["runs"]
@@ -127,22 +126,22 @@ def smoke(work, archive, version):
                 assert location["artifactLocation"]["uri"] == file.relative_to(app).as_posix()
                 line = file.read_text(encoding="utf-8").splitlines()[location["region"]["startLine"] - 1]
                 assert ("select" if rule == "sqlfluff.CP01" else "AS 客") in line
-        assert not list(reports.glob("sql-runtime-*"))
+        assert not list(runtimes.glob("setup-*"))
         print(report, actual, flush=True)
 
     cache = work / "client-repo" / GROUP.replace(".", "/") / ARTIFACT / version
     pom.write_text(consumer_pom(JAVA_EXECUTION, version), encoding="utf-8")
-    java_only = subprocess.run([*cmd, "clean", "verify"], cwd=app, env=env, capture_output=True,
+    java_only = subprocess.run([*cmd, "verify"], cwd=app, env=env, capture_output=True,
                                text=True, encoding="utf-8", errors="replace")
     assert java_only.returncode == 0, java_only.stdout[-3000:] + java_only.stderr[-1000:]
-    assert not list(cache.glob("*.zip"))
-    print("Java-only build fetched no runtime ZIP", flush=True)
+    assert not runtimes.exists()
+    print("Java-only build did not prepare Python", flush=True)
     pom.write_text(consumer_pom(SQL_EXECUTIONS, version), encoding="utf-8")
     verify("sql", ["ERROR", "ERROR"], offline=True)
+    assert not runtimes.exists()
     verify("java-sql", ["PASS", "PASS"])
-    # Maven can cache a SNAPSHOT under both its timestamped name and its base version.
-    runtime_pattern = f"*-{archive.stem}.zip" if archive else "*.zip"
-    assert any(file.is_file() for file in cache.glob(runtime_pattern)), f"Missing {runtime_pattern} in {cache}"
+    assert len(list(runtimes.glob("*/.ready"))) == 1
+    assert not list(cache.glob("*.zip"))
     source.write_text(SOURCE.replace("orders.id", "客.id").replace("SELECT", "select").replace("FROM orders", "FROM orders AS 客"),
                       encoding="utf-8")
     verify("java-sql", ["FAIL", "FAIL"], offline=True)
@@ -159,9 +158,7 @@ def smoke(work, archive, version):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    source = parser.add_mutually_exclusive_group(required=True)
-    source.add_argument("archive", nargs="?", type=Path, help="local SQL runtime ZIP to stage with the built plugin")
-    source.add_argument("--central", metavar="VERSION", help="fetch this release directly from Maven Central")
+    parser.add_argument("--central", metavar="VERSION", help="fetch this release directly from Maven Central")
     args = parser.parse_args()
     with TemporaryDirectory() as tmp:
-        smoke(Path(tmp).resolve(), args.archive.resolve(strict=True) if args.archive else None, args.central or VERSION)
+        smoke(Path(tmp).resolve(), args.central)

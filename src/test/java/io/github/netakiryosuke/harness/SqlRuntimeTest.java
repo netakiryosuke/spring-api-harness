@@ -6,10 +6,6 @@ import org.junit.jupiter.api.io.TempDir;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.List;
-import java.util.stream.Stream;
-import java.util.zip.ZipEntry;
-import java.util.zip.ZipOutputStream;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -18,26 +14,19 @@ class SqlRuntimeTest {
     Path temporary;
 
     @Test
-    void matchesTheClassifiersOfNativeBuilders() throws Exception {
-        assertEquals("sqlfluff-linux-x86_64", SqlRuntime.classifier("Linux", "amd64"));
-        assertEquals("sqlfluff-macos-aarch64", SqlRuntime.classifier("Mac OS X", "aarch64"));
-        assertEquals("sqlfluff-windows-x86_64", SqlRuntime.classifier("Windows 11", "AMD64"));
-        assertThrows(IOException.class, () -> SqlRuntime.classifier("Linux", "riscv64"));
+    void matchesTheUpstreamPlatforms() throws Exception {
+        assertEquals("x86_64-unknown-linux-gnu", SqlRuntime.platform("Linux", "amd64"));
+        assertEquals("aarch64-apple-darwin", SqlRuntime.platform("Mac OS X", "aarch64"));
+        assertEquals("x86_64-pc-windows-msvc", SqlRuntime.platform("Windows 11", "AMD64"));
+        assertThrows(IOException.class, () -> SqlRuntime.platform("Linux", "riscv64"));
     }
 
     @Test
-    void failedExtractionCleansOnlyItsOwnDirectory() throws Exception {
-        Path reports = Files.createDirectory(temporary.resolve(Reports.DIRECTORY));
-        Path previousReport = Files.writeString(reports.resolve("sql.sarif"), "previous report");
-        Path archive = temporary.resolve("incomplete.zip");
-        try (ZipOutputStream zip = new ZipOutputStream(Files.newOutputStream(archive))) {
-            zip.putNextEntry(new ZipEntry("_internal/module"));
-            zip.write(1);
-            zip.closeEntry();
-        }
-        assertThrows(IOException.class, () -> SqlRuntime.extract(archive, temporary, false));
-        try (Stream<Path> files = Files.list(reports)) {
-            assertEquals(List.of(previousReport), files.toList());
-        }
+    void rejectsADownloadWithDifferentBytes() throws Exception {
+        String checksumOfAbc = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+        Path archive = Files.writeString(temporary.resolve("python.tar.gz"), "abc");
+        SqlRuntime.verifyArchive(archive, checksumOfAbc);
+        Files.writeString(archive, "altered");
+        assertThrows(IOException.class, () -> SqlRuntime.verifyArchive(archive, checksumOfAbc));
     }
 }

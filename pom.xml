@@ -124,30 +124,6 @@
           </execution>
         </executions>
       </plugin>
-      <plugin>
-        <groupId>org.codehaus.mojo</groupId>
-        <artifactId>build-helper-maven-plugin</artifactId>
-        <version>3.9.0</version>
-        <configuration>
-          <artifacts>
-            <artifact>
-              <file>${project.build.directory}/sql-runtimes/sqlfluff-linux-x86_64.zip</file>
-              <type>zip</type>
-              <classifier>sqlfluff-linux-x86_64</classifier>
-            </artifact>
-            <artifact>
-              <file>${project.build.directory}/sql-runtimes/sqlfluff-windows-x86_64.zip</file>
-              <type>zip</type>
-              <classifier>sqlfluff-windows-x86_64</classifier>
-            </artifact>
-            <artifact>
-              <file>${project.build.directory}/sql-runtimes/sqlfluff-macos-aarch64.zip</file>
-              <type>zip</type>
-              <classifier>sqlfluff-macos-aarch64</classifier>
-            </artifact>
-          </artifacts>
-        </configuration>
-      </plugin>
     </plugins>
   </build>
   <profiles>
