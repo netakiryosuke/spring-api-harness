@@ -60,8 +60,10 @@ Java規約とレイヤー依存を検査する場合は、[READMEのプラグイ
 | `ddd.externalSdkPackages`、`ddd.enumStorage` | 追加でInfrastructureに制限するSDKパッケージと、Enumの保存形式。保存形式は `string`、`ordinal`、`converter` から選ぶ。省略時は保存形式を検査しない |
 | `layered.applicationDtoPackages`、`layered.foreignInternalPackages`、`layered.slicePattern` | Applicationの独自DTO、依存を禁じる他モジュールの内部パッケージ、ArchUnitで循環を調べるスライス。内部パッケージの指定がなければモジュール境界規約はSKIPPED |
 | `spring.restDtoPackages`、`spring.pathPattern`、`spring.pathVariablePattern` | 追加で専用DTOとみなすパッケージ、型とメソッドを結合したAPIパス、パス変数名の正規表現。命名の正規表現は未指定時に強制しない |
-| `spring.durationProperties`、`spring.sizeProperties`、`spring.adviceMode` | `Duration`／`DataSize` を使う設定フィールド名のカンマ区切り指定と、`aspectj` 使用時のプロキシ検査の除外 |
+| `spring.durationProperties`、`spring.sizeProperties`、`spring.adviceMode`、`spring.proxyTargetClass` | `Duration`／`DataSize` を使う設定フィールド名のカンマ区切り指定、`aspectj` 使用時のプロキシ検査の除外、明示的なプロキシ方式の指定（`true` はクラスベース、`false` はJDK） |
 | `spring.configurationDirectory`、`testing.resourceRoots` | Springの設定ファイルを探すディレクトリと、`@Sql` が参照するリソースのディレクトリ。`testing.resourceRoots` はOSのパス区切り文字で指定する |
 | `requireSpringBootManagement`、`versionPropertyCoordinates` | `check-build` がSpring Bootの依存管理を必須とするかと、明示版をプロパティ化する `groupId:artifactId` のリスト。`ruleSettings` の外側で設定する |
 
 型解析では利用側のソースレベルとコンパイル用クラスパスを使用し、注釈プロセッサーは再実行しない。Lombokなどによるソース書き換えを再現できず型を解決できない場合はERRORとなる。テキストブロックは利用側のJava 15以上で判定する。テストセットはMavenのテストソースを検査する。 [規約を追加する手順](rule-design.md)
+
+プロキシ検査は、静的に確認できる `application` の設定と型に付いた `@Proxyable` を読み、Spring Bootの既定はクラスベースとして扱う。外部設定やBeanファクトリーで方式を指定するプロジェクトは、必要に応じて `spring.proxyTargetClass` にその実効値を設定する。プレースホルダーなどで方式を確定できない場合も、自己呼び出しと、どちらの方式でもAdviceを適用できない宣言は検査する。 [Spring Bootのプロキシ方式](https://docs.spring.io/spring-boot/reference/features/aop.html)・[Springのプロキシ機構](https://docs.spring.io/spring-framework/reference/core/aop/proxying.html)

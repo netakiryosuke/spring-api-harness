@@ -210,6 +210,7 @@ class TestingRulesTest {
                 package shared;
                 import org.springframework.boot.data.jdbc.test.autoconfigure.DataJdbcTest;
                 import org.springframework.test.context.jdbc.Sql;
+                @java.lang.annotation.Retention(java.lang.annotation.RetentionPolicy.RUNTIME)
                 @DataJdbcTest @Sql("data.sql")
                 public @interface RepositorySlice {}
                 """);
@@ -223,6 +224,59 @@ class TestingRulesTest {
         CheckResult outcome = result(DATA_JDBC_SQL);
 
         assertEquals("PASS", outcome.status(), outcome.toString());
+    }
+
+    @Test
+    void resolvesComposedSqlAliasesIncludingDefaultsAndAnEmptyOverride() throws IOException {
+        sqlAnnotations();
+        testSource("example/RepositoryTests.java", """
+                package example;
+                import java.lang.annotation.*;
+                import org.springframework.boot.test.autoconfigure.data.jdbc.DataJdbcTest;
+                import org.springframework.core.annotation.AliasFor;
+                import org.springframework.test.context.jdbc.Sql;
+                @Retention(RetentionPolicy.RUNTIME) @Sql("/missing-meta.sql")
+                @interface Seed {
+                    @AliasFor(annotation=Sql.class, attribute="scripts") String[] paths() default "/default.sql";
+                }
+                @Retention(RetentionPolicy.RUNTIME) @Sql("/missing-meta.sql")
+                @interface LocalScript {
+                    @AliasFor(annotation=Sql.class, attribute="value") String[] value() default {};
+                }
+                @DataJdbcTest class RepositoryTests {
+                    @Seed void withDefault() {}
+                    @Seed(paths="/chosen.sql") void withValue() {}
+                    @LocalScript void withEmptyOverride() {}
+                    @LocalScript("/missing-explicit.sql") void missing() {}
+                }
+                """);
+        for (String script : List.of("default.sql", "chosen.sql", "example/RepositoryTests.withEmptyOverride.sql")) {
+            write("src/test/resources/" + script, "SELECT 1;");
+        }
+        CheckResult result = result(DATA_JDBC_SQL);
+        assertEquals(1, result.findings().size(), result.toString());
+        assertTrue(result.findings().getFirst().message().endsWith("/missing-explicit.sql"), result.toString());
+    }
+
+    @Test
+    void rejectsConflictingDefaultsForAliasesToTheSameSqlAttribute() throws IOException {
+        sqlAnnotations();
+        testSource("example/RepositoryTests.java", """
+                package example;
+                import java.lang.annotation.*;
+                import org.springframework.boot.test.autoconfigure.data.jdbc.DataJdbcTest;
+                import org.springframework.core.annotation.AliasFor;
+                import org.springframework.test.context.jdbc.Sql;
+                @Retention(RetentionPolicy.RUNTIME) @Sql
+                @interface Seed {
+                    @AliasFor(annotation=Sql.class, attribute="scripts") String[] first() default "/one.sql";
+                    @AliasFor(annotation=Sql.class, attribute="value") String[] second() default "/two.sql";
+                }
+                @DataJdbcTest @Seed class RepositoryTests {}
+                """);
+        CheckResult result = result(DATA_JDBC_SQL);
+        assertEquals("ERROR", result.status(), result.toString());
+        assertTrue(result.reason().contains("AliasFor"), result.toString());
     }
 
     @Test
@@ -287,22 +341,34 @@ class TestingRulesTest {
     }
 
     private void sqlAnnotations() throws IOException {
+        testSource("org/springframework/core/annotation/AliasFor.java", """
+                package org.springframework.core.annotation;
+                @java.lang.annotation.Retention(java.lang.annotation.RetentionPolicy.RUNTIME)
+                public @interface AliasFor {
+                    Class<? extends java.lang.annotation.Annotation> annotation() default java.lang.annotation.Annotation.class;
+                    String attribute() default "";
+                    String value() default "";
+                }
+                """);
         for (String boot : List.of("org.springframework.boot.test.autoconfigure.data.jdbc",
                 "org.springframework.boot.data.jdbc.test.autoconfigure")) {
             testSource(boot.replace('.', '/') + "/DataJdbcTest.java", "package " + boot + "; public @interface DataJdbcTest {}");
         }
         testSource("org/springframework/test/context/jdbc/Sql.java", """
                 package org.springframework.test.context.jdbc;
-                import java.lang.annotation.Repeatable;
+                import java.lang.annotation.*;
+                import org.springframework.core.annotation.AliasFor;
+                @Retention(RetentionPolicy.RUNTIME)
                 @Repeatable(SqlGroup.class)
                 public @interface Sql {
-                    String[] value() default {};
-                    String[] scripts() default {};
+                    @AliasFor("scripts") String[] value() default {};
+                    @AliasFor("value") String[] scripts() default {};
                     String[] statements() default {};
                 }
                 """);
         testSource("org/springframework/test/context/jdbc/SqlGroup.java", """
                 package org.springframework.test.context.jdbc;
+                @java.lang.annotation.Retention(java.lang.annotation.RetentionPolicy.RUNTIME)
                 public @interface SqlGroup { Sql[] value(); }
                 """);
     }

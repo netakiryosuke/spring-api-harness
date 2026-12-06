@@ -257,6 +257,100 @@ class RuleSetChecksTest {
     }
 
     @Test
+    void springChecksInheritedSelfCallsAndWritesThroughSourceVisibleHelpers() throws Exception {
+        List<Path> sources = List.of(
+                annotation("org.springframework.stereotype.Component", ""),
+                annotation("org.springframework.transaction.annotation.Transactional", ""),
+                file("example/domain/repository/Repo.java", "package example.domain.repository; public interface Repo { void save(); }"),
+                file("example/application/Base.java", """
+                        package example.application;
+                        import org.springframework.transaction.annotation.Transactional;
+                        class Base {
+                            example.domain.repository.Repo repo;
+                            @Transactional public void advised() {}
+                            protected void write() { repo.save(); }
+                        }
+                        """),
+                file("example/application/Svc.java", """
+                        package example.application;
+                        import org.springframework.stereotype.Component;
+                        @Component class Svc extends Base {
+                            public void implicitThis() { advised(); }
+                            public void explicitThis() { this.advised(); }
+                            public void callSuper() { super.advised(); }
+                            public void other(Base other) { other.advised(); other.write(); }
+                            public void unguarded() { write(); }
+                        }
+                        """));
+        Map<String, CheckResult> runs = run(SpringRules.SET, sources, Map.of(), List.of());
+        List<CheckResult.Finding> proxy = runs.get("spring.proxy-boundary").findings();
+        assertEquals(3, proxy.size(), proxy.toString());
+        assertTrue(proxy.stream().noneMatch(finding -> finding.target().contains("other")), proxy.toString());
+        List<CheckResult.Finding> transaction = runs.get("spring.transaction-boundary").findings();
+        assertEquals(1, transaction.size(), transaction.toString());
+        assertTrue(transaction.getFirst().target().contains("unguarded"), transaction.toString());
+    }
+
+    @Test
+    void springHonorsAdviceOnTheOverriddenInterfaceMethod() throws Exception {
+        List<Path> sources = List.of(
+                annotation("org.springframework.stereotype.Component", ""),
+                annotation("org.springframework.transaction.annotation.Transactional", ""),
+                file("example/domain/repository/Repo.java", "package example.domain.repository; public interface Repo { void save(); }"),
+                file("example/application/Service.java", """
+                        package example.application;
+                        import org.springframework.stereotype.Component;
+                        import org.springframework.transaction.annotation.Transactional;
+                        interface Port<T> { @Transactional void update(T value); }
+                        @Component class Service implements Port<String> {
+                            example.domain.repository.Repo repo;
+                            public void update(String value) { repo.save(); }
+                            public void update(Integer value) {}
+                            public void invokeAdviceDirectly() { update("value"); }
+                            public void invokeOverload() { update(1); }
+                        }
+                        """));
+        Map<String, CheckResult> runs = run(SpringRules.SET, sources, Map.of(), List.of());
+        for (String rule : List.of("spring.transaction-boundary", "spring.proxy-boundary")) {
+            List<CheckResult.Finding> findings = runs.get(rule).findings();
+            assertEquals(1, findings.size(), runs.toString());
+            assertTrue(findings.getFirst().target().contains("invokeAdviceDirectly"), findings.toString());
+        }
+    }
+
+    @Test
+    void springBootClassProxyAndJdkProxyCheckFinalMethodsAgainstTheActualInterfaceSignature() throws Exception {
+        List<Path> sources = List.of(
+                file("org/springframework/boot/SpringApplication.java",
+                        "package org.springframework.boot; public class SpringApplication {}"),
+                annotation("org.springframework.transaction.annotation.Transactional", ""),
+                file("example/application/Svc.java", """
+                        package example.application;
+                        import org.springframework.transaction.annotation.Transactional;
+                        interface Port<T> { void change(T input); }
+                        interface PublicPort extends Port<String> {}
+                        class Svc implements PublicPort, java.io.Serializable {
+                            @Transactional public final void change(String input) {}
+                            @Transactional public final void change(Integer input) {}
+                            @Transactional public final void markerOnly() {}
+                        }
+                        """));
+        String id = "spring.proxy-boundary";
+        assertEquals(3, run(SpringRules.SET, sources, Map.of(), List.of()).get(id).findings().size());
+        file("src/main/resources/application.properties", """
+                spring.aop.proxy-target-class=true
+                #---
+                spring.aop.proxy-target-class=false
+                """);
+        List<CheckResult.Finding> jdk = run(SpringRules.SET, sources, Map.of(), List.of()).get(id).findings();
+        assertEquals(2, jdk.size(), jdk.toString());
+        assertTrue(jdk.stream().noneMatch(finding -> finding.target().contains("java.lang.String")), jdk.toString());
+        file("src/main/resources/application.properties", "spring.aop.proxy-target-class=${CLASS_PROXY:false}");
+        assertEquals(2, run(SpringRules.SET, sources, Map.of(), List.of()).get(id).findings().size());
+        assertEquals("PASS", run(SpringRules.SET, sources, Map.of("spring.adviceMode", "aspectj"), List.of()).get(id).status());
+    }
+
+    @Test
     void springUsesFullMappingAndRecognizesEnvironmentReceiver() throws Exception {
         List<Path> sources = List.of(
                 annotation("org.springframework.web.bind.annotation.RestController", ""),
@@ -284,6 +378,66 @@ class RuleSetChecksTest {
     }
 
     @Test
+    void springResolvesComposedMappingsAndSpringAliasesAcrossAnnotationLevels() throws Exception {
+        List<Path> sources = List.of(
+                annotation("org.springframework.web.bind.annotation.RestController", ""),
+                annotation("org.springframework.core.annotation.AliasFor", """
+                        Class<? extends java.lang.annotation.Annotation> annotation() default java.lang.annotation.Annotation.class;
+                        String attribute() default "";
+                        String value() default "";
+                        """),
+                file("org/springframework/web/bind/annotation/RequestMapping.java", """
+                        package org.springframework.web.bind.annotation;
+                        import org.springframework.core.annotation.AliasFor;
+                        @java.lang.annotation.Retention(java.lang.annotation.RetentionPolicy.RUNTIME)
+                        public @interface RequestMapping {
+                            @AliasFor("path") String[] value() default {};
+                            @AliasFor("value") String[] path() default {};
+                        }
+                        """),
+                file("org/springframework/web/bind/annotation/GetMapping.java", """
+                        package org.springframework.web.bind.annotation;
+                        import org.springframework.core.annotation.AliasFor;
+                        @java.lang.annotation.Retention(java.lang.annotation.RetentionPolicy.RUNTIME)
+                        @RequestMapping public @interface GetMapping {
+                            @AliasFor(annotation=RequestMapping.class, attribute="value") String[] value() default {};
+                            @AliasFor(annotation=RequestMapping.class, attribute="path") String[] path() default {};
+                        }
+                        """),
+                file("example/presentation/OrderController.java", """
+                        package example.presentation;
+                        import java.lang.annotation.*;
+                        import org.springframework.core.annotation.AliasFor;
+                        import org.springframework.web.bind.annotation.*;
+                        @Retention(RetentionPolicy.RUNTIME) @RequestMapping("/Bad")
+                        @interface FixedPrefix {}
+                        @Retention(RetentionPolicy.CLASS) @RequestMapping("/CompileOnly")
+                        @interface CompileOnly {}
+                        @Retention(RetentionPolicy.RUNTIME) @RequestMapping("/Overridden")
+                        @interface Prefix {
+                            @AliasFor(annotation=RequestMapping.class, attribute="path") String[] api() default "/clean";
+                        }
+                        @Retention(RetentionPolicy.RUNTIME) @GetMapping
+                        @interface Orders {
+                            @AliasFor(annotation=GetMapping.class, attribute="path") String[] route() default "/orders";
+                        }
+                        @RestController @FixedPrefix class Fixed {
+                            @GetMapping("/orders") void get() {}
+                        }
+                        @RestController @Prefix @CompileOnly class Dynamic {
+                            @Orders void get() {}
+                            @Orders(route="/BadMethod") void bad() {}
+                        }
+                        """));
+        CheckResult result = run(SpringRules.SET, sources, Map.of("spring.pathPattern", "/[a-z/]+"), List.of())
+                .get("spring.rest-path");
+        List<String> messages = result.findings().stream().map(CheckResult.Finding::message).toList();
+        assertEquals(2, messages.size(), result.toString());
+        assertTrue(messages.stream().anyMatch(message -> message.endsWith("/Bad/orders")), result.toString());
+        assertTrue(messages.stream().anyMatch(message -> message.endsWith("/clean/BadMethod")), result.toString());
+    }
+
+    @Test
     void springRejectsCircularReferencesInPropertiesAndFlowYaml() throws Exception {
         file("src/main/resources/application.properties", "spring.main.allow-circular-references=true");
         file("src/main/resources/application-dev.yml", "spring: { main: { allow-circular-references: true } }");
@@ -291,11 +445,56 @@ class RuleSetChecksTest {
         assertEquals(2, runs.get("spring.no-circular-references").findings().size());
     }
 
+    @Test
+    void springReadsPropertiesPerBootDocumentWithoutTreatingCommentsOrContinuationsAsSeparators() throws Exception {
+        file("src/main/resources/application.properties", """
+                spring.main.allow-circular-references=true
+                #---\s
+                spring.main.allow-circular-references=false
+                !---
+                spring.main.allow-circular-references=true
+                """);
+        file("src/main/resources/application-dev.properties", """
+                spring.main.allow-circular-references=true
+                # ordinary comment
+                #---
+                spring.main.allow-circular-references=false
+                """);
+        file("src/main/resources/application-staging.properties", """
+                spring.main.allow-circular-references=true
+                unrelated=continued\\
+                #---
+                spring.main.allow-circular-references=false
+                """);
+        file("src/main/resources/application-test.properties", """
+                spring.main.allow-circular-references=true
+                 #---
+                spring.main.allow-circular-references=false
+                """);
+        CheckResult result = run(SpringRules.SET, List.of(), Map.of(), List.of()).get("spring.no-circular-references");
+        assertEquals(2, result.findings().size(), result.toString());
+        assertTrue(result.findings().stream().allMatch(finding -> finding.file().endsWith("application.properties")), result.toString());
+        assertEquals(2, result.findings().stream().map(CheckResult.Finding::target).distinct().count());
+    }
+
+    @Test
+    void springReportsAnEnabledCircularSettingEvenWithAnotherRelaxedSpelling() throws Exception {
+        file("src/main/resources/application.yml", """
+                spring:
+                  main:
+                    allowCircularReferences: false
+                    allow-circular-references: true
+                """);
+        CheckResult result = run(SpringRules.SET, List.of(), Map.of(), List.of()).get("spring.no-circular-references");
+        assertEquals("FAIL", result.status(), result.toString());
+    }
+
     private Path annotation(String type, String methods) throws Exception {
         int dot = type.lastIndexOf('.');
         String name = type.substring(dot + 1);
         return file(type.replace('.', '/') + ".java", "package " + type.substring(0, dot)
-                + "; public @interface " + name + " {" + methods + "}");
+                + "; @java.lang.annotation.Retention(java.lang.annotation.RetentionPolicy.RUNTIME) public @interface "
+                + name + " {" + methods + "}");
     }
 
     private Path file(String path, String source) throws Exception {

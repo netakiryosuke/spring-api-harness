@@ -7,9 +7,9 @@ import com.sun.source.util.TreePathScanner;
 import io.github.netakiryosuke.harness.rules.CheckResult;
 import io.github.netakiryosuke.harness.rules.Rule;
 import io.github.netakiryosuke.harness.rules.java.JavaAnalysis;
+import io.github.netakiryosuke.harness.rules.spring.SpringAnnotations;
 
 import javax.lang.model.element.AnnotationMirror;
-import javax.lang.model.element.AnnotationValue;
 import javax.lang.model.element.Element;
 import javax.lang.model.element.TypeElement;
 import java.io.File;
@@ -20,7 +20,6 @@ import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -100,8 +99,8 @@ final class DataJdbcSql extends TreePathScanner<Void, Void> {
             Tree site = annotationTree != null && unit.trees().getSourcePositions().getStartPosition(unit.tree(), annotationTree) >= 0
                     ? annotationTree : tree;
             try {
-                List<AnnotationMirror> sql = new ArrayList<>();
-                collectSql(annotation, sql, new HashSet<>());
+                List<SpringAnnotations.Resolved> sql = new ArrayList<>();
+                collectSql(annotation, sql);
                 for (int index = 0; index < sql.size(); index++) {
                     String label = sql.size() == 1 ? "@Sql" : "@Sql(" + (index + 1) + ")";
                     foundSql = true;
@@ -113,39 +112,36 @@ final class DataJdbcSql extends TreePathScanner<Void, Void> {
         }
     }
 
-    private static void collectSql(AnnotationMirror annotation, List<AnnotationMirror> sql, Set<TypeElement> visited) {
-        if (!(annotation.getAnnotationType().asElement() instanceof TypeElement type)) {
-            return;
-        }
-        String name = type.getQualifiedName().toString();
-        if (SQL.equals(name)) {
-            sql.add(annotation);
-        } else if (SQL_GROUP.equals(name)) {
-            for (AnnotationValue value : values(annotation, "value")) {
-                if (value.getValue() instanceof AnnotationMirror member) {
-                    collectSql(member, sql, visited);
+    private void collectSql(AnnotationMirror annotation, List<SpringAnnotations.Resolved> sql) {
+        for (SpringAnnotations.Resolved resolved : SpringAnnotations.find(unit.elements(), annotation, Set.of(SQL, SQL_GROUP))) {
+            if (SQL_GROUP.equals(resolved.name())) {
+                for (Object value : resolved.values("value")) {
+                    if (value instanceof AnnotationMirror member) {
+                        collectSql(member, sql);
+                    }
                 }
-            }
-        } else if (visited.add(type)) {
-            for (AnnotationMirror meta : type.getAnnotationMirrors()) {
-                collectSql(meta, sql, visited);
+            } else {
+                sql.add(resolved);
             }
         }
     }
 
-    private void inspectSql(AnnotationMirror annotation, Tree site, String ownerPackage, String defaultScript, String label)
+    private void inspectSql(SpringAnnotations.Resolved annotation, Tree site, String ownerPackage, String defaultScript, String label)
             throws IOException {
-        List<AnnotationValue> scripts = values(annotation, "value", "scripts");
-        List<AnnotationValue> statements = values(annotation, "statements");
+        List<Object> scripts = annotation.values("scripts");
+        if (scripts.isEmpty()) {
+            scripts = annotation.values("value");
+        }
+        List<Object> statements = annotation.values("statements");
         if (scripts.isEmpty() && statements.isEmpty()) {
             requireResource("/" + defaultScript, site, ownerPackage, label + "の既定スクリプト");
         }
         for (int index = 0; index < scripts.size(); index++) {
-            requireResource((String) scripts.get(index).getValue(), site, ownerPackage,
+            requireResource((String) scripts.get(index), site, ownerPackage,
                     label + "の" + (index + 1) + "件目のスクリプト");
         }
         for (int index = 0; index < statements.size(); index++) {
-            String sql = (String) statements.get(index).getValue();
+            String sql = (String) statements.get(index);
             String command = ddlCommand(sql);
             if (command != null) {
                 findings.add(unit.finding(rule, site,
@@ -175,14 +171,6 @@ final class DataJdbcSql extends TreePathScanner<Void, Void> {
             }
         }
         findings.add(unit.finding(rule, site, reference + "が参照するリソースがありません: " + script));
-    }
-
-    private static List<AnnotationValue> values(AnnotationMirror annotation, String... names) {
-        Set<String> selected = Set.of(names);
-        return annotation.getElementValues().entrySet().stream()
-                .filter(entry -> selected.contains(entry.getKey().getSimpleName().toString()))
-                .flatMap(entry -> ((List<?>) entry.getValue().getValue()).stream())
-                .map(AnnotationValue.class::cast).toList();
     }
 
     private static String ddlCommand(String sql) {

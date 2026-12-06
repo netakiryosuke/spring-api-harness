@@ -12,7 +12,10 @@ import io.github.netakiryosuke.harness.rules.java.SourceScanner;
 import javax.lang.model.element.*;
 import javax.lang.model.type.DeclaredType;
 import javax.lang.model.type.TypeMirror;
+import javax.lang.model.util.ElementFilter;
+import java.io.IOException;
 import java.util.*;
+import java.util.function.Predicate;
 import java.util.regex.Pattern;
 
 /** Springアプリの注入、トランザクション、REST境界で共有する型ベースの規約。 */
@@ -75,6 +78,7 @@ public final class SpringRules {
             "jakarta.transaction.Transactional", "javax.transaction.Transactional");
     private static final Set<String> PROXIED = Set.of("org.springframework.transaction.annotation.Transactional",
             "jakarta.transaction.Transactional", "javax.transaction.Transactional", "org.springframework.scheduling.annotation.Async");
+    private static final String PROXYABLE = "org.springframework.context.annotation.Proxyable";
     private static final Set<String> CONTROLLER = Set.of("org.springframework.stereotype.Controller",
             "org.springframework.web.bind.annotation.RestController");
     private static final Set<String> REST = Set.of("org.springframework.web.bind.annotation.RestController",
@@ -84,6 +88,9 @@ public final class SpringRules {
     private static final String WEB = "org.springframework.web.bind.annotation.";
     private static final Map<String, String> HTTP_METHOD = Map.of("GetMapping", "get", "PostMapping", "post",
             "PutMapping", "put", "PatchMapping", "patch", "DeleteMapping", "delete");
+    private static final String REQUEST_MAPPING = WEB + "RequestMapping";
+    private static final Set<String> COMPOSED_MAPPINGS = Set.of(WEB + "GetMapping", WEB + "PostMapping",
+            WEB + "PutMapping", WEB + "PatchMapping", WEB + "DeleteMapping");
     private static final Set<String> JDBC_APIS = Set.of("org.springframework.jdbc.core.JdbcOperations",
             "org.springframework.jdbc.core.namedparam.NamedParameterJdbcOperations", "org.springframework.jdbc.core.simple.JdbcClient");
     private static final Set<String> ENTITY_MANAGER = Set.of("jakarta.persistence.EntityManager", "javax.persistence.EntityManager");
@@ -95,13 +102,16 @@ public final class SpringRules {
     }
 
     private static List<CheckResult> evaluate(StaticRuleSet.Inputs inputs, List<Rule> enabled) {
+        List<CheckResult> results = new ArrayList<>();
+        SpringConfiguration.ProxyMode proxyMode = configuredProxyMode(inputs, enabled, results);
         Map<Rule, JavaAnalysis.Check> checks = new HashMap<>();
         for (Rule rule : enabled) {
-            checks.put(rule, (unit, findings) -> new Inspector(unit, rule, findings).scan(unit.tree(), null));
+            checks.put(rule, (unit, findings) -> new Inspector(unit, rule, findings, proxyMode).scan(unit.tree(), null));
         }
-        List<CheckResult> results = new ArrayList<>(JavaAnalysis.evaluate(inputs, enabled.stream().filter(rule ->
-                !rule.equals(CIRCULAR) && (!rule.equals(PATH) || inputs.settings().containsKey("spring.pathPattern"))).toList(),
-                false, checks));
+        List<Rule> sourceRules = enabled.stream().filter(rule -> !rule.equals(CIRCULAR)
+                && (!rule.equals(PATH) || inputs.settings().containsKey("spring.pathPattern"))
+                && results.stream().noneMatch(result -> result.rule().equals(rule))).toList();
+        results.addAll(JavaAnalysis.evaluate(inputs, sourceRules, false, checks));
         if (enabled.contains(PATH) && !inputs.settings().containsKey("spring.pathPattern")) {
             results.add(CheckResult.skipped(PATH, "spring.pathPatternが未設定"));
         }
@@ -111,9 +121,25 @@ public final class SpringRules {
         return results;
     }
 
+    private static SpringConfiguration.ProxyMode configuredProxyMode(StaticRuleSet.Inputs inputs, List<Rule> enabled,
+                                                                    List<CheckResult> results) {
+        if (enabled.contains(PROXY) && !"aspectj".equalsIgnoreCase(inputs.settings().get("spring.adviceMode"))) {
+            try {
+                return SpringConfiguration.proxyMode(inputs);
+            } catch (IOException | RuntimeException failure) {
+                results.add(CheckResult.error(PROXY, failure.toString()));
+            }
+        }
+        return SpringConfiguration.ProxyMode.DEFAULT;
+    }
+
     private static final class Inspector extends SourceScanner {
-        Inspector(JavaAnalysis.Unit unit, Rule rule, List<CheckResult.Finding> findings) {
+        private final SpringConfiguration.ProxyMode configuredProxyMode;
+
+        Inspector(JavaAnalysis.Unit unit, Rule rule, List<CheckResult.Finding> findings,
+                  SpringConfiguration.ProxyMode configuredProxyMode) {
             super(unit, rule, findings);
+            this.configuredProxyMode = configuredProxyMode;
         }
 
         @Override
@@ -192,21 +218,22 @@ public final class SpringRules {
                         && (method.getModifiers().contains(Modifier.PRIVATE) || method.getModifiers().contains(Modifier.STATIC))) {
                     report(node, "privateまたはstaticのメソッドではSpringのプロキシを経由できません");
                 } else if (eligibleBoundary(method) && method.getModifiers().contains(Modifier.FINAL)
-                        && (annotated(method, PROXIED) || annotatedOwner(owner, PROXIED))
-                        && !hasInterfaces((TypeElement) owner)) {
-                    report(node, "クラスベースのSpringプロキシではfinalメソッドを処理できません");
+                        && (annotatedMethod(method, PROXIED) || annotatedOwner(owner, PROXIED))
+                        && !canProxyFinal(method, (TypeElement) owner)) {
+                    report(node, "finalメソッドにSpringのAdviceを適用できません。クラスプロキシを使う場合はfinalを外してください");
                 }
             }
             if (rule.equals(TRANSACTION) && method.getKind() == ElementKind.METHOD && annotated(owner, COMPONENT)
                     && inLayer(owner, "application") && eligibleBoundary(method)
-                    && !annotated(method, TRANSACTIONAL) && !annotatedOwner(owner, TRANSACTIONAL)
+                    && !annotatedMethod(method, TRANSACTIONAL) && !annotatedOwner(owner, TRANSACTIONAL)
                     && writesIn(method, new HashSet<>())) {
                 report(node, "DBへの書き込みを行うユースケースにTransactionalがありません");
             }
             if (rule.equals(ERRORS) && annotated(method, EXCEPTION_HANDLER)) {
                 checkErrorHandler(node, method, owner);
             }
-            if (annotated(owner, CONTROLLER)) {
+            if ((rule.equals(METHODS) || rule.equals(PATH) || rule.equals(DTO) || rule.equals(VALIDATION))
+                    && annotated(owner, CONTROLLER)) {
                 checkHttp(node, method, owner);
             }
             return super.visitMethod(node, unused);
@@ -216,10 +243,60 @@ public final class SpringRules {
             return annotated(unit.elements().getAllAnnotationMirrors(owner), names);
         }
 
-        private boolean hasInterfaces(TypeElement type) {
-            for (Element current = type; current instanceof TypeElement ancestor;
-                    current = unit.types().asElement(ancestor.getSuperclass())) {
-                if (!ancestor.getInterfaces().isEmpty()) {
+        private boolean annotatedMethod(ExecutableElement method, Set<String> names) {
+            TypeElement owner = (TypeElement) method.getEnclosingElement();
+            return annotated(method, names) || overridesMatching(method, owner, owner,
+                    candidate -> annotated(candidate, names), new HashSet<>());
+        }
+
+        private boolean canProxyFinal(ExecutableElement method, TypeElement owner) {
+            if (!method.getModifiers().contains(Modifier.PUBLIC)) {
+                return false;
+            }
+            SpringConfiguration.ProxyMode mode = configuredProxyMode;
+            for (AnnotationMirror annotation : owner.getAnnotationMirrors()) {
+                if (!annotationName(annotation).equals(PROXYABLE)) {
+                    continue;
+                }
+                List<Object> values = annotationValues(annotation, "value");
+                if (values.stream().anyMatch(value -> value instanceof VariableElement constant
+                        && constant.getSimpleName().contentEquals("TARGET_CLASS"))) {
+                    return false;
+                }
+                List<Object> interfaces = annotationValues(annotation, "interfaces");
+                if (!interfaces.isEmpty()) {
+                    return interfaces.stream().anyMatch(value -> value instanceof DeclaredType type
+                            && type.asElement() instanceof TypeElement exposed
+                            && interfaceExposes(method, owner, exposed));
+                }
+                if (values.stream().anyMatch(value -> value instanceof VariableElement constant
+                        && constant.getSimpleName().contentEquals("INTERFACES"))) {
+                    mode = SpringConfiguration.ProxyMode.INTERFACE;
+                }
+            }
+            boolean classProxy = mode == SpringConfiguration.ProxyMode.CLASS
+                    || mode == SpringConfiguration.ProxyMode.DEFAULT
+                    && unit.elements().getTypeElement("org.springframework.boot.SpringApplication") != null;
+            return !classProxy && interfaceExposes(method, owner, owner);
+        }
+
+        private boolean interfaceExposes(ExecutableElement method, TypeElement owner, TypeElement type) {
+            return overridesMatching(method, owner, type, candidate -> candidate.getEnclosingElement().getKind().isInterface(),
+                    new HashSet<>());
+        }
+
+        private boolean overridesMatching(ExecutableElement method, TypeElement owner, TypeElement type,
+                                          Predicate<ExecutableElement> matches, Set<TypeElement> visited) {
+            if (!visited.add(type)) {
+                return false;
+            }
+            if (ElementFilter.methodsIn(type.getEnclosedElements()).stream()
+                    .anyMatch(candidate -> matches.test(candidate) && unit.elements().overrides(method, candidate, owner))) {
+                return true;
+            }
+            for (TypeMirror parent : unit.types().directSupertypes(type.asType())) {
+                if (unit.types().asElement(parent) instanceof TypeElement ancestor
+                        && overridesMatching(method, owner, ancestor, matches, visited)) {
                     return true;
                 }
             }
@@ -241,19 +318,19 @@ public final class SpringRules {
         }
 
         private void checkHttp(MethodTree node, ExecutableElement method, Element owner) {
-            List<AnnotationMirror> mappings = mappings(method, new HashSet<>());
+            List<SpringAnnotations.Resolved> mappings = mappings(method);
             if (mappings.isEmpty()) {
                 return;
             }
             if (rule.equals(METHODS)) {
                 Set<String> verbs = new HashSet<>();
-                for (AnnotationMirror mapping : mappings) {
-                    String type = annotationName(mapping);
+                for (SpringAnnotations.Resolved mapping : mappings) {
+                    String type = mapping.name();
                     String verb = HTTP_METHOD.get(type.substring(WEB.length()));
                     if (verb != null) {
                         verbs.add(verb);
                     }
-                    annotationValues(mapping, "method").stream().filter(VariableElement.class::isInstance)
+                    mapping.values("method").stream().filter(VariableElement.class::isInstance)
                             .map(VariableElement.class::cast).map(value -> value.getSimpleName().toString().toLowerCase(Locale.ROOT))
                             .forEach(verbs::add);
                 }
@@ -263,8 +340,9 @@ public final class SpringRules {
             }
             if (rule.equals(PATH)) {
                 Pattern pattern = Pattern.compile(unit.inputs().settings().get("spring.pathPattern"));
-                for (String prefix : paths(owner)) {
-                    for (String suffix : paths(method)) {
+                List<String> suffixes = paths(mappings);
+                for (String prefix : paths(mappings(owner))) {
+                    for (String suffix : suffixes) {
                         String path = ("/" + prefix + "/" + suffix).replaceAll("/{2,}", "/");
                         if (path.length() > 1 && path.endsWith("/")) {
                             path = path.substring(0, path.length() - 1);
@@ -293,6 +371,15 @@ public final class SpringRules {
                     }
                 }
             }
+        }
+
+        private List<SpringAnnotations.Resolved> mappings(Element element) {
+            List<SpringAnnotations.Resolved> result = new ArrayList<>();
+            for (AnnotationMirror annotation : element.getAnnotationMirrors()) {
+                List<SpringAnnotations.Resolved> request = SpringAnnotations.find(unit.elements(), annotation, Set.of(REQUEST_MAPPING));
+                result.addAll(request.isEmpty() ? SpringAnnotations.find(unit.elements(), annotation, COMPOSED_MAPPINGS) : request);
+            }
+            return result;
         }
 
         private static String pathVariableName(VariableElement parameter) {
@@ -382,9 +469,8 @@ public final class SpringRules {
                     && subtype(this.type(select.getExpression()), "org.springframework.core.env.Environment")) {
                 report(node, "業務コードでEnvironmentから設定を直接取得しています");
             }
-            if (rule.equals(PROXY) && owner != null && owner.equals(method.getEnclosingElement())
-                    && eligibleBoundary(method) && (annotated(method, PROXIED) || annotatedOwner(owner, PROXIED))
-                    && proxyMode() && selfCall(node)) {
+            if (rule.equals(PROXY) && proxyMode() && eligibleBoundary(method) && selfCall(node, owner, method)
+                    && (annotatedMethod(method, PROXIED) || annotatedOwner(method.getEnclosingElement(), PROXIED))) {
                 report(node, "同一Beanの自己呼び出しはSpringのプロキシを通りません");
             }
             if (rule.equals(SQL) && annotated(owner, CONTROLLER) && (JDBC_APIS.stream().anyMatch(api -> subtype(type, api))
@@ -398,10 +484,15 @@ public final class SpringRules {
                     && !method.getModifiers().contains(Modifier.STATIC);
         }
 
-        private static boolean selfCall(MethodInvocationTree node) {
+        private boolean selfCall(MethodInvocationTree node, Element owner, ExecutableElement target) {
+            if (owner == null || !unit.types().isSubtype(unit.types().erasure(owner.asType()),
+                    unit.types().erasure(target.getEnclosingElement().asType()))) {
+                return false;
+            }
             return node.getMethodSelect() instanceof IdentifierTree
                     || node.getMethodSelect() instanceof MemberSelectTree select
-                    && select.getExpression() instanceof IdentifierTree receiver && receiver.getName().contentEquals("this");
+                    && select.getExpression() instanceof IdentifierTree receiver
+                    && (receiver.getName().contentEquals("this") || receiver.getName().contentEquals("super"));
         }
 
         private boolean writesIn(ExecutableElement method, Set<ExecutableElement> visited) {
@@ -415,8 +506,7 @@ public final class SpringRules {
                 public Void visitMethodInvocation(MethodInvocationTree call, Void unused) {
                     if (!result[0] && unit.trees().getElement(getCurrentPath()) instanceof ExecutableElement target) {
                         result[0] = writes(target, target.getSimpleName().toString())
-                                || target.getEnclosingElement().equals(method.getEnclosingElement())
-                                && selfCall(call) && writesIn(target, visited);
+                                || selfCall(call, method.getEnclosingElement(), target) && writesIn(target, visited);
                     }
                     return result[0] ? null : super.visitMethodInvocation(call, unused);
                 }
@@ -486,31 +576,14 @@ public final class SpringRules {
                 .anyMatch(choice -> pkg.equals(choice) || pkg.startsWith(choice + "."));
     }
 
-    private static List<String> paths(Element element) {
+    private static List<String> paths(List<SpringAnnotations.Resolved> mappings) {
         Set<String> values = new LinkedHashSet<>();
-        for (AnnotationMirror annotation : element.getAnnotationMirrors()) {
-            String name = SourceScanner.annotationName(annotation);
-            if (name.equals(WEB + "RequestMapping") || name.startsWith(WEB) && HTTP_METHOD.containsKey(name.substring(WEB.length()))) {
-                for (String key : List.of("path", "value")) {
-                    annotationValues(annotation, key).stream().filter(String.class::isInstance)
-                            .map(String.class::cast).forEach(values::add);
-                }
+        for (SpringAnnotations.Resolved mapping : mappings) {
+            for (String key : List.of("path", "value")) {
+                mapping.values(key).stream().filter(String.class::isInstance).map(String.class::cast).forEach(values::add);
             }
         }
         return values.isEmpty() ? List.of("") : List.copyOf(values);
-    }
-
-    private static List<AnnotationMirror> mappings(Element element, Set<String> visited) {
-        List<AnnotationMirror> result = new ArrayList<>();
-        for (AnnotationMirror annotation : element.getAnnotationMirrors()) {
-            String name = SourceScanner.annotationName(annotation);
-            if (name.equals(WEB + "RequestMapping") || name.startsWith(WEB) && HTTP_METHOD.containsKey(name.substring(WEB.length()))) {
-                result.add(annotation);
-            } else if (visited.add(name)) {
-                result.addAll(mappings(annotation.getAnnotationType().asElement(), visited));
-            }
-        }
-        return result;
     }
 
     private static List<Object> annotationValues(AnnotationMirror annotation, String key) {
