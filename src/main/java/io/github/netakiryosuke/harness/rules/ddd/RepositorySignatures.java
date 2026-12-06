@@ -12,6 +12,7 @@ import javax.lang.model.type.TypeMirror;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Predicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -25,7 +26,7 @@ final class RepositorySignatures {
             "saveAndFlush", "saveAllAndFlush", "delete", "deleteById", "deleteAllById", "deleteAllByIdInBatch",
             "getReferenceById", "findOne", "exists");
 
-    static Optional<String> violation(JavaAnalysis.Unit unit, ExecutableElement method) {
+    static Optional<String> violation(JavaAnalysis.Unit unit, ExecutableElement method, Predicate<Element> entity) {
         if (method.getEnclosingElement() instanceof TypeElement owner
                 && springDataOverride(unit, owner, method, owner.asType(), new java.util.HashSet<>())) {
             return Optional.empty();
@@ -66,10 +67,13 @@ final class RepositorySignatures {
                     unit.types().erasure(parameter.asType()).toString().endsWith(".Specification"));
         }
         List<String> scalar = List.of("findBy", "getBy", "readBy", "searchBy", "queryBy");
-        if (scalar.stream().anyMatch(name::startsWith) && !(result.equals("java.util.Optional") || result.equals("java.util.stream.Stream")
-                || returns.getKind() == TypeKind.DECLARED && unit.types().isSubtype(returns,
-                unit.types().erasure(unit.elements().getTypeElement("java.lang.Iterable").asType())))) {
-            valid = false;
+        if (scalar.stream().anyMatch(name::startsWith)) {
+            TypeElement domain = repositoryDomain(unit, method.getEnclosingElement().asType(), new java.util.HashSet<>());
+            boolean singleEntity = returns instanceof DeclaredType declared
+                    && (declared.asElement().equals(domain) || entity.test(declared.asElement()));
+            valid &= result.equals("java.util.Optional") || result.equals("java.util.stream.Stream")
+                    || singleEntity || returns.getKind() == TypeKind.DECLARED && unit.types().isSubtype(returns,
+                    unit.types().erasure(unit.elements().getTypeElement("java.lang.Iterable").asType()));
         }
         if (!valid) {
             return Optional.of("Spring Dataの引数または戻り値の形式と一致しません: " + name);

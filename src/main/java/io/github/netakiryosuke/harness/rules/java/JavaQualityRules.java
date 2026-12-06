@@ -346,11 +346,21 @@ public final class JavaQualityRules {
                 @Override
                 public Void visitIdentifier(IdentifierTree id, Void unused) {
                     if (variable.equals(unit.trees().getElement(getCurrentPath()))) {
-                        Tree parent = getCurrentPath().getParentPath().getLeaf();
+                        TreePath use = getCurrentPath().getParentPath();
+                        while (use.getLeaf() instanceof ParenthesizedTree || use.getLeaf() instanceof TypeCastTree) {
+                            use = use.getParentPath();
+                        }
+                        Tree parent = use.getLeaf();
                         if (parent instanceof MemberSelectTree select) {
-                            handled[0] |= select.getIdentifier().contentEquals("close");
-                        } else {
-                            handled[0] = true; // tryのリソースや、所有権を受け取る処理へ渡す場合もある。
+                            handled[0] |= select.getIdentifier().contentEquals("close")
+                                    && use.getParentPath().getLeaf() instanceof MethodInvocationTree;
+                        } else if (parent instanceof ReturnTree) {
+                            handled[0] = true;
+                        } else if (parent instanceof TryTree statement) {
+                            handled[0] |= statement.getResources().contains(id);
+                        } else if (parent instanceof VariableTree alias
+                                && use.getParentPath().getLeaf() instanceof TryTree statement) {
+                            handled[0] |= statement.getResources().contains(alias);
                         }
                     }
                     return super.visitIdentifier(id, unused);

@@ -2,10 +2,12 @@ package io.github.netakiryosuke.harness.rules;
 
 import io.github.netakiryosuke.harness.rules.ddd.DomainRules;
 import io.github.netakiryosuke.harness.rules.java.JavaQualityRules;
+import io.github.netakiryosuke.harness.rules.layered.LayeredRules;
 import io.github.netakiryosuke.harness.rules.spring.SpringRules;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import javax.tools.ToolProvider;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -40,7 +42,9 @@ class RuleSetChecksTest {
                     String optional(Optional<String> input) { return input.get(); }
                     boolean compare(String name) { return "fixed" == name; }
                     String multiline() { return "a\\n" + "b"; }
-                    void leakingResource() throws Exception { java.io.InputStream input = Files.newInputStream(Path.of("x")); input.read(); }
+                    void leakingResource() throws Exception { java.io.InputStream input = Files.newInputStream(Path.of("x")); if (input != null) input.read(); }
+                    void withTry() throws Exception { java.io.InputStream input = Files.newInputStream(Path.of("x")); try (input) { input.read(); } }
+                    java.io.InputStream withReturn() throws Exception { java.io.InputStream input = Files.newInputStream(Path.of("x")); return input; }
                     void cause() {
                         try { throw new IllegalArgumentException(); }
                         catch (RuntimeException e) { throw new IllegalStateException(e.getMessage()); }
@@ -54,6 +58,7 @@ class RuleSetChecksTest {
             assertEquals("FAIL", result.status(), result.toString());
             assertTrue(result.findings().stream().allMatch(finding -> finding.line() > 0 && finding.fingerprint() != null));
         }
+        assertEquals(1, runs.get("java.close-resource").findings().size());
     }
 
     @Test
@@ -75,6 +80,7 @@ class RuleSetChecksTest {
                             void approveOrders();
                             int countByName(String name);
                             java.util.Optional<String> findById(String id);
+                            example.domain.entity.Order findByName(String name);
                         }
                         """),
                 file("example/application/gateway/Remote.java", """
@@ -87,6 +93,7 @@ class RuleSetChecksTest {
                             public void approveOrders() {}
                             public int countByName(String name) { return 0; }
                             public java.util.Optional<String> findById(String id) { return java.util.Optional.empty(); }
+                            public example.domain.entity.Order findByName(String name) { return new example.domain.entity.Order(); }
                             java.time.LocalDateTime current() { return java.time.LocalDateTime.now(); }
                             void time(java.time.Clock clock) { java.time.LocalDateTime.now(clock); }
                         }
@@ -105,10 +112,63 @@ class RuleSetChecksTest {
     }
 
     @Test
+    void dddUsesJpaIdPlacementToCheckOnlyThePersistentSide() throws Exception {
+        List<Path> sources = List.of(
+                annotation("jakarta.persistence.Entity", ""),
+                annotation("jakarta.persistence.Id", ""),
+                annotation("jakarta.persistence.Enumerated", "EnumType value() default EnumType.ORDINAL;"),
+                file("jakarta/persistence/EnumType.java", "package jakarta.persistence; public enum EnumType { STRING, ORDINAL }"),
+                file("example/domain/entity/Order.java", """
+                        package example.domain.entity;
+                        import jakarta.persistence.*;
+                        @Entity class Order {
+                            State state;
+                            @Id public long getId() { return 1; }
+                            @Enumerated(EnumType.STRING) public State getState() { return state; }
+                            public State getPrevious() { return state; }
+                        }
+                        enum State { OPEN }
+                        """));
+        CheckResult result = run(DomainRules.SET, sources, Map.of("ddd.enumStorage", "string"), List.of())
+                .get("ddd.enum-persistence");
+        assertEquals(1, result.findings().size(), result.toString());
+        assertTrue(result.findings().getFirst().target().contains("getPrevious"), result.toString());
+    }
+
+    @Test
+    void layeredAllowsOnlyConfiguredApplicationPortsAndContractsFromInfrastructure() throws Exception {
+        List<Path> sources = List.of(
+                file("example/application/gateway/Port.java", "package example.application.gateway; public interface Port {}"),
+                file("example/application/contract/Reply.java", "package example.application.contract; public record Reply() {}"),
+                file("example/application/Service.java", "package example.application; public class Service {}"),
+                file("example/infrastructure/Adapter.java", """
+                        package example.infrastructure;
+                        class Adapter implements example.application.gateway.Port {
+                            example.application.contract.Reply reply;
+                            example.application.Service service;
+                        }
+                        """));
+        List<String> arguments = new ArrayList<>(List.of("-d", base.resolve("classes").toString()));
+        sources.stream().map(Path::toString).forEach(arguments::add);
+        assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, null, null, arguments.toArray(String[]::new)));
+        Map<String, CheckResult> runs = run(LayeredRules.SET, sources, Map.of(
+                "ddd.ports", "example.application.gateway",
+                "ddd.portContracts", "example.application.contract",
+                "layered.applicationDtoPackages", "example.application.contract"), List.of());
+        CheckResult result = runs.get("layered.direction");
+        assertEquals(1, result.findings().size(), result.toString());
+        assertTrue(result.findings().getFirst().message().contains("example.application.Service"), result.toString());
+        assertEquals("PASS", runs.get("layered.application-contract").status());
+    }
+
+    @Test
     void springDistinguishesPublicUseCasesFromPrivateHelpersAndExternalPorts() throws Exception {
         List<Path> sources = List.of(
                 annotation("org.springframework.stereotype.Component", ""),
-                annotation("org.springframework.transaction.annotation.Transactional", ""),
+                file("org/springframework/transaction/annotation/Transactional.java", """
+                        package org.springframework.transaction.annotation;
+                        @java.lang.annotation.Inherited public @interface Transactional {}
+                        """),
                 file("example/domain/repository/Repo.java", "package example.domain.repository; public interface Repo { void save(); }"),
                 file("example/application/Service.java", """
                         package example.application;
@@ -122,13 +182,52 @@ class RuleSetChecksTest {
                             public void external() { new Client().save(); }
                             private void helper() { repo.save(); }
                         }
+                        @Transactional class TransactionalBase {}
+                        @Component class InheritedService extends TransactionalBase {
+                            Repo repo;
+                            public void inheritedUpdate() { repo.save(); }
+                            @Transactional public final void finalUpdate() { repo.save(); }
+                        }
+                        interface Update { void update(); }
+                        @Component class InterfaceService implements Update {
+                            Repo repo;
+                            @Transactional public final void update() { repo.save(); }
+                        }
                         class Client { void save() {} }
                         """));
         Map<String, CheckResult> runs = run(SpringRules.SET, sources, Map.of(), List.of());
         List<CheckResult.Finding> findings = runs.get("spring.transaction-boundary").findings();
         assertEquals(1, findings.size(), runs.toString());
         assertTrue(findings.getFirst().target().contains("unguarded"), findings.toString());
-        assertEquals("PASS", runs.get("spring.proxy-boundary").status());
+        CheckResult proxy = runs.get("spring.proxy-boundary");
+        assertEquals(1, proxy.findings().size(), proxy.toString());
+        assertTrue(proxy.findings().getFirst().target().contains("finalUpdate"), proxy.toString());
+        assertEquals("PASS", run(SpringRules.SET, sources, Map.of("spring.adviceMode", "aspectj"), List.of())
+                .get("spring.proxy-boundary").status());
+    }
+
+    @Test
+    void springRequiresValidForConstraintsDeclaredByTheRequestParent() throws Exception {
+        List<Path> sources = List.of(
+                annotation("org.springframework.web.bind.annotation.RestController", ""),
+                annotation("org.springframework.web.bind.annotation.PostMapping", ""),
+                annotation("org.springframework.web.bind.annotation.RequestBody", ""),
+                annotation("jakarta.validation.Valid", ""),
+                annotation("jakarta.validation.Constraint", ""),
+                file("example/presentation/OrderController.java", """
+                        package example.presentation;
+                        import org.springframework.web.bind.annotation.*;
+                        @RestController class OrderController {
+                            @PostMapping void unchecked(@RequestBody Request request) {}
+                            @PostMapping void checked(@RequestBody @jakarta.validation.Valid Request request) {}
+                        }
+                        @jakarta.validation.Constraint @interface NotBlank {}
+                        class BaseRequest { @NotBlank String name; }
+                        class Request extends BaseRequest {}
+                        """));
+        CheckResult result = run(SpringRules.SET, sources, Map.of(), List.of()).get("spring.rest-input");
+        assertEquals(1, result.findings().size(), result.toString());
+        assertTrue(result.findings().getFirst().target().contains("unchecked"), result.toString());
     }
 
     @Test

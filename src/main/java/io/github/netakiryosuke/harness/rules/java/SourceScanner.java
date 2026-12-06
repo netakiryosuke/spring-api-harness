@@ -58,16 +58,18 @@ public abstract class SourceScanner extends TreePathScanner<Void, Void> {
     }
 
     protected static boolean annotated(Element element, Set<String> names) {
-        return annotated(element, names, new HashSet<>());
+        return element != null && annotated(element.getAnnotationMirrors(), names);
     }
 
-    private static boolean annotated(Element element, Set<String> names, Set<String> seen) {
-        if (element == null) {
-            return false;
-        }
-        for (AnnotationMirror annotation : element.getAnnotationMirrors()) {
+    protected static boolean annotated(List<? extends AnnotationMirror> annotations, Set<String> names) {
+        return annotated(annotations, names, new HashSet<>());
+    }
+
+    private static boolean annotated(List<? extends AnnotationMirror> annotations, Set<String> names, Set<String> seen) {
+        for (AnnotationMirror annotation : annotations) {
             String name = annotationName(annotation);
-            if (names.contains(name) || seen.add(name) && annotated(annotation.getAnnotationType().asElement(), names, seen)) {
+            if (names.contains(name) || seen.add(name)
+                    && annotated(annotation.getAnnotationType().asElement().getAnnotationMirrors(), names, seen)) {
                 return true;
             }
         }

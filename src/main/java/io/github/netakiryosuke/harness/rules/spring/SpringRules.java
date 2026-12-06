@@ -187,14 +187,19 @@ public final class SpringRules {
                     .anyMatch(a -> QUALIFIED.contains(annotationName(a))) && !annotated(method, Set.of("org.springframework.context.annotation.Bean"))) {
                 report(node, "注入箇所にQualifierを直接記述しています");
             }
-            if (rule.equals(PROXY) && annotated(method, PROXIED)
-                    && (method.getModifiers().contains(Modifier.PRIVATE) || method.getModifiers().contains(Modifier.STATIC))
-                    && proxyMode()) {
-                report(node, "privateまたはstaticのメソッドではSpringのプロキシを経由できません");
+            if (rule.equals(PROXY) && proxyMode()) {
+                if (annotated(method, PROXIED)
+                        && (method.getModifiers().contains(Modifier.PRIVATE) || method.getModifiers().contains(Modifier.STATIC))) {
+                    report(node, "privateまたはstaticのメソッドではSpringのプロキシを経由できません");
+                } else if (eligibleBoundary(method) && method.getModifiers().contains(Modifier.FINAL)
+                        && (annotated(method, PROXIED) || annotatedOwner(owner, PROXIED))
+                        && !hasInterfaces((TypeElement) owner)) {
+                    report(node, "クラスベースのSpringプロキシではfinalメソッドを処理できません");
+                }
             }
             if (rule.equals(TRANSACTION) && method.getKind() == ElementKind.METHOD && annotated(owner, COMPONENT)
                     && inLayer(owner, "application") && eligibleBoundary(method)
-                    && !annotated(method, TRANSACTIONAL) && !annotated(owner, TRANSACTIONAL)
+                    && !annotated(method, TRANSACTIONAL) && !annotatedOwner(owner, TRANSACTIONAL)
                     && writesIn(method, new HashSet<>())) {
                 report(node, "DBへの書き込みを行うユースケースにTransactionalがありません");
             }
@@ -205,6 +210,20 @@ public final class SpringRules {
                 checkHttp(node, method, owner);
             }
             return super.visitMethod(node, unused);
+        }
+
+        private boolean annotatedOwner(Element owner, Set<String> names) {
+            return annotated(unit.elements().getAllAnnotationMirrors(owner), names);
+        }
+
+        private boolean hasInterfaces(TypeElement type) {
+            for (Element current = type; current instanceof TypeElement ancestor;
+                    current = unit.types().asElement(ancestor.getSuperclass())) {
+                if (!ancestor.getInterfaces().isEmpty()) {
+                    return true;
+                }
+            }
+            return false;
         }
 
         private void checkErrorHandler(MethodTree node, ExecutableElement method, Element owner) {
@@ -265,7 +284,7 @@ public final class SpringRules {
                     VariableElement parameter = method.getParameters().get(i);
                     String idPattern = unit.inputs().settings().get("spring.pathVariablePattern");
                     boolean hasConstraints = parameter.asType() instanceof DeclaredType declared
-                            && constrained(declared.asElement());
+                            && constrained((TypeElement) declared.asElement(), new HashSet<>());
                     if ((annotated(parameter, Set.of(WEB + "RequestBody")) && hasConstraints
                             && !annotated(parameter, BODY_VALIDATION))
                             || (idPattern != null && annotated(parameter, Set.of(WEB + "PathVariable"))
@@ -291,10 +310,15 @@ public final class SpringRules {
             return parameter.getSimpleName().toString();
         }
 
-        private static boolean constrained(Element type) {
+        private boolean constrained(TypeElement type, Set<TypeElement> visited) {
+            if (!visited.add(type)) {
+                return false;
+            }
             return annotated(type, Set.of("jakarta.validation.Constraint", "javax.validation.Constraint"))
-                    || type.getEnclosedElements().stream().anyMatch(field -> annotated(field,
-                    Set.of("jakarta.validation.Constraint", "javax.validation.Constraint", "jakarta.validation.Valid", "javax.validation.Valid")));
+                    || type.getEnclosedElements().stream().anyMatch(member -> annotated(member,
+                    Set.of("jakarta.validation.Constraint", "javax.validation.Constraint", "jakarta.validation.Valid", "javax.validation.Valid")))
+                    || unit.types().directSupertypes(type.asType()).stream().map(unit.types()::asElement)
+                    .anyMatch(parent -> parent instanceof TypeElement ancestor && constrained(ancestor, visited));
         }
 
         private void checkDtos(MethodTree node, ExecutableElement method) {
@@ -359,7 +383,7 @@ public final class SpringRules {
                 report(node, "業務コードでEnvironmentから設定を直接取得しています");
             }
             if (rule.equals(PROXY) && owner != null && owner.equals(method.getEnclosingElement())
-                    && eligibleBoundary(method) && (annotated(method, PROXIED) || annotated(owner, PROXIED))
+                    && eligibleBoundary(method) && (annotated(method, PROXIED) || annotatedOwner(owner, PROXIED))
                     && proxyMode() && selfCall(node)) {
                 report(node, "同一Beanの自己呼び出しはSpringのプロキシを通りません");
             }

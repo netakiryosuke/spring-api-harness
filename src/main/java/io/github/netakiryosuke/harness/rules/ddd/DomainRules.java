@@ -38,6 +38,10 @@ public final class DomainRules {
     private static final List<Rule> RULES = List.of(MODELS, PORTS, CONTRACTS, CRUD, CLOCK, ADAPTERS, ENUMS);
     public static final StaticRuleSet SET = new StaticRuleSet(NAME, RULES, Set.copyOf(RULES), DomainRules::evaluate);
     private static final Set<String> JPA_ENTITY = Set.of("jakarta.persistence.Entity", "javax.persistence.Entity");
+    private static final Set<String> JPA_ID = Set.of("jakarta.persistence.Id", "javax.persistence.Id",
+            "jakarta.persistence.EmbeddedId", "javax.persistence.EmbeddedId");
+    private static final String FIELD_ACCESS = "FIELD";
+    private static final String PROPERTY_ACCESS = "PROPERTY";
     private static final Set<String> DATE_FACTORIES = Set.of("java.time.Instant", "java.time.LocalDate", "java.time.LocalDateTime",
             "java.time.LocalTime", "java.time.OffsetDateTime", "java.time.OffsetTime", "java.time.ZonedDateTime",
             "java.time.Year", "java.time.YearMonth", "java.time.MonthDay");
@@ -161,14 +165,12 @@ public final class DomainRules {
                 }
                 if (rule.equals(CRUD) && owner.getKind().isInterface() && (in(pkg, repositories)
                         || subtype(owner.asType(), "org.springframework.data.repository.Repository"))) {
-                    RepositorySignatures.violation(unit, method).ifPresent(message -> report(node, message));
+                    RepositorySignatures.violation(unit, method, type -> in(pkg(type), entities) || annotated(type, JPA_ENTITY))
+                            .ifPresent(message -> report(node, message));
                 }
                 if (rule.equals(ENUMS) && annotated(owner, JPA_ENTITY) && method.getParameters().isEmpty()
                         && method.getSimpleName().toString().startsWith("get")
-                        && (annotated(method, Set.of("jakarta.persistence.Access", "javax.persistence.Access",
-                        "jakarta.persistence.Enumerated", "javax.persistence.Enumerated", "jakarta.persistence.Convert",
-                        "javax.persistence.Convert", "jakarta.persistence.Basic", "javax.persistence.Basic"))
-                        || annotationValue(owner, "Access").equals("PROPERTY"))) {
+                        && !method.getModifiers().contains(Modifier.STATIC) && enumAccess(method).equals(PROPERTY_ACCESS)) {
                     checkEnum(node, method.getReturnType(), method);
                 }
             }
@@ -184,7 +186,7 @@ public final class DomainRules {
                 }
                 if (rule.equals(ENUMS) && field.getKind() == ElementKind.FIELD
                         && annotated(field.getEnclosingElement(), JPA_ENTITY)
-                        && !annotationValue(field.getEnclosingElement(), "Access").equals("PROPERTY")
+                        && enumAccess(field).equals(FIELD_ACCESS)
                         && !field.getModifiers().contains(Modifier.STATIC) && !field.getModifiers().contains(Modifier.TRANSIENT)) {
                     checkEnum(node, field.asType(), field);
                 }
@@ -235,6 +237,27 @@ public final class DomainRules {
                     report(node, "Enumの保存形式が " + format + " と一致しません");
                 }
             }
+        }
+
+        private String enumAccess(Element member) {
+            String mode = annotationValue(member, "Access");
+            if (!mode.isEmpty()) {
+                return mode;
+            }
+            Element owner = member.getEnclosingElement();
+            mode = annotationValue(owner, "Access");
+            if (!mode.isEmpty()) {
+                return mode;
+            }
+            for (Element current = owner; current instanceof TypeElement type;
+                    current = unit.types().asElement(type.getSuperclass())) {
+                for (Element candidate : current.getEnclosedElements()) {
+                    if (annotated(candidate, JPA_ID)) {
+                        return candidate.getKind() == ElementKind.METHOD ? PROPERTY_ACCESS : FIELD_ACCESS;
+                    }
+                }
+            }
+            return FIELD_ACCESS;
         }
 
         private static String annotationValue(Element member, String suffix) {

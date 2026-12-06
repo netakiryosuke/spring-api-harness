@@ -71,6 +71,11 @@ public final class LayeredRules {
                     .filter(value -> !value.isEmpty()).toList();
         }
 
+        List<String> portPackages() {
+            return Stream.concat(packages("ddd.ports", basePackage + ".application.port").stream(),
+                    packages("ddd.portContracts", basePackage + ".application.port.contract").stream()).toList();
+        }
+
         boolean in(JavaClass type, String layer) {
             return belongs(type.getPackageName(), basePackage + "." + layer);
         }
@@ -141,7 +146,7 @@ public final class LayeredRules {
 
     /** レイヤーの逆方向を禁止し、InfrastructureのPort契約への依存だけを正式に許可する。 */
     private static CheckResult checkDirection(Rule rule, CompiledSources input) {
-        List<String> ports = input.packages("ddd.ports", input.basePackage() + ".application.port");
+        List<String> ports = input.portPackages();
         return checkEdges(rule, input, edge -> {
             JavaClass from = edge.getOriginClass();
             JavaClass to = edge.getTargetClass();
@@ -195,7 +200,7 @@ public final class LayeredRules {
 
     /** Applicationの契約にHTTPの型や独自のDTOを導入する場合は個別に承認する。 */
     private static CheckResult checkApplicationContract(Rule rule, CompiledSources input) {
-        List<String> ports = input.packages("ddd.ports", input.basePackage() + ".application.port");
+        List<String> ports = input.portPackages();
         List<String> dtoPackages = input.packages("layered.applicationDtoPackages",
                 input.basePackage() + ".application.dto," + input.basePackage() + ".application.command");
         CheckResult edges = checkEdges(rule, input, edge -> input.in(edge.getOriginClass(), "application")
