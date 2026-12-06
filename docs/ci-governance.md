@@ -66,7 +66,7 @@ Domainの依存方向、SQLのCP01・AL06は申請不可。直接依存変更と
 
 [このリポジトリの実行例](../.github/workflows/verify.yml) の `dependency-diff` ジョブを利用できる。Git履歴全体を取得し、JDK 25を用意してから、利用側では `uses: ./` を `uses: netakiryosuke/spring-api-harness@<公開済みの完全なコミットSHA>` に置き換える。Actionに渡す入力は `base: ${{ github.event.pull_request.base.sha }}` と `head: ${{ github.event.pull_request.head.sha }}`。このActionはLinuxのBashで試験する。読み取り権限だけで動作する。[GitHub Actionsのコンテキスト](https://docs.github.com/en/actions/reference/workflows-and-actions/contexts)
 
-Actionは自身の固定版のWrapperとPOMでハーネスをビルドし、対象プロジェクトのGitオブジェクトからPOMとheadの台帳を読む。対象のMavenビルドは起動しない。結果は対象リポジトリの `target/spring-api-harness/diff.sarif` に保存する。親・BOM・プロファイル等によって直接依存の差を確定できない場合はERRORとなる。依存に関係しないPOMの説明、workflowやWrapperの編集自体はこの規約の対象外。静的検査は通常の `verify` に残せる。
+Actionは自身の固定版のWrapperとPOMでハーネスをビルドし、対象プロジェクトのGitオブジェクトとheadの台帳を読む。対象のMavenビルドは起動しない。開発版の `check-diff` は、直接依存に加えて、POMの依存解決条件、ビルド設定、Wrapper、ハーネス設定、GitHub Actionsのワークフローと検証対象の変更を別の規約で報告する。結果は対象リポジトリの `target/spring-api-harness/diff.sarif` に保存する。直接依存をPOMから確定できない場合はERRORとなる。静的検査は通常の `verify` で実行する。
 
 ## Consumer workflow example
 

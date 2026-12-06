@@ -16,4 +16,7 @@ assert ["java.optional-usage", "ddd.domain-model", "spring.constructor-injection
     runs[it].properties.status == "PASS"
 }
 assert runs["testing.no-inject-mocks"].properties.status == "SKIPPED"
+def maven = new JsonSlurper().parse(new File(basedir, "target/spring-api-harness/maven.sarif"))
+def buildRules = maven.runs.collectEntries { [(it.tool.driver.rules[0].id): it.properties.status] }
+assert buildRules == ["maven.managed-versions": "PASS", "maven.plugin-versions": "PASS", "maven.version-properties": "SKIPPED"]
 return true

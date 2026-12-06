@@ -35,7 +35,8 @@ def write_pom(repo, **deps):
 def check(repo, base, head, expected_status, *expected_findings):
     completed = subprocess.run([CHECK, repo, base, head], capture_output=True, text=True)
     assert (completed.returncode == 0) == (expected_status in {"PASS", "WAIVED"}), completed.stdout + completed.stderr
-    run, = json.loads((repo / REPORT).read_text(encoding="utf-8"))["runs"]
+    runs = json.loads((repo / REPORT).read_text(encoding="utf-8"))["runs"]
+    run, = (entry for entry in runs if entry["tool"]["driver"]["rules"][0]["id"] == RULE)
     assert run["properties"]["status"] == expected_status, run
     assert run["properties"]["head"] == head, run
     assert [f["properties"]["status"] for f in run["results"]] == list(expected_findings), run
@@ -78,9 +79,28 @@ def exercise(root):
     check(other, base, commit(other, "Revoke approval"), "FAIL", "FAIL")
     (other / LEDGER).write_text("{}", encoding="utf-8")
     check(other, base, commit(other, "Invalid ledger"), "ERROR")
+    (repo / ".github/workflows").mkdir(parents=True)
+    workflow = ".github/workflows/verify.yml"
+    (repo / workflow).write_text("name: Verify\n", encoding="utf-8")
+    git(repo, "add", "--", workflow)
+    write_pom(repo, a=1)
+    canonical = (repo / "pom.xml").read_text(encoding="utf-8")
+    (repo / "pom.xml").write_text(canonical.replace("</project>",
+        "<properties><maven.test.skip>true</maven.test.skip></properties></project>"), encoding="utf-8")
+    protected = commit(repo, "Change fixture build and workflow")
+    completed = subprocess.run([CHECK, repo, base, protected], capture_output=True, text=True)
+    assert completed.returncode != 0, completed.stdout + completed.stderr
+    runs = json.loads((repo / REPORT).read_text(encoding="utf-8"))["runs"]
+    changes = {entry["tool"]["driver"]["rules"][0]["id"]: entry for entry in runs}
+    for rule, path in (("maven.quality-gate-change", workflow), ("maven.check-scope-change", "pom.xml")):
+        finding, = changes[rule]["results"]
+        assert finding["properties"]["file"] == path and finding["properties"]["waivable"], finding
+
     shallow = root / "shallow"
     git(root, "clone", "-q", "--depth", "1", repo.as_uri(), str(shallow))
-    check(shallow, approved, approved, "ERROR")
+    shallow_head = git(shallow, "rev-parse", "HEAD")
+    shallow_run = check(shallow, shallow_head, shallow_head, "ERROR")
+    assert "完全な履歴" in shallow_run["properties"]["reason"]
 
 
 if __name__ == "__main__":

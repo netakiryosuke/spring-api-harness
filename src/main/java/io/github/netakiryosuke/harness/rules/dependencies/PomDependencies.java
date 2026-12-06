@@ -155,20 +155,42 @@ public final class PomDependencies {
     }
 
     public static PomDependencies read(byte[] bytes) throws Exception {
+        return new PomDependencies(readXml(bytes));
+    }
+
+    static Document readXml(byte[] bytes) throws Exception {
         DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
         factory.setNamespaceAware(true);
         factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
         factory.setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD, "");
         factory.setAttribute(XMLConstants.ACCESS_EXTERNAL_SCHEMA, "");
-        return new PomDependencies(factory.newDocumentBuilder().parse(new ByteArrayInputStream(bytes)));
+        return factory.newDocumentBuilder().parse(new ByteArrayInputStream(bytes));
     }
 
     public List<CheckResult.Finding> changesTo(String file, PomDependencies after) {
+        return changesTo(file, after, false);
+    }
+
+    /** 直接依存から確定できない条件が変わった場合は、その内容を別々に承認できるようにする。 */
+    public java.util.Optional<CheckResult.Finding> contextChange(String file, PomDependencies after) {
+        String before = java.util.Objects.toString(dependencyContext, "");
+        String next = java.util.Objects.toString(after.dependencyContext, "");
+        if (before.equals(next)) {
+            return java.util.Optional.empty();
+        }
+        String target = "親POM・BOM・プロファイル・共有プロパティによる依存解決条件";
+        return java.util.Optional.of(new CheckResult.Finding(file, 0, 0, target + "が変更されました")
+                .identifiedBy(target, DependencyRules.BUILD_CHANGE.fingerprint(file, target, before, next)));
+    }
+
+    /** 依存解決条件を専用の規約が報告している場合、POMから確定できる直接依存の差分を並行して確認する。 */
+    public List<CheckResult.Finding> changesTo(String file, PomDependencies after, boolean contextReviewedSeparately) {
         if ((dependencyContext == null && after.hasProfileDependencies)
                 || (after.dependencyContext == null && hasProfileDependencies)) {
             throw new IllegalArgumentException(file + ": 追加・削除するPOMにプロファイル内の直接依存があります");
         }
-        if (dependencyContext != null && after.dependencyContext != null && !dependencyContext.equals(after.dependencyContext)) {
+        if (!contextReviewedSeparately && dependencyContext != null && after.dependencyContext != null
+                && !dependencyContext.equals(after.dependencyContext)) {
             throw new IllegalArgumentException(file + ": 親・BOM・プロファイル・共有プロパティを含む依存解決の確認が必要です");
         }
         List<CheckResult.Finding> changes = new ArrayList<>();
@@ -191,7 +213,7 @@ public final class PomDependencies {
         return changes;
     }
 
-    private static List<Element> children(Element element) {
+    static List<Element> children(Element element) {
         List<Element> list = new ArrayList<>();
         for (Node n = element.getFirstChild(); n != null; n = n.getNextSibling()) {
             if (n instanceof Element child) {
@@ -205,7 +227,7 @@ public final class PomDependencies {
         return MAVEN.equals(element.getNamespaceURI()) && name.equals(element.getLocalName());
     }
 
-    private static Element child(Element parent, String name) {
+    static Element child(Element parent, String name) {
         if (parent == null) {
             return null;
         }
@@ -231,7 +253,7 @@ public final class PomDependencies {
         return field.getTextContent().strip();
     }
 
-    private static String canonical(Element element) {
+    static String canonical(Element element) {
         return canonical(element, false);
     }
 
