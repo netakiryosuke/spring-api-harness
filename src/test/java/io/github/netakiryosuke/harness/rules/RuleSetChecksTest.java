@@ -128,11 +128,37 @@ class RuleSetChecksTest {
                             public State getPrevious() { return state; }
                         }
                         enum State { OPEN }
+                        @interface EntityMarker {}
                         """));
-        CheckResult result = run(DomainRules.SET, sources, Map.of("ddd.enumStorage", "string"), List.of())
-                .get("ddd.enum-persistence");
+        Map<String, CheckResult> runs = run(DomainRules.SET, sources, Map.of("ddd.enumStorage", "string"), List.of());
+        assertEquals("PASS", runs.get("ddd.domain-model").status());
+        CheckResult result = runs.get("ddd.enum-persistence");
         assertEquals(1, result.findings().size(), result.toString());
         assertTrue(result.findings().getFirst().target().contains("getPrevious"), result.toString());
+    }
+
+    @Test
+    void dddRecognizesExplicitlyDisabledConversion() throws Exception {
+        List<Path> sources = List.of(
+                annotation("jakarta.persistence.Entity", ""),
+                annotation("jakarta.persistence.Convert", "boolean disableConversion() default false;"),
+                file("example/domain/entity/Order.java", """
+                        package example.domain.entity;
+                        import jakarta.persistence.*;
+                        @Entity class Order {
+                            @Convert(disableConversion = true) State disabled;
+                            @Convert State enabled;
+                        }
+                        enum State { OPEN }
+                        """));
+        CheckResult converter = run(DomainRules.SET, sources, Map.of("ddd.enumStorage", "converter"), List.of())
+                .get("ddd.enum-persistence");
+        assertEquals(1, converter.findings().size(), converter.toString());
+        assertEquals(4, converter.findings().getFirst().line(), converter.toString());
+        CheckResult ordinal = run(DomainRules.SET, sources, Map.of("ddd.enumStorage", "ordinal"), List.of())
+                .get("ddd.enum-persistence");
+        assertEquals(1, ordinal.findings().size(), ordinal.toString());
+        assertEquals(5, ordinal.findings().getFirst().line(), ordinal.toString());
     }
 
     @Test

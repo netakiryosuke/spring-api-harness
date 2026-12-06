@@ -109,8 +109,8 @@ public final class DomainRules {
                     if (!in(pkg, base + ".domain")) {
                         report(node, "識別したDomain型をDomainに配置してください");
                     }
-                    if (in(pkg, values) && type.getKind() != ElementKind.RECORD
-                            || in(pkg, entities) && type.getKind() != ElementKind.RECORD && !annotated(type, JPA_ENTITY)) {
+                    if (type.getKind() == ElementKind.CLASS
+                            && (in(pkg, values) || in(pkg, entities) && !annotated(type, JPA_ENTITY))) {
                         report(node, "識別したEntityまたはValue Objectをrecordで宣言してください");
                     }
                 }
@@ -230,7 +230,11 @@ public final class DomainRules {
             if (unit.types().asElement(type) instanceof TypeElement entityEnum && entityEnum.getKind() == ElementKind.ENUM
                     && !annotated(member, Set.of("jakarta.persistence.Transient", "javax.persistence.Transient"))) {
                 String format = unit.inputs().settings().get("ddd.enumStorage");
-                boolean converted = annotated(member, Set.of("jakarta.persistence.Convert", "javax.persistence.Convert"));
+                boolean converted = member.getAnnotationMirrors().stream()
+                        .filter(annotation -> isJpaAnnotation(annotation, "Convert"))
+                        .anyMatch(annotation -> annotation.getElementValues().entrySet().stream()
+                                .noneMatch(entry -> entry.getKey().getSimpleName().contentEquals("disableConversion")
+                                        && Boolean.TRUE.equals(entry.getValue().getValue())));
                 String enumType = annotationValue(member, "Enumerated");
                 if (format.equals("converter") ? !converted : converted
                         || !format.equalsIgnoreCase(enumType.isEmpty() ? "ORDINAL" : enumType)) {
@@ -262,8 +266,13 @@ public final class DomainRules {
 
         private static String annotationValue(Element member, String suffix) {
             return member.getAnnotationMirrors().stream()
-                    .filter(a -> Set.of("jakarta.persistence." + suffix, "javax.persistence." + suffix).contains(annotationName(a)))
+                    .filter(a -> isJpaAnnotation(a, suffix))
                     .flatMap(a -> a.getElementValues().values().stream()).findFirst().map(a -> a.getValue().toString()).orElse("");
+        }
+
+        private static boolean isJpaAnnotation(AnnotationMirror annotation, String suffix) {
+            String name = annotationName(annotation);
+            return name.equals("jakarta.persistence." + suffix) || name.equals("javax.persistence." + suffix);
         }
 
         private boolean technical(TypeMirror type) {
