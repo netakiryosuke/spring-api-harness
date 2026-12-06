@@ -1,5 +1,10 @@
 package io.github.netakiryosuke.harness;
 
+import io.github.netakiryosuke.harness.rules.CheckResult;
+import io.github.netakiryosuke.harness.rules.Rule;
+import io.github.netakiryosuke.harness.rules.RuleCatalog;
+import io.github.netakiryosuke.harness.rules.openapi.OpenApiRules;
+import io.github.netakiryosuke.harness.rules.sql.SqlRules;
 import org.apache.maven.plugin.MojoExecutionException;
 import org.apache.maven.plugin.MojoFailureException;
 import org.apache.maven.plugins.annotations.LifecyclePhase;
@@ -13,7 +18,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.util.ArrayList;
-import java.util.EnumMap;
+import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
@@ -43,17 +48,18 @@ public final class ResourceMojo extends SqlMojo {
     @Override
     public void execute() throws MojoExecutionException, MojoFailureException {
         List<Rule> rules = switch (resourceSet) {
-            case "sql" -> ResourceAnalyzer.SQL_RULES;
-            case "openapi" -> List.of(Rule.OPERATION_ID);
+            case "sql" -> SqlRules.RULES;
+            case "openapi" -> OpenApiRules.RULES;
             default -> throw new MojoExecutionException("resourceSetにはsqlまたはopenapiを指定してください");
         };
         List<CheckResult> checks = new ArrayList<>();
-        EnumMap<Rule, List<CheckResult.Finding>> findings = new EnumMap<Rule, List<CheckResult.Finding>>(Rule.class);
+        Map<Rule, List<CheckResult.Finding>> findings = new HashMap<>();
         rules.forEach(r -> findings.put(r, new ArrayList<>()));
         Path base = directory.toPath();
         try {
-            List<String> enabled = resourceRules == null ? rules.stream().map(r -> r.id).toList() : resourceRules;
-            if (enabled.isEmpty() || !rules.stream().map(r -> r.id).toList().containsAll(enabled)) {
+            List<String> known = rules.stream().map(Rule::id).toList();
+            List<String> enabled = resourceRules == null ? known : resourceRules;
+            if (enabled.isEmpty() || !known.containsAll(enabled)) {
                 throw new IOException("resourceRulesの対象を確認してください: " + enabled);
             }
             if (files.isEmpty() || Set.copyOf(files).size() != files.size()) {
@@ -70,7 +76,7 @@ public final class ResourceMojo extends SqlMojo {
                 inspect(base.toRealPath(), input.toPath(), runtime, findings);
             }
             for (Rule rule : rules) {
-                checks.add(enabled.contains(rule.id) ? CheckResult.completed(rule, findings.get(rule))
+                checks.add(enabled.contains(rule.id()) ? CheckResult.completed(rule, findings.get(rule))
                         : CheckResult.skipped(rule, "resourceRules"));
             }
         } catch (Exception e) {
@@ -99,11 +105,12 @@ public final class ResourceMojo extends SqlMojo {
         }
         ResourceAnalyzer.Diagnostic[] diagnostics = runtime != null
                 ? runtime.run(ResourceAnalyzer.Diagnostic[].class, relative, content, sqlDialect)
-                : ResourceAnalyzer.run(ResourceAnalyzer.Diagnostic[].class, relative, content, node, "openapi.cjs", spectralPackage.getAbsolutePath());
+                : ResourceAnalyzer.run(ResourceAnalyzer.Diagnostic[].class, relative, content, node, "openapi.cjs",
+                        spectralPackage.getAbsolutePath(), OpenApiRules.engineCodes());
         byte[] digest = MessageDigest.getInstance("SHA-256").digest(content.getBytes(StandardCharsets.UTF_8));
         String snapshotId = HexFormat.of().formatHex(digest);
         for (ResourceAnalyzer.Diagnostic item : diagnostics) {
-            Rule rule = Rule.byId(item.code());
+            Rule rule = RuleCatalog.byId(item.code());
             if (rule == null || !findings.containsKey(rule)) {
                 throw new IOException("未知の診断: " + item.code());
             }

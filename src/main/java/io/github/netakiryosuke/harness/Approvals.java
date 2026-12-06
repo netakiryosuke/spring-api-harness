@@ -1,5 +1,8 @@
 package io.github.netakiryosuke.harness;
 
+import io.github.netakiryosuke.harness.rules.CheckResult;
+import io.github.netakiryosuke.harness.rules.Rule;
+import io.github.netakiryosuke.harness.rules.RuleCatalog;
 import tools.jackson.core.JacksonException;
 import tools.jackson.core.StreamReadFeature;
 import tools.jackson.databind.MapperFeature;
@@ -102,10 +105,10 @@ final class Approvals {
             }
             Rule rule = resolveRule(e.ruleId());
             validateApprovedAt(e);
-            if (!rule.waivable || denied.contains(rule.id)) {
-                throw new IOException("申請不可の規約の承認を取り消してください: " + rule.id);
+            if (!rule.waivable() || denied.contains(rule.id())) {
+                throw new IOException("申請不可の規約の承認を取り消してください: " + rule.id());
             }
-            if (entries.putIfAbsent(new Key(e.module(), rule.id, e.fingerprint()), e) != null) {
+            if (entries.putIfAbsent(new Key(e.module(), rule.id(), e.fingerprint()), e) != null) {
                 throw new IOException("重複した承認です: " + e.fingerprint());
             }
         }
@@ -113,11 +116,11 @@ final class Approvals {
     }
 
     private static Rule resolveRule(String id) throws IOException {
-        Rule active = Rule.byId(id);
+        Rule active = RuleCatalog.byId(id);
         if (active != null) {
             return active;
         }
-        if (Rule.isRetired(id)) {
+        if (RuleCatalog.isRetired(id)) {
             throw new IOException("廃止済みの規約IDを台帳から取り除いてください: " + id);
         }
         throw new IOException("未知の規約ID: " + id);
@@ -140,7 +143,7 @@ final class Approvals {
     }
 
     boolean waivable(Rule rule) {
-        return rule.waivable && !denied.contains(rule.id);
+        return rule.waivable() && !denied.contains(rule.id());
     }
 
     CheckResult apply(String module, CheckResult check) {
@@ -160,9 +163,10 @@ final class Approvals {
             if (id == null || ambiguous.contains(id)) {
                 findings.add(finding.identifiedBy(null, null));
             } else {
-                Entry e = entries.get(new Key(module, check.rule().id, id));
-                findings.add(finding.withApproval(e != null && e.file().equals(finding.file())
-                        && e.target().equals(finding.target()) ? e : null));
+                Entry e = entries.get(new Key(module, check.rule().id(), id));
+                CheckResult.Approval approval = e != null && e.file().equals(finding.file()) && e.target().equals(finding.target())
+                        ? new CheckResult.Approval(e.disposition(), e.approvedBy(), e.approvedAt(), e.reason()) : null;
+                findings.add(finding.withApproval(approval));
             }
         }
         boolean allApproved = !findings.isEmpty() && findings.stream().allMatch(f -> f.approval() != null);

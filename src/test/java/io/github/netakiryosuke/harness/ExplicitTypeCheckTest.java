@@ -1,5 +1,9 @@
 package io.github.netakiryosuke.harness;
 
+import io.github.netakiryosuke.harness.rules.CheckResult;
+import io.github.netakiryosuke.harness.rules.RuleCatalog;
+import io.github.netakiryosuke.harness.rules.StaticRuleSet;
+import io.github.netakiryosuke.harness.rules.java.JavaRules;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import tools.jackson.databind.json.JsonMapper;
@@ -18,8 +22,8 @@ class ExplicitTypeCheckTest {
 
     private CheckResult check(String source, String release) throws IOException {
         Path file = Files.writeString(directory.resolve("Sample.java"), source);
-        return ExplicitTypeCheck.evaluate(directory, StandardCharsets.UTF_8,
-                new ExplicitTypeCheck.SourceSet(List.of(file), List.of("--release", release)));
+        return JavaRules.evaluate(directory, new StaticRuleSet.JavaInput(StandardCharsets.UTF_8,
+                List.of(new StaticRuleSet.SourceSet(List.of(file), List.of("--release", release)))), JavaRules.SET.rules()).getFirst();
     }
 
     @Test
@@ -68,7 +72,7 @@ class ExplicitTypeCheckTest {
         String source = "class Sample { void run() { var a = 1; } }";
         CheckResult original = check(source, "25");
         CheckResult.Finding first = original.findings().getFirst();
-        Approvals.Entry entry = new Approvals.Entry(".", Rule.NO_VAR.id, first.file(), first.target(), first.fingerprint(),
+        Approvals.Entry entry = new Approvals.Entry(".", RuleCatalog.byId("java.no-var").id(), first.file(), first.target(), first.fingerprint(),
                 "accepted", "Fixture reviewer", "2026-01-15", "Test fixture");
         byte[] ledger = JsonMapper.builder().build().writeValueAsBytes(new Approvals.Ledger(List.of(), List.of(entry)));
         Approvals approvals = Approvals.read(new ByteArrayInputStream(ledger));

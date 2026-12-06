@@ -1,5 +1,10 @@
 package io.github.netakiryosuke.harness;
 
+import io.github.netakiryosuke.harness.rules.CheckResult;
+import io.github.netakiryosuke.harness.rules.Rule;
+import io.github.netakiryosuke.harness.rules.RuleCatalog;
+import io.github.netakiryosuke.harness.rules.sql.JavaSqlScanner;
+import io.github.netakiryosuke.harness.rules.sql.SqlRules;
 import org.apache.maven.plugin.MojoExecutionException;
 import org.apache.maven.plugin.MojoFailureException;
 import org.apache.maven.plugins.annotations.LifecyclePhase;
@@ -14,7 +19,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.EnumMap;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeSet;
@@ -38,8 +43,8 @@ public final class JavaSqlMojo extends SqlMojo {
     public void execute() throws MojoExecutionException, MojoFailureException {
         Path base = project.getBasedir().toPath().toAbsolutePath().normalize();
         Path build = base.resolve(project.getBuild().getDirectory()).normalize();
-        EnumMap<Rule, List<CheckResult.Finding>> findings = new EnumMap<Rule, List<CheckResult.Finding>>(Rule.class);
-        ResourceAnalyzer.SQL_RULES.forEach(rule -> findings.put(rule, new ArrayList<>()));
+        Map<Rule, List<CheckResult.Finding>> findings = new HashMap<>();
+        SqlRules.RULES.forEach(rule -> findings.put(rule, new ArrayList<>()));
         List<String> errors = new ArrayList<>();
         int count = 0;
         try {
@@ -66,7 +71,7 @@ public final class JavaSqlMojo extends SqlMojo {
             errors.add(e.toString());
         }
         List<CheckResult> checks = new ArrayList<>();
-        for (Rule rule : ResourceAnalyzer.SQL_RULES) {
+        for (Rule rule : SqlRules.RULES) {
             CheckResult result = CheckResult.completed(rule, findings.get(rule));
             if (!errors.isEmpty()) {
                 result = new CheckResult(rule, "ERROR", result.findings(), String.join("\n", errors));
@@ -116,7 +121,7 @@ public final class JavaSqlMojo extends SqlMojo {
                 continue;
             }
             for (ResourceAnalyzer.Diagnostic diagnostic : result.findings()) {
-                Rule rule = Rule.byId(diagnostic.code());
+                Rule rule = RuleCatalog.byId(diagnostic.code());
                 if (rule == null || !findings.containsKey(rule)) {
                     throw new IOException("未知のSQLFluff診断: " + diagnostic.code());
                 }

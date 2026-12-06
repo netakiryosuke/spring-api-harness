@@ -1,4 +1,6 @@
-package io.github.netakiryosuke.harness;
+package io.github.netakiryosuke.harness.rules.dependencies;
+
+import io.github.netakiryosuke.harness.rules.CheckResult;
 
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
@@ -16,7 +18,7 @@ import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-final class PomDependencies {
+public final class PomDependencies {
     private static final String MAVEN = "http://maven.apache.org/POM/4.0.0";
     private static final Pattern PROPERTY = Pattern.compile("\\$\\{([^{}]+)}");
     private static final List<String> COORDINATES = List.of("groupId", "artifactId", "type", "classifier", "version");
@@ -31,7 +33,7 @@ final class PomDependencies {
         hasProfileDependencies = false;
     }
 
-    static PomDependencies absent() {
+    public static PomDependencies absent() {
         return new PomDependencies();
     }
 
@@ -152,7 +154,7 @@ final class PomDependencies {
         PROPERTY.matcher(text).results().forEach(match -> keys.add(match.group(1)));
     }
 
-    static PomDependencies read(byte[] bytes) throws Exception {
+    public static PomDependencies read(byte[] bytes) throws Exception {
         DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
         factory.setNamespaceAware(true);
         factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
@@ -161,7 +163,7 @@ final class PomDependencies {
         return new PomDependencies(factory.newDocumentBuilder().parse(new ByteArrayInputStream(bytes)));
     }
 
-    List<CheckResult.Finding> changesTo(String file, PomDependencies after) {
+    public List<CheckResult.Finding> changesTo(String file, PomDependencies after) {
         if ((dependencyContext == null && after.hasProfileDependencies)
                 || (after.dependencyContext == null && hasProfileDependencies)) {
             throw new IllegalArgumentException(file + ": 追加・削除するPOMにプロファイル内の直接依存があります");
@@ -182,7 +184,7 @@ final class PomDependencies {
                 String target = key + " "
                         + (before == null ? "(追加前)" : before) + " → " + (next == null ? "(削除)" : next);
                 changes.add(new CheckResult.Finding(file, 0, 0, target)
-                        .identifiedBy(target, Rule.DEPENDENCIES.fingerprint(file, key, before, next,
+                        .identifiedBy(target, DependencyRules.DIRECT_DEPENDENCIES.fingerprint(file, key, before, next,
                                 options.get(key), after.options.get(key), dependencyContext, after.dependencyContext)));
             }
         }

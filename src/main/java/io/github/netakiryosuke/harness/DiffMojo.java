@@ -1,5 +1,8 @@
 package io.github.netakiryosuke.harness;
 
+import io.github.netakiryosuke.harness.rules.CheckResult;
+import io.github.netakiryosuke.harness.rules.dependencies.DependencyRules;
+import io.github.netakiryosuke.harness.rules.dependencies.PomDependencies;
 import org.apache.maven.plugin.AbstractMojo;
 import org.apache.maven.plugin.MojoExecutionException;
 import org.apache.maven.plugin.MojoFailureException;
@@ -74,12 +77,12 @@ public final class DiffMojo extends AbstractMojo {
                         : PomDependencies.read(blob(root, head, name));
                 findings.addAll(oldPom.changesTo(name, newPom));
             }
-            result = CheckResult.completed(Rule.DEPENDENCIES, findings);
+            result = CheckResult.completed(DependencyRules.DIRECT_DEPENDENCIES, findings);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            result = CheckResult.error(Rule.DEPENDENCIES, "Gitの実行が中断されました");
+            result = CheckResult.error(DependencyRules.DIRECT_DEPENDENCIES, "Gitの実行が中断されました");
         } catch (Exception e) {
-            result = CheckResult.error(Rule.DEPENDENCIES, e.toString());
+            result = CheckResult.error(DependencyRules.DIRECT_DEPENDENCIES, e.toString());
         }
         Approvals.Scope scope = new Approvals.Scope(".", approvals);
         Reports.finish(report.toPath(),

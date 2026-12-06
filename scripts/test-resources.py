@@ -22,7 +22,7 @@ def run(project, group, python, spectral, expected, *maven_options):
     path = project / "target" / "spring-api-harness" / f"{group}.sarif"
     report = json.loads(path.read_text(encoding="utf-8"))["runs"]
     actual = {r["tool"]["driver"]["rules"][0]["id"]: r["properties"]["status"] for r in report}
-    assert expected == actual, report
+    assert len(report) == len(expected) and expected == actual, report
     print(f"{group}: {actual}", flush=True)
     return report
 
@@ -49,6 +49,10 @@ def exercise(project, python, spectral):
 SELECT accounts.id FROM accounts AS accounts;
 SELECT buyer.id FROM accounts AS buyer JOIN accounts AS seller ON buyer.id = seller.id;
 """, encoding="utf-8")
+    adapter = WRAPPER.parent / "src/main/resources/io/github/netakiryosuke/harness/sql.py"
+    unrecognized = subprocess.run([python, "-I", adapter, sql, "ansi", "CP01,UNKNOWN_RULE"],
+                                  capture_output=True, text=True)
+    assert unrecognized.returncode != 0 and "differ from configured rules" in unrecognized.stderr, unrecognized
     check("sql", {SQL: "PASS", ALIAS: "PASS"})
     sql.write_text("select a.id FROM accounts AS a; -- noqa\n", encoding="utf-8")
     report = check("sql", {SQL: "FAIL", ALIAS: "FAIL"})
@@ -84,7 +88,11 @@ paths:
     ledger = project / ".harness" / "exceptions.json"
     ledger.parent.mkdir()
     ledger.write_text(json.dumps({"exceptions": [entry]}), encoding="utf-8")
-    check("openapi", {OAS: "WAIVED"})
+    approved, = check("openapi", {OAS: "WAIVED"})
+    finding, = approved["results"]
+    suppression, = finding["suppressions"]
+    assert suppression["justification"] == entry["reason"]
+    assert suppression["properties"] == {key: entry[key] for key in ("approvedBy", "approvedAt", "disposition")}
     spec.write_text(spec.read_text(encoding="utf-8").replace("/orders", "/accounts"), encoding="utf-8")
     check("openapi", {OAS: "FAIL"})
     spec.write_text(valid.replace("    get:", "    $ref: './absent.yaml#/orders'\n    get:"), encoding="utf-8")

@@ -1,5 +1,6 @@
 package io.github.netakiryosuke.harness;
 
+import io.github.netakiryosuke.harness.rules.CheckResult;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
@@ -49,12 +50,12 @@ final class Reports {
         ArrayNode runs = report.putArray("runs");
         for (CheckResult check : checks) {
             ObjectNode run = runs.addObject();
-            ObjectNode driver = run.putObject("tool").putObject("driver").put("name", check.rule().tool);
-            ObjectNode definition = driver.putArray("rules").addObject().put("id", check.rule().id);
+            ObjectNode driver = run.putObject("tool").putObject("driver").put("name", check.rule().tool());
+            ObjectNode definition = driver.putArray("rules").addObject().put("id", check.rule().id());
             definition.putObject("properties").put("waivable", approvals.waivable(check.rule()))
-                    .put("revision", check.rule().revision);
-            definition.putObject("shortDescription").put("text", check.rule().description);
-            definition.putObject("help").put("text", check.rule().guidance);
+                    .put("revision", check.rule().revision());
+            definition.putObject("shortDescription").put("text", check.rule().description());
+            definition.putObject("help").put("text", check.rule().guidance());
             ObjectNode properties = run.putObject("properties").put("status", check.status()).put("reason", check.reason());
             inputs.forEach(properties::put);
             ObjectNode invocation = run.putArray("invocations").addObject().put("executionSuccessful", !"ERROR".equals(check.status()));
@@ -64,7 +65,7 @@ final class Reports {
             }
             ArrayNode results = run.putArray("results");
             for (CheckResult.Finding finding : check.findings()) {
-                ObjectNode result = results.addObject().put("ruleId", check.rule().id).put("level", "error");
+                ObjectNode result = results.addObject().put("ruleId", check.rule().id()).put("level", "error");
                 result.putObject("message").put("text", finding.message());
                 if (!finding.file().isEmpty()) {
                     location(result, finding);
@@ -72,13 +73,13 @@ final class Reports {
                 boolean eligible = approvals.waivable(check.rule()) && finding.fingerprint() != null
                         && !"ERROR".equals(check.status());
                 ObjectNode detail = result.putObject("properties").put("waivable", eligible);
-                String diagnostic = check.rule().id + " " + finding.file() + " " + finding.message();
+                String diagnostic = check.rule().id() + " " + finding.file() + " " + finding.message();
                 if (eligible) {
                     detail.put("file", finding.file()).put("target", finding.target());
                     result.putObject("partialFingerprints").put("harnessFinding/v1", finding.fingerprint());
                 }
                 if (eligible && finding.approval() != null) {
-                    Approvals.Entry approval = finding.approval();
+                    CheckResult.Approval approval = finding.approval();
                     result.putArray("suppressions").addObject().put("kind", "external")
                             .put("status", "accepted").put("justification", approval.reason())
                             .putObject("properties").put("approvedBy", approval.approvedBy())
@@ -91,9 +92,9 @@ final class Reports {
                             : " [例外申請不可・修正が必要]"));
                 }
             }
-            log.info(check.status() + " " + check.rule().id + " " + check.reason());
+            log.info(check.status() + " " + check.rule().id() + " " + check.reason());
             if ("FAIL".equals(check.status())) {
-                log.info(check.rule().guidance);
+                log.info(check.rule().guidance());
             }
         }
         try {

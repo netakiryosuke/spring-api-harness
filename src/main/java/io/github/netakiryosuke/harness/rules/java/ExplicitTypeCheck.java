@@ -1,40 +1,37 @@
-package io.github.netakiryosuke.harness;
+package io.github.netakiryosuke.harness.rules.java;
+
+import io.github.netakiryosuke.harness.rules.CheckResult;
+import io.github.netakiryosuke.harness.rules.Rule;
 
 import com.sun.source.tree.*;
-import com.sun.source.util.JavacTask;
 import com.sun.source.util.SourcePositions;
 import com.sun.source.util.TreePath;
 import com.sun.source.util.TreePathScanner;
-import com.sun.source.util.Trees;
 
 import javax.lang.model.SourceVersion;
-import javax.tools.Diagnostic;
-import javax.tools.DiagnosticCollector;
-import javax.tools.JavaCompiler;
-import javax.tools.JavaFileObject;
-import javax.tools.StandardJavaFileManager;
-import javax.tools.ToolProvider;
 import java.io.IOException;
-import java.nio.charset.Charset;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+/**
+ * 型を宣言箇所で読み取れるよう、変数、ラムダ引数、レコードパターンに明示した {@code var} を検出する。
+ * 型を省略したラムダ引数と、型名として使われる旧Javaの {@code var} は許容する。
+ */
 final class ExplicitTypeCheck extends TreePathScanner<Void, Void> {
-    record SourceSet(List<Path> files, List<String> languageOptions) {}
-
     private static final Pattern UNICODE_ESCAPE = Pattern.compile("\\\\u+([0-9a-fA-F]{4})");
+    private final Rule rule;
     private final CompilationUnitTree unit;
     private final SourcePositions positions;
     private final String source;
     private final String file;
     private final List<CheckResult.Finding> findings;
 
-    private ExplicitTypeCheck(CompilationUnitTree unit, SourcePositions positions, Path base,
+    private ExplicitTypeCheck(Rule rule, CompilationUnitTree unit, SourcePositions positions, Path base,
                               List<CheckResult.Finding> findings) throws IOException {
+        this.rule = rule;
         this.unit = unit;
         this.positions = positions;
         this.source = unit.getSourceFile().getCharContent(false).toString();
@@ -42,36 +39,9 @@ final class ExplicitTypeCheck extends TreePathScanner<Void, Void> {
         this.findings = findings;
     }
 
-    static CheckResult evaluate(Path base, Charset encoding, SourceSet... sourceSets) throws IOException {
-        JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
-        if (compiler == null) {
-            throw new IOException("varの検査にはJDKが必要です");
-        }
-        List<CheckResult.Finding> findings = new ArrayList<>();
-        boolean hasSources = false;
-        for (SourceSet group : sourceSets) {
-            if (group.files().isEmpty()) {
-                continue;
-            }
-            hasSources = true;
-            DiagnosticCollector<JavaFileObject> diagnostics = new DiagnosticCollector<>();
-            try (StandardJavaFileManager manager = compiler.getStandardFileManager(diagnostics, Locale.ROOT, encoding)) {
-                JavacTask task = (JavacTask) compiler.getTask(null, manager, diagnostics, group.languageOptions(), null,
-                        manager.getJavaFileObjectsFromPaths(group.files()));
-                SourcePositions positions = Trees.instance(task).getSourcePositions();
-                Iterable<? extends CompilationUnitTree> units = task.parse();
-                for (Diagnostic<? extends JavaFileObject> issue : diagnostics.getDiagnostics()) {
-                    if (issue.getKind() == Diagnostic.Kind.ERROR) {
-                        return new CheckResult(Rule.NO_VAR, "ERROR", findings, issue.toString());
-                    }
-                }
-                for (CompilationUnitTree unit : units) {
-                    new ExplicitTypeCheck(unit, positions, base, findings).scan(unit, null);
-                }
-            }
-        }
-        return hasSources ? CheckResult.completed(Rule.NO_VAR, findings)
-                : CheckResult.skipped(Rule.NO_VAR, "main・testのJavaソースがありません");
+    static void inspect(Rule rule, CompilationUnitTree unit, SourcePositions positions, Path base,
+                        List<CheckResult.Finding> findings) throws IOException {
+        new ExplicitTypeCheck(rule, unit, positions, base, findings).scan(unit, null);
     }
 
     @Override
@@ -120,7 +90,7 @@ final class ExplicitTypeCheck extends TreePathScanner<Void, Void> {
         int from = start(anchor);
         String statement = source.substring(from, end(anchor)).replace("\r\n", "\n");
         int offset = source.substring(from, start).replace("\r\n", "\n").length();
-        return Rule.NO_VAR.fingerprint(file, owners.toString(), statement, Integer.toString(offset));
+        return rule.fingerprint(file, owners.toString(), statement, Integer.toString(offset));
     }
 
     private int start(Tree tree) {

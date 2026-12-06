@@ -1,5 +1,6 @@
 package io.github.netakiryosuke.harness;
 
+import io.github.netakiryosuke.harness.rules.sql.SqlRules;
 import java.io.Closeable;
 import java.io.IOException;
 import java.io.InputStream;
@@ -22,6 +23,7 @@ import java.security.DigestInputStream;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HexFormat;
 import java.util.List;
@@ -91,8 +93,11 @@ record SqlRuntime(String executable) {
         return new SqlRuntime(python.toString());
     }
 
-    <T> T run(Class<T> type, String source, String content, String... options) throws IOException, InterruptedException {
-        return ResourceAnalyzer.run(type, source, content, executable, "sql.py", options);
+    <T> T run(Class<T> type, String source, String content, String dialect, String... options)
+            throws IOException, InterruptedException {
+        List<String> arguments = new ArrayList<>(List.of(dialect, SqlRules.engineCodes()));
+        arguments.addAll(List.of(options));
+        return ResourceAnalyzer.run(type, source, content, executable, "sql.py", arguments.toArray(String[]::new));
     }
 
     static void install(Path cached, Path python, URI origin, String checksum, byte[] requirements, boolean windows)
