@@ -1,4 +1,4 @@
-# 調査と技術選定
+# 技術調査の記録
 
 調査日は2026年11月29日（日本時間）。開始時点のコミット `313078a` の追跡ファイルは LICENSE（MIT）、表題のみのREADME、PROMPT.mdの3件だった。POM、Wrapper、ソース、CI、既存の設計決定はなかった。以下のバージョンは公式文書・配布メタデータで確認した候補で、この組み合わせでの動作は実装前の技術検証事項である。
 
@@ -83,4 +83,26 @@ Linux x86-64で、既存の検証例から取り出したSQLと境界例を合�
 
 製品化では、展開時のパスとリンクの検証、取得失敗時の後片付け、更新や並列実行で途中状態を再利用しないこと、オフラインと `clean` を含むキャッシュの挙動を確かめる。試作はOSの `tar` を使用した。対応環境でそのまま利用できることを確認するか、JVM内で扱える既存ライブラリを選ぶ。マクロな配布条件として、Centralにはプラグインのみ、第三者配布物の取得は利用側、展開先はビルド領域から始める。WindowsとmacOSを含む利用側ビルドの確認は、取得元と配布物の内容をレビューした後に行う。
 
-同梱案の試作ではMavenのclassifier付きZIPを使用した。同じバイナリをJARのリソースとして収録する場合も、配布するコンポーネントごとの条件を満たす必要がある。CPython、PyInstaller、各パッケージには、それぞれ条件に沿って配布できる手段がある。今回のWindows版はCRTを含め、公開用の最終ファイルと条件の対応を確認できていない。既存のSQLFluffの判定とPOM設定による導入を維持する案として、提供元から直接取得する方式を優先する。Centralへの接続だけで完結することを優先する場合は、同梱対象の縮小と再配布条件の確認を続ける。[同梱ZIPで確認した事項](releasing.md#sql同梱版の公開前確認)・[Maven Centralの公開者規約](https://central.sonatype.org/publish/producer-terms/)
+同梱案の試作ではMavenのclassifier付きZIPを使用した。同じバイナリをJARのリソースとして収録する場合も、配布するコンポーネントごとの条件を満たす必要がある。CPython、PyInstaller、各パッケージには、それぞれ条件に沿って配布できる手段がある。今回のWindows版はCRTを含め、公開用の最終ファイルと条件の対応を確認できていない。既存のSQLFluffの判定とPOM設定による導入を維持する案として、提供元から直接取得する方式を優先する。Centralへの接続だけで完結することを優先する場合は、同梱対象の縮小と再配布条件の確認を続ける。[同梱ZIPで確認した事項](#sql同梱版の調査記録)・[Maven Centralの公開者規約](https://central.sonatype.org/publish/producer-terms/)
+
+## SQL同梱版の調査記録
+
+以下は同梱案を検証した時点の記録。公開版 `0.2.1` では提供元からの直接取得を採用した。
+
+GitHubの `Release` 環境で必須承認者として登録されているのは `@netakiryosuke`。公開担当者は、同梱物の調査結果と対応環境を確認したうえでタグ版のデプロイを承認する。開発側でZIPの内容、条件の充足、対応環境での実行結果を確認する。Centralの公開者規約では、適用される著作権表示とライセンス条件を配布物に含める責任を公開者が負う。[GitHubの環境設定](https://github.com/netakiryosuke/spring-api-harness/settings/environments)・[Maven Centralの公開者規約](https://central.sonatype.org/publish/producer-terms/#4-submissions-to-the-central-repository)
+
+PR #5の `ca10075` でCIが生成した3種類のZIPを確認した。SQLFluff本体とPythonパッケージのライセンス文書は `.dist-info` に収録されていた。CPythonのライセンス・著作権表示とOpenSSLなどネイティブライブラリの文書は見つからなかった。Linux版はGNU Readline、Windows版はVisual C++ランタイムとUniversal CRTを含んでいた。この実行のZIPは3件とも削除し、GitHub APIで残り0件を確認した。[CI実行記録](https://github.com/netakiryosuke/spring-api-harness/actions/runs/47556979368)
+
+同梱案では、ビルド時に使用したCPythonのライセンス、本体のMITライセンス、`tqdm` の該当版のソース取得先をZIPの `licenses/` に収録する。Linuxでは非対話のSQL検査に不要な `readline`、`curses`、`termios` を同梱対象から外した。OpenSSLなどの同梱ライブラリには配布元と版に応じたライセンス文書を収録し、WindowsのDLLは配布元と再配布条件を確認する。Windows CPythonのCRTに関する追加条件も確認対象とする。[CPythonのライセンス](https://docs.python.org/3.12/license.html)・[PyInstallerの例外](https://pyinstaller.org/en/stable/license.html)・[OpenSSLのライセンス](https://www.openssl-library.org/source/license/)・[GNU Readlineのライセンス](https://tiswww.case.edu/php/chet/readline/rltop.html#Introduction)・[CPython 3.12.10のWindows CRT追加条件](https://github.com/python/cpython/blob/v3.12.10/PC/crtlicense.txt)・[Microsoftの再配布条件](https://learn.microsoft.com/en-us/cpp/windows/redistributing-visual-cpp-files)・[MPL 2.0第3節](https://www.mozilla.org/en-US/MPL/2.0/#distribution-of-a-covered-software)
+
+PR #5のWindows版を公式CPython 3.12.10のx64埋め込み版とSHA-256で比較した。CPython・VC Runtime・OpenSSL・libffiのDLL計6件は一致した。一方、`ucrtbase.dll` と `api-ms-win-*.dll` の計39件は公式ZIPに含まれていなかった。公式CPythonに含まれるDLLにもWindowsビルド用の追加条件があるため、公式ファイルと一致することだけではCentralの一般配布に必要な条件を充足したとは判断できない。OpenSSLは当時のLinux ZIPで3.5.5、Windows・macOS ZIPで3.0.16だった。[CPython 3.12.10の配布物](https://www.python.org/downloads/release/python-31210/)・[Windows CRT追加条件](https://github.com/python/cpython/blob/v3.12.10/PC/crtlicense.txt)・[Universal CRTの配布](https://learn.microsoft.com/en-us/cpp/windows/universal-crt-deployment)
+
+39件を展開対象から外したローカル試験では、Windowsビルド26200上で準拠SQLが通り、違反例でCP01・AL06を検出した。この試験では公式CPythonに含まれる6件は残した。公開用の最終ZIPの内容と、残したWindows CRTの再配布条件は未確認。
+
+Linux x86-64版は、Ubuntu 26.04のランナーで生成された。ZIPを展開し `readelf --version-info` で必要シンボルを読むと、`libpython3.12.so.1.0` は `GLIBC_2.38`、`libtinfo.so.6` と `termios` 拡張は `GLIBC_2.42` を要求した。同じZIPをUbuntu 22.04（glibc 2.35）、24.04（2.39）、26.04（2.43）のコンテナで起動すると、22.04では `GLIBC_2.38 not found` で失敗し、24.04と26.04では基本のSQL検査が成功した。ライブラリは遅延ロードされる場合があるため、基本検査の成功だけでそのOSの全入力をサポートするとは判断しない。サポートする最も古い環境でビルドし、同じZIPの必須シンボルとSQL検査をその環境で確かめる案を検討する。[PyInstallerのLinux互換性](https://pyinstaller.org/en/stable/usage.html#making-gnu-linux-apps-forward-compatible)
+
+ローカル試作ではDebian 11ベースの `python:3.12-slim-bullseye` でビルドし、非対話のSQL検査に使わない `readline`、`curses`、`termios` をPyInstallerの対象から外した。ZIP内のELFが要求するglibcシンボルの最大は `GLIBC_2.30` になり、Ubuntu 22.04のコンテナで準拠SQLを通し、違反SQLのCP01・AL06を検出できた。これはビルド方式の試作段階で、今後の対応OSやCIのベースイメージは実行結果を見て決める。
+
+WindowsはServer 2025 x64、macOSは26.7.2 ARM64で利用側ビルドが成功した。サポート対象の下限は未確定。
+
+同梱案では、実際に配るファイルの提供元、版、再配布条件を特定し、必要なライセンス・著作権表示・対応ソースの案内を収録する必要があった。公開版 `0.2.0` にはOS別ZIPがなく、当時は利用側で用意したSQLFluff 4.5.0で検査する回避策を案内した。 [現行のSQL検査手順](resource-checks.md#javaに直接書いたsqlを検査する)

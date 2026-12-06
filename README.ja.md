@@ -2,34 +2,32 @@
 
 [English](README.md)
 
-Spring BootのAPIで採用した規約をビルド時に検証するMavenプラグインです。開発者もコーディングエージェントも、ローカルとCIで同じ規約ID、診断、終了コードを確認できます。プラグインと解析ライブラリはアプリの実行時依存に入りません。
+Spring BootアプリのJava規約、SQL、依存関係の変更をビルド時に検査するMavenプラグインです。
 
 ## 自分のプロジェクトで使う
 
-1. **アプリのPOMにプラグインを追加する。** 次の設定を `build/plugins` に追加すると、Mavenが公開版 `0.2.0` をCentralから取得します。`check` ゴールは `verify` 時に既定のJava規約を検査します。[Maven Centralの公開版](https://central.sonatype.com/artifact/io.github.netakiryosuke/spring-api-harness-maven-plugin/0.2.0)
+アプリの `pom.xml` の `build/plugins` に追加し、JDK 25とMaven Wrapper 3.10.2で `./mvnw verify` を実行します。Windowsでは `.\mvnw.cmd verify` を使います。Java 8・17向けのソースも、MavenをJDK 25で起動して検査できます。
 
-   ```xml
-   <plugin>
-     <groupId>io.github.netakiryosuke</groupId>
-     <artifactId>spring-api-harness-maven-plugin</artifactId>
-     <version>0.2.0</version>
-     <executions>
-       <execution>
-         <goals>
-           <goal>check</goal>
-         </goals>
-       </execution>
-     </executions>
-   </plugin>
-   ```
+```xml
+<plugin>
+  <groupId>io.github.netakiryosuke</groupId>
+  <artifactId>spring-api-harness-maven-plugin</artifactId>
+  <version>0.2.1</version>
+  <executions>
+    <execution>
+      <goals>
+        <goal>check</goal>
+      </goals>
+    </execution>
+  </executions>
+</plugin>
+```
 
-2. **アプリをビルドする。** アプリのルートでMaven Wrapper 3.10.2とJDK 25を使い、`./mvnw verify` を実行します（Windowsは `.\mvnw.cmd verify`）。未承認の `var` 宣言があるとビルドが失敗し、`target/spring-api-harness/results.sarif` に診断が残ります。Java 8・17向けのクラスも、MavenをJDK 25で起動して検証しています。
+既定の `check` は、メイン・テストのJavaソースで型推論の `var` を検査します。Domain層から他レイヤーへの依存も調べるには、`layered` を有効にして `basePackage` を指定します。 [レイヤー検査のPOM例](docs/architecture.md#mavenとの接続)・[Maven Centralの公開版](https://central.sonatype.com/artifact/io.github.netakiryosuke/spring-api-harness-maven-plugin/0.2.1)
 
-Domain層の依存方向も検査する場合は、`java` と一緒に `layered` 規約セットを選び、各レイヤーの親パッケージを `basePackage` に指定します。[レイヤー検査のPOM設定例](docs/architecture.md#mavenとの接続)
+## SQLを検査する
 
-### Javaに書いたSQL・外部SQLファイルを検査する
-
-Spring JDBCに渡すSQLやJPAのネイティブクエリを検査するには、プラグインの `executions` に次を追加します。各モジュールのmain Javaソースを走査します。たとえば `jdbcClient.sql("select a.id FROM accounts AS a")` はSQLの2規約に違反し、`target/spring-api-harness/java-sql.sarif` にJavaファイルと行が出ます。JPQLは対象外です。
+`JdbcClient` などのSpring JDBCやJPAのネイティブクエリを検査するには、同じプラグインの `executions` に追加します。`sqlDialect` は利用するデータベースに合わせます。
 
 ```xml
 <execution>
@@ -43,70 +41,23 @@ Spring JDBCに渡すSQLやJPAのネイティブクエリを検査するには、
 </execution>
 ```
 
-独立したSQLファイルも検査したい場合は、次のexecutionを使います。どちらか単独でも、両方一緒でも使えます。方言はデータベースに合わせ、SQLファイルはモジュールのPOMからの相対パスで指定してください。
+SQLキーワードの小文字（CP01）と1文字の表別名（AL06）を検出します。`0.2.1` は対応OSでPythonとSQLFluffを自動取得するため、利用者によるPythonやvenvの準備は不要です。初回はGitHub ReleasesとPyPIに接続します。独立した `.sql` ファイルには `check-resources` を使います。 [SQLファイルの設定例・対応環境](docs/resource-checks.md)
 
-```xml
-<execution>
-  <id>check-sql</id>
-  <goals>
-    <goal>check-resources</goal>
-  </goals>
-  <configuration>
-    <resourceSet>sql</resourceSet>
-    <sqlDialect>postgres</sqlDialect>
-    <files>
-      <file>src/main/resources/sql/orders.sql</file>
-    </files>
-  </configuration>
-</execution>
-```
+## 結果を見る
 
-公開版 `0.2.0` のCentral配布物には、OS別のSQLFluff ZIPが欠けています。2つのSQLゴールは解析器の取得時にERRORになります。SQLFluff 4.5.0を導入済みなら、そのPythonを明示して検査できます。Java規約の `check` は単独で利用できます。[Centralの配布ファイル](https://repo.maven.apache.org/maven2/io/github/netakiryosuke/spring-api-harness-maven-plugin/0.2.0/)
-
-```sh
-./mvnw verify -Dharness.python=/absolute/path/to/python
-```
-
-開発版では、設定されたSQLゴールが最初に解析器を必要としたときに、版を固定したCPythonとSQLFluffを提供元から取得し、アプリのビルドディレクトリに保存します。対応環境では、事前のPython導入やvenvの作成は不要です。初回はGitHub ReleasesとPyPIへの接続が必要です。[SQLランタイムの自動取得](docs/resource-checks.md#sqlランタイムの自動取得)
-
-たとえば `select a.id FROM accounts AS a;` はCP01（キーワードが小文字）とAL06（表の別名が1文字）で失敗し、`SELECT accounts.id FROM accounts;` は両方通ります。AL06が検証するのは長さなので、`accounts AS acc` も通ります。結果は `target/spring-api-harness/sql.sarif` に出ます。OpenAPIは仕様書を管理していて検査したいときだけ追加します。[SQLとOpenAPIの設定](docs/resource-checks.md)
-
-### Goal・検証結果・例外
-
-| Goal | 検査・生成するもの | 出力先（`target/spring-api-harness/` 以下） |
+| Goal | 検査・生成するもの | `target/spring-api-harness/` 以下の出力 |
 | --- | --- | --- |
-| `check` | 本番・テストのJavaソースの型の明示（既定の `java`）とDomainから他層への依存（`layered`） | `results.sarif` |
-| `check-java-sql` | main Javaソースに書かれたSpring JDBC・JPAネイティブSQL | `java-sql.sarif` |
-| `check-resources` | 指定したSQLファイルまたはOpenAPI文書 | `sql.sarif` または `openapi.sarif` |
-| `check-diff` | Gitの2コミット間でのMavenの直接依存の変更 | `diff.sarif` |
-| `catalog` | 規約ID、説明、修正指針 | `catalog.md` |
+| `check` | Java規約・Domainの依存方向 | `results.sarif` |
+| `check-java-sql` | Javaに書いたSQL | `java-sql.sarif` |
+| `check-resources` | 指定したSQLファイル・OpenAPI文書 | `sql.sarif` または `openapi.sarif` |
+| `check-diff` | Gitの2コミット間のMaven直接依存の変更 | `diff.sarif` |
+| `catalog` | 規約ID、説明、修正指針、例外申請の可否 | `catalog.md` |
 
-実装済み規約は `Rule.java` で確認できます。各項目のJavadocに検査範囲と実装先を記載しています。SQLとOpenAPIの具体的な設定もソースから確認できます。[規約定義](src/main/java/io/github/netakiryosuke/harness/Rule.java)・[SQLFluffの設定](src/main/resources/io/github/netakiryosuke/harness/sql.py)・[Spectralの規約セット](src/main/resources/io/github/netakiryosuke/harness/openapi.cjs)
+未解決の違反（`FAIL`）や検証エラー（`ERROR`）があるとビルドが失敗します。個別申請が可能な規約では、人間が承認した違反だけを `.harness/exceptions.json` に記録し、以後の検査で `WAIVED` として扱えます。 [例外の登録と利用側CI](docs/ci-governance.md)
 
-アプリのルートで `./mvnw io.github.netakiryosuke:spring-api-harness-maven-plugin:0.2.0:catalog` を実行すると、`target/spring-api-harness/catalog.md` に各規約のID、規約版、修正指針、そのプロジェクトでの例外申請可否を出力します。
+## 開発・公開
 
-差分検査は比較元・比較先の完全なコミットIDを用意して、アプリのリポジトリルートで1回実行します。
-
-```sh
-./mvnw -N io.github.netakiryosuke:spring-api-harness-maven-plugin:0.2.0:check-diff \
-  "-Dharness.base=$BASE_SHA" "-Dharness.head=$HEAD_SHA"
-```
-
-未承認のBlocking違反（`FAIL`）や検証エラー（`ERROR`）はビルドを失敗させます。対象外の検査は `SKIPPED` として記録します。申請可能な違反を人間がチャットやPRで承認したら、エージェントがGit管理の `.harness/exceptions.json` に転記できます。一致した違反だけが `WAIVED` になり、新しい違反は検出されます。Domainの依存方向とSQLの2規約は申請不可、直接依存変更と `java.no-var` の個々の違反は申請できます。この規約はラムダ引数やレコードパターンを含めて、型推論に書いた `var` を検出します。任意のOpenAPI検査では、`operationId` の例外を操作ごとに申請できます。[例外台帳の登録例](docs/ci-governance.md#承認した一件を再実行でも許可する)
-
-## CIは何を確かめるのか
-
-| 実行する場所 | CIの成功が示すこと |
-| --- | --- |
-| このリポジトリの [verify.yml](.github/workflows/verify.yml) | プラグインがビルドでき、試験が通ったこと。Maven Invokerが [src/it](src/it) の利用側サンプル4件をビルドし、違反サンプルでは想定した失敗を確認します。別ジョブで実際のSQLFluff・Spectralに正常・違反入力を渡し、終了コードとSARIFを照合します。PRでは、このリポジトリ自身の依存変更にもハーネスを適用します。 |
-| 利用するアプリのCI | アプリのコードや指定ファイルに、有効な検査で未承認のBlocking違反や検証エラーが出なかったこと。ローカルと同じ `./mvnw verify` を実行します。SQLの準備手順は上記のプラグインの版に従います。PRの依存差分を検査するActionにはbase・headのSHAを渡します。[利用側ワークフロー例](docs/ci-governance.md#consumer-workflow-example) |
-| このリポジトリの公開ワークフロー | 例えば `v0.1.0` タグをpushすると、Maven版 `0.1.0` の公開が承認待ちになります。`Release` 環境の承認者が承認するとテスト・署名・公開が始まり、Centralでの公開完了を確認すると成功します。[公開設定](docs/releasing.md) |
-
-`src/it` はプラグインを開発するための統合テスト用です。SQLとOpenAPIの試験入力は [検証スクリプト](scripts/test-resources.py) が一時プロジェクトに作ります。利用側で用意するのは、自分のPOM設定、検査対象ファイル、選択した検査のツールです。
-
-## プロジェクト文書
-
-- [Maven Centralへの公開手順](docs/releasing.md)
-- [MVPの残作業とレビュー待ち](docs/mvp.md#レビュー待ちと引き継ぎ)
-- [要件とアーキテクチャ](docs/architecture.md)・[規約候補の検証方法と限界](docs/rule-design.md)・[調査と技術選定](docs/research.md)
-- [依頼の原文](PROMPT.md)・[MITライセンス](LICENSE)
+- [パッケージ構成と規約の追加手順](docs/rule-design.md)
+- [開発状況とレビュー待ち](docs/mvp.md)
+- [Maven Centralへの公開手順](docs/releasing.md)・[技術調査の記録](docs/research.md)・[依頼の原文](PROMPT.md)
+- [MITライセンス](LICENSE)
