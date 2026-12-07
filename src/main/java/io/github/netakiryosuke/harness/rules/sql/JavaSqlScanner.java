@@ -251,11 +251,35 @@ public final class JavaSqlScanner extends TreePathScanner<Void, Void> {
             case BinaryTree b when b.getKind() == Tree.Kind.PLUS -> {
                 Object left = constant(new TreePath(path, b.getLeftOperand()));
                 Object right = constant(new TreePath(path, b.getRightOperand()));
-                yield left != null && right != null && (left instanceof String || right instanceof String)
-                        ? left.toString() + right : null;
+                yield add(left, right);
             }
             default -> trees.getElement(path) instanceof VariableElement v ? variableValue(v) : null;
         };
+    }
+
+    private static Object add(Object left, Object right) {
+        if (left == null || right == null) {
+            return null;
+        }
+        if (left instanceof String || right instanceof String) {
+            return left.toString() + right;
+        }
+        Object first = left instanceof Character character ? Integer.valueOf(character) : left;
+        Object second = right instanceof Character character ? Integer.valueOf(character) : right;
+        if (!(first instanceof Number a) || !(second instanceof Number b)) {
+            return null;
+        }
+        // Java applies binary numeric promotion before concatenating a nested numeric expression.
+        if (a instanceof Double || b instanceof Double) {
+            return a.doubleValue() + b.doubleValue();
+        }
+        if (a instanceof Float || b instanceof Float) {
+            return a.floatValue() + b.floatValue();
+        }
+        if (a instanceof Long || b instanceof Long) {
+            return a.longValue() + b.longValue();
+        }
+        return a.intValue() + b.intValue();
     }
 
     private Object variableValue(VariableElement variable) {
