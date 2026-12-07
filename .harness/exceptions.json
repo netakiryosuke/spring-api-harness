@@ -77,6 +77,50 @@
       "approvedBy": "リポジトリ利用者（チャットで承認）",
       "approvedAt": "2026-11-29",
       "reason": "DomainでBean Validationを使用する利用側の統合試験用。Bootの親POMから4.2.0が解決されることを確認。 2026-11-29に安定版と動作を確認し、今回の追加を承認。"
+    },
+    {
+      "module": ".",
+      "ruleId": "maven.direct-dependency-change",
+      "file": "pom.xml",
+      "target": "org.yaml:snakeyaml:jar: (追加前) → 2.7",
+      "fingerprint": "03fe00992b30544a118ff933450f47447e044a962acb070368c8ec95096e5b4b",
+      "disposition": "accepted",
+      "approvedBy": "リポジトリ利用者（チャットで承認）",
+      "approvedAt": "2026-12-07",
+      "reason": "SpringのYAML設定を解析するため。Apache-2.0で、配布JARに同梱せずMavenから取得する構成であることを確認し、今回の追加を承認。"
+    },
+    {
+      "module": ".",
+      "ruleId": "maven.check-scope-change",
+      "file": "src/it/spring-boot/pom.xml",
+      "target": "build/plugins/@project.groupId@:@project.artifactId@/configuration/ruleSets",
+      "fingerprint": "ea147b1ac9d8e82ace439058786c3711bff571889b47cce1a4aaf80a499aa438",
+      "disposition": "accepted",
+      "approvedBy": "リポジトリ利用者（チャットで承認）",
+      "approvedAt": "2026-12-07",
+      "reason": "利用側のSpring Bootビルドでjava-quality、ddd、spring、testingの追加規約セットを検証するため。"
+    },
+    {
+      "module": ".",
+      "ruleId": "maven.build-change",
+      "file": "src/it/spring-boot/pom.xml",
+      "target": "build/plugins/@project.groupId@:@project.artifactId@/executions//goals",
+      "fingerprint": "e97f74db83e6d6a6f5e1a71f4821d326907446992e9e07d5f8693a7057623c47",
+      "disposition": "accepted",
+      "approvedBy": "リポジトリ利用者（チャットで承認）",
+      "approvedAt": "2026-12-07",
+      "reason": "利用側のビルドからcheck-buildを実行し、Mavenモデルに対する検査を統合テストするため。"
+    },
+    {
+      "module": ".",
+      "ruleId": "maven.build-change",
+      "file": "src/it/spring-boot/pom.xml",
+      "target": "build/plugins/@project.groupId@:@project.artifactId@/configuration/requireSpringBootManagement",
+      "fingerprint": "53f8e5b77501bd0991133a038b2782ddf00b8c08afcbed082951eac9a2b5ec8e",
+      "disposition": "accepted",
+      "approvedBy": "リポジトリ利用者（チャットで承認）",
+      "approvedAt": "2026-12-07",
+      "reason": "統合テスト用POMでSpring Bootの親POMによる依存管理を検証するため。"
     }
   ]
 }

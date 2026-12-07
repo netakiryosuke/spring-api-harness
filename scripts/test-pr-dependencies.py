@@ -6,6 +6,8 @@ import subprocess
 from tempfile import TemporaryDirectory
 
 CHECK = Path(__file__).resolve().with_name("check-pr-dependencies.sh")
+WRAPPER = CHECK.parent.parent / "mvnw"
+CHECK_BUILD = "io.github.netakiryosuke:spring-api-harness-maven-plugin:0.1.0-SNAPSHOT:check-build"
 REPORT = Path("target/spring-api-harness/diff.sarif")
 LEDGER = Path(".harness/exceptions.json")
 RULE = "maven.direct-dependency-change"
@@ -35,7 +37,8 @@ def write_pom(repo, **deps):
 def check(repo, base, head, expected_status, *expected_findings):
     completed = subprocess.run([CHECK, repo, base, head], capture_output=True, text=True)
     assert (completed.returncode == 0) == (expected_status in {"PASS", "WAIVED"}), completed.stdout + completed.stderr
-    run, = json.loads((repo / REPORT).read_text(encoding="utf-8"))["runs"]
+    runs = json.loads((repo / REPORT).read_text(encoding="utf-8"))["runs"]
+    run, = (entry for entry in runs if entry["tool"]["driver"]["rules"][0]["id"] == RULE)
     assert run["properties"]["status"] == expected_status, run
     assert run["properties"]["head"] == head, run
     assert [f["properties"]["status"] for f in run["results"]] == list(expected_findings), run
@@ -78,11 +81,60 @@ def exercise(root):
     check(other, base, commit(other, "Revoke approval"), "FAIL", "FAIL")
     (other / LEDGER).write_text("{}", encoding="utf-8")
     check(other, base, commit(other, "Invalid ledger"), "ERROR")
+    (repo / ".github/workflows").mkdir(parents=True)
+    workflow = ".github/workflows/verify.yml"
+    (repo / workflow).write_text("name: Verify\n", encoding="utf-8")
+    git(repo, "add", "--", workflow)
+    write_pom(repo, a=1)
+    canonical = (repo / "pom.xml").read_text(encoding="utf-8")
+    (repo / "pom.xml").write_text(canonical.replace("</project>",
+        "<properties><maven.test.skip>true</maven.test.skip></properties></project>"), encoding="utf-8")
+    protected = commit(repo, "Change fixture build and workflow")
+    completed = subprocess.run([CHECK, repo, base, protected], capture_output=True, text=True)
+    assert completed.returncode != 0, completed.stdout + completed.stderr
+    runs = json.loads((repo / REPORT).read_text(encoding="utf-8"))["runs"]
+    changes = {entry["tool"]["driver"]["rules"][0]["id"]: entry for entry in runs}
+    for rule, path in (("maven.quality-gate-change", workflow), ("maven.check-scope-change", "pom.xml")):
+        finding, = changes[rule]["results"]
+        assert finding["properties"]["file"] == path and finding["properties"]["waivable"], finding
+
     shallow = root / "shallow"
     git(root, "clone", "-q", "--depth", "1", repo.as_uri(), str(shallow))
-    check(shallow, approved, approved, "ERROR")
+    shallow_head = git(shallow, "rev-parse", "HEAD")
+    shallow_run = check(shallow, shallow_head, shallow_head, "ERROR")
+    assert "完全な履歴" in shallow_run["properties"]["reason"]
+
+
+def exercise_plugin_versions(root):
+    project = '<project xmlns="http://maven.apache.org/POM/4.0.0"><modelVersion>4.0.0</modelVersion>'
+    parent = '<groupId>example</groupId><artifactId>parent</artifactId><version>1</version>'
+    surefire = '<artifactId>maven-surefire-plugin</artifactId>'
+    parent_pom = root / "pom.xml"
+    child = root / "child"
+    child.mkdir()
+    child_pom = child / "pom.xml"
+    child_project = project + f"<parent>{parent}</parent><artifactId>child</artifactId>"
+    declared = f"<build><plugins><plugin>{surefire}</plugin></plugins></build>"
+    managed = f"<build><pluginManagement><plugins><plugin>{surefire}{{}}</plugin></plugins></pluginManagement></build>"
+
+    def verify(label, status, parent_build="", child_build=declared):
+        parent_pom.write_text(project + parent + "<packaging>pom</packaging>" + parent_build + "</project>", encoding="utf-8")
+        child_pom.write_text(child_project + child_build + "</project>", encoding="utf-8")
+        completed = subprocess.run([WRAPPER, "-B", "-ntp", "-f", child_pom, CHECK_BUILD], capture_output=True, text=True)
+        assert (completed.returncode == 0) == (status == "PASS"), completed.stdout + completed.stderr
+        assert f"{status} maven.plugin-versions" in completed.stdout, completed.stdout
+        print(f"{label}: {status}", flush=True)
+
+    pinned = "<version>3.6.1</version>"
+    verify("inherited explicit version", "PASS", declared.replace(surefire, surefire + pinned))
+    verify("non-inherited version", "FAIL", declared.replace(surefire, surefire + pinned + "<inherited>false</inherited>"))
+    verify("managed explicit version", "PASS", managed.format(pinned))
+    verify("Maven lifecycle version", "FAIL")
+    verify("management-only entry", "PASS", child_build=managed.format("<configuration><skipTests>false</skipTests></configuration>"))
 
 
 if __name__ == "__main__":
     with TemporaryDirectory() as work:
-        exercise(Path(work))
+        root = Path(work)
+        exercise(root)
+        exercise_plugin_versions(root)

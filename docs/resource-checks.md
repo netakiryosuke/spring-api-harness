@@ -34,7 +34,9 @@ jdbcClient.sql("""
         """).param("id", id);
 ```
 
-結果は `target/spring-api-harness/java-sql.sarif`。文字列・テキストブロックや定数参照、初期化後に再代入しないローカル変数を扱う。エスケープや定数参照でSQLとJavaの行が1対1にならない場合は、Javaの引数・属性の行とSQL内の位置を報告する。対象APIに実行時に組み立てたSQLが渡る場合や、Javaの型解決・SQLの構文解析ができない場合はERROR。対応APIの直接呼び出し・アノテーションがないモジュールはSKIPPED。アノテーションプロセッサーは起動しない。Lombokなどの生成メンバーや特殊なコンパイルオプションを必要とし、ソースの型を再解決できないプロジェクトはERRORを返す。DB接続やアプリの実行は不要。JPQLの検証や実行時SQLの収集は行わない。[統合試験のJavaコード](../scripts/fixtures/java-sql/Queries.java)
+結果は `target/spring-api-harness/java-sql.sarif`。文字列・テキストブロックや定数参照、初期化後に再代入しないローカル変数を扱う。静的に確定する初期値に宣言型への代入変換を適用し、文字列連結に含まれる加算をJavaの数値昇格に従って評価する。エスケープや定数参照でSQLとJavaの行が1対1にならない場合は、Javaの引数・属性の行とSQL内の位置を報告する。対象APIに実行時に組み立てたSQLが渡る場合や、Javaの型解決・SQLの構文解析ができない場合はERROR。対応APIの直接呼び出し・アノテーションがないモジュールはSKIPPED。アノテーションプロセッサーは起動しない。Lombokなどの生成メンバーや特殊なコンパイルオプションを必要とし、ソースの型を再解決できないプロジェクトはERRORを返す。DB接続やアプリの実行は不要。JPQLの検証や実行時SQLの収集は行わない。[統合試験のJavaコード](../scripts/fixtures/java-sql/Queries.java)
+
+`testing.data-jdbc-sql` を選ぶと、`@DataJdbcTest` の `@Sql` の参照先とインラインSQLを確認する。基底型から継承したクラスレベルの `@Sql` についても、実行するテストクラスを基準に相対パスと既定スクリプトを解決する。文区切りとコメントの判定には `@SqlConfig` の設定を使う。テスト型・基底型・インターフェースで指定した設定に対して、個別の `@Sql(config = …)` で指定した属性を優先する。 [SpringのSQL設定](https://docs.spring.io/spring-framework/docs/current/javadoc-api/org/springframework/test/context/jdbc/SqlConfig.html)
 
 ## CP01とAL06をレビューする
 
@@ -49,11 +51,13 @@ SQL検査を有効にした場合、CP01とAL06の違反は例外申請不可。
 
 表名は省略せず、そのまま参照することを推奨する。たとえば `SELECT orders.id FROM orders` と書ける。自己結合では `employees AS employee` と `employees AS manager` のように役割を区別できる別名を使う。AL06が機械的に調べるのは長さで、`orders AS ord` は通る。SQLFluffのAL07を有効にすると `orders AS orders` まで違反になるため、表名との一致は修正指針に置く。[SQLFluffのAL06](https://docs.sqlfluff.com/en/stable/reference/rules/aliasing#al06)・[AL07](https://docs.sqlfluff.com/en/stable/reference/rules/aliasing#al07)
 
+開発版はSQLファイルとJava内SQLの両方で、別名の `AS`、複数表の列修飾、JOINの種類・条件、カンマ結合とSELECTのワイルドカードも検査する。単一表の `SELECT id FROM orders` と `COUNT(*)` は準拠する。OracleではAL01が適用外となる。両Goalで同じ `resourceRules` を指定でき、選択しなかった規約はSKIPPEDになる。利用している版の規約IDと説明は `catalog` Goalで確認できる。
+
 ## OpenAPIを使う場合
 
 OpenAPIは任意。API仕様書をクライアント生成や利用者向けのドキュメントに使うプロジェクトで、仕様書を検査したいときに有効にする。仕様書を管理していないプロジェクトでは `openapi` のexecutionを省略でき、JavaやSQLの検査にNode.jsは不要。
 
-現行の検査は仕様書の構造と各操作の `operationId` の有無を調べる。OpenAPI仕様では `operationId` は任意で、指定時にはAPI内で一意であることを求める。すべての操作にIDを付けることはこの検査で採用した方針。Controllerの実レスポンスとの一致は別途契約テストで確認する。[OpenAPI 3.1のOperation Object](https://spec.openapis.org/oas/v3.1.1.html#operation-object)
+公開版 `0.2.1` は仕様書の構造と各操作の `operationId` の有無を調べる。開発版は文書内の重複も検出し、`operationIdPattern` を指定すると命名形式を検査する。たとえば `<operationIdPattern>^[a-z][a-zA-Z0-9]*$</operationIdPattern>` で先頭を小文字にそろえられる。Controllerの実レスポンスとの一致は利用側の契約テストで確認する。 [OpenAPI 3.1のOperation Object](https://spec.openapis.org/oas/v3.1.1.html#operation-object)
 
 ## Mavenで有効にする
 

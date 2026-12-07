@@ -1,6 +1,7 @@
 package io.github.netakiryosuke.harness;
 
 import io.github.netakiryosuke.harness.rules.sql.SqlRules;
+import io.github.netakiryosuke.harness.rules.Rule;
 import java.io.Closeable;
 import java.io.IOException;
 import java.io.InputStream;
@@ -93,9 +94,9 @@ record SqlRuntime(String executable) {
         return new SqlRuntime(python.toString());
     }
 
-    <T> T run(Class<T> type, String source, String content, String dialect, String... options)
+    <T> T run(Class<T> type, String source, String content, String dialect, List<Rule> enabled, String... options)
             throws IOException, InterruptedException {
-        List<String> arguments = new ArrayList<>(List.of(dialect, SqlRules.engineCodes()));
+        List<String> arguments = new ArrayList<>(List.of(dialect, SqlRules.engineCodes(enabled)));
         arguments.addAll(List.of(options));
         return ResourceAnalyzer.run(type, source, content, executable, "sql.py", arguments.toArray(String[]::new));
     }

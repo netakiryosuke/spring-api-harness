@@ -34,6 +34,8 @@ public final class JavaSqlMojo extends SqlMojo {
 
     @Parameter(property = "harness.sqlDialect")
     private String sqlDialect;
+    @Parameter
+    private List<String> resourceRules;
     @Parameter(defaultValue = "${project.build.sourceEncoding}")
     private String encoding;
 
@@ -46,9 +48,11 @@ public final class JavaSqlMojo extends SqlMojo {
         Map<Rule, List<CheckResult.Finding>> findings = new HashMap<>();
         SqlRules.RULES.forEach(rule -> findings.put(rule, new ArrayList<>()));
         List<String> errors = new ArrayList<>();
+        List<Rule> enabled = SqlRules.RULES;
         int count = 0;
         try {
-            if (!"pom".equals(project.getPackaging())) {
+            enabled = SqlRules.selected(resourceRules, sqlDialect);
+            if (!"pom".equals(project.getPackaging()) && !enabled.isEmpty()) {
                 if (sqlDialect == null || sqlDialect.isBlank()) {
                     throw new IOException("SQLFluffのsqlDialectを明示してください");
                 }
@@ -60,7 +64,7 @@ public final class JavaSqlMojo extends SqlMojo {
                 if (count > 0) {
                     SqlRuntime runtime = openRuntime(build);
                     for (int start = 0; start < count; start += BATCH_SIZE) {
-                        inspect(runtime, scan.statements().subList(start, Math.min(start + BATCH_SIZE, count)), findings, errors);
+                        inspect(runtime, scan.statements().subList(start, Math.min(start + BATCH_SIZE, count)), enabled, findings, errors);
                     }
                 }
             }
@@ -73,7 +77,9 @@ public final class JavaSqlMojo extends SqlMojo {
         List<CheckResult> checks = new ArrayList<>();
         for (Rule rule : SqlRules.RULES) {
             CheckResult result = CheckResult.completed(rule, findings.get(rule));
-            if (!errors.isEmpty()) {
+            if (!enabled.contains(rule)) {
+                result = CheckResult.skipped(rule, "設定またはSQL方言で適用対象外");
+            } else if (!errors.isEmpty()) {
                 result = new CheckResult(rule, "ERROR", result.findings(), String.join("\n", errors));
             } else if (count == 0) {
                 result = CheckResult.skipped(rule, "対象のJava内SQLがありません");
@@ -106,10 +112,11 @@ public final class JavaSqlMojo extends SqlMojo {
         return List.copyOf(sources);
     }
 
-    private void inspect(SqlRuntime runtime, List<JavaSqlScanner.Statement> statements, Map<Rule, List<CheckResult.Finding>> findings,
+    private void inspect(SqlRuntime runtime, List<JavaSqlScanner.Statement> statements, List<Rule> enabled,
+                         Map<Rule, List<CheckResult.Finding>> findings,
                          List<String> errors) throws Exception {
         String input = JSON.writeValueAsString(statements.stream().map(JavaSqlScanner.Statement::sql).toList());
-        SqlResult[] results = runtime.run(SqlResult[].class, statements.getFirst().file(), input, sqlDialect, "java");
+        SqlResult[] results = runtime.run(SqlResult[].class, statements.getFirst().file(), input, sqlDialect, enabled, "java");
         if (results.length != statements.size()) {
             throw new IOException("SQLFluffの検証結果が不足しています");
         }
@@ -122,7 +129,7 @@ public final class JavaSqlMojo extends SqlMojo {
             }
             for (ResourceAnalyzer.Diagnostic diagnostic : result.findings()) {
                 Rule rule = RuleCatalog.byId(diagnostic.code());
-                if (rule == null || !findings.containsKey(rule)) {
+                if (!enabled.contains(rule)) {
                     throw new IOException("未知のSQLFluff診断: " + diagnostic.code());
                 }
                 if (diagnostic.line() < 1 || diagnostic.column() < 1 || diagnostic.message() == null) {
@@ -130,7 +137,9 @@ public final class JavaSqlMojo extends SqlMojo {
                 }
                 int line = statement.javaLine(diagnostic.line());
                 String message = diagnostic.message() + " (SQL " + diagnostic.target() + ")";
-                findings.get(rule).add(new CheckResult.Finding(statement.file(), line, 0, message));
+                String target = "SQL @ " + statement.expressionLine() + ": " + diagnostic.target();
+                findings.get(rule).add(new CheckResult.Finding(statement.file(), line, 0, message)
+                        .identifiedBy(target, rule.fingerprint(statement.file(), target, statement.sql(), sqlDialect)));
             }
         }
     }

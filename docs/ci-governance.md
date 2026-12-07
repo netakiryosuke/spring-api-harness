@@ -50,6 +50,8 @@ Domainの依存方向、SQLのCP01・AL06は申請不可。直接依存変更と
 
 静的検査は未コミットのJavaソースも含む。直接依存の検査は `check-diff` を使い、現実装は比較元と先の完全なコミットIDを受け取る。baseとheadから一意のmerge baseを求め、merge baseからheadまでのPOMを比較する。CIではイベントのbase/headを渡し、GitHubが作るマージ候補コミットとは区別する。直接依存のscope・optional・exclusionsの並べ替えは同じ設定として扱う。依存管理やBOMが参照する `${project.version}` などの座標も比較に含める。プロファイル内に直接依存を持つPOMの追加・削除、依存解決に必要な値をPOMから確定できない場合、浅い履歴はERRORとなる。利用プロジェクトでのマージ可否はGitHub側の設定による。[Git merge-base](https://git-scm.com/docs/git-merge-base)・[GitHubイベント](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows)
 
+ビルド差分では、ソースとリソースのルート、`packaging`、モジュール構成、プラグイン設定のマージ属性、`repositories` と `pluginRepositories` を比較する。プラグイン座標や保護された設定が参照するプロパティは、同じPOMの定義とプロファイルをたどって承認指紋に含める。POMで宣言した実行について、同じフェーズで動く可能性がある場合は同一プラグイン内とプラグイン間の相対順序を比較する。親POMなど別ファイルから継承した任意のプロパティや、実行時に渡す値の解決はEffective POMを使う検証の課題として残る。
+
 | 手法 | 得られる範囲 | 採用判断 |
 | --- | --- | --- |
 | 行の差分 | 各種ファイルの変更 | POMの書式差も拾うため、対象パスの列挙までに使う |
@@ -66,7 +68,7 @@ Domainの依存方向、SQLのCP01・AL06は申請不可。直接依存変更と
 
 [このリポジトリの実行例](../.github/workflows/verify.yml) の `dependency-diff` ジョブを利用できる。Git履歴全体を取得し、JDK 25を用意してから、利用側では `uses: ./` を `uses: netakiryosuke/spring-api-harness@<公開済みの完全なコミットSHA>` に置き換える。Actionに渡す入力は `base: ${{ github.event.pull_request.base.sha }}` と `head: ${{ github.event.pull_request.head.sha }}`。このActionはLinuxのBashで試験する。読み取り権限だけで動作する。[GitHub Actionsのコンテキスト](https://docs.github.com/en/actions/reference/workflows-and-actions/contexts)
 
-Actionは自身の固定版のWrapperとPOMでハーネスをビルドし、対象プロジェクトのGitオブジェクトからPOMとheadの台帳を読む。対象のMavenビルドは起動しない。結果は対象リポジトリの `target/spring-api-harness/diff.sarif` に保存する。親・BOM・プロファイル等によって直接依存の差を確定できない場合はERRORとなる。依存に関係しないPOMの説明、workflowやWrapperの編集自体はこの規約の対象外。静的検査は通常の `verify` に残せる。
+Actionは自身の固定版のWrapperとPOMでハーネスをビルドし、対象プロジェクトのGitオブジェクトとheadの台帳を読む。対象のMavenビルドは起動しない。開発版の `check-diff` は、直接依存に加えて、POMの依存解決条件、ビルド設定、Wrapper、ハーネス設定、GitHub Actionsのワークフローと検証対象の変更を別の規約で報告する。結果は対象リポジトリの `target/spring-api-harness/diff.sarif` に保存する。直接依存をPOMから確定できない場合はERRORとなる。静的検査は通常の `verify` で実行する。
 
 ## Consumer workflow example
 

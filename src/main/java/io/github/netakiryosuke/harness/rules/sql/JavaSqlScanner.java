@@ -13,6 +13,8 @@ import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.element.VariableElement;
 import javax.lang.model.type.ArrayType;
+import javax.lang.model.type.DeclaredType;
+import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
 import javax.tools.Diagnostic;
 import javax.tools.DiagnosticCollector;
@@ -251,11 +253,35 @@ public final class JavaSqlScanner extends TreePathScanner<Void, Void> {
             case BinaryTree b when b.getKind() == Tree.Kind.PLUS -> {
                 Object left = constant(new TreePath(path, b.getLeftOperand()));
                 Object right = constant(new TreePath(path, b.getRightOperand()));
-                yield left != null && right != null && (left instanceof String || right instanceof String)
-                        ? left.toString() + right : null;
+                yield add(left, right);
             }
             default -> trees.getElement(path) instanceof VariableElement v ? variableValue(v) : null;
         };
+    }
+
+    private static Object add(Object left, Object right) {
+        if (left == null || right == null) {
+            return null;
+        }
+        if (left instanceof String || right instanceof String) {
+            return left.toString() + right;
+        }
+        Object first = left instanceof Character character ? Integer.valueOf(character) : left;
+        Object second = right instanceof Character character ? Integer.valueOf(character) : right;
+        if (!(first instanceof Number a) || !(second instanceof Number b)) {
+            return null;
+        }
+        // Java applies binary numeric promotion before concatenating a nested numeric expression.
+        if (a instanceof Double || b instanceof Double) {
+            return a.doubleValue() + b.doubleValue();
+        }
+        if (a instanceof Float || b instanceof Float) {
+            return a.floatValue() + b.floatValue();
+        }
+        if (a instanceof Long || b instanceof Long) {
+            return a.longValue() + b.longValue();
+        }
+        return a.intValue() + b.intValue();
     }
 
     private Object variableValue(VariableElement variable) {
@@ -265,8 +291,43 @@ public final class JavaSqlScanner extends TreePathScanner<Void, Void> {
         }
         TreePath declaration = trees.getPath(variable);
         if (declaration != null && declaration.getLeaf() instanceof VariableTree local && local.getInitializer() != null) {
-            return constant(new TreePath(declaration, local.getInitializer()));
+            Object initializer = constant(new TreePath(declaration, local.getInitializer()));
+            return assignmentValue(initializer, variable.asType());
         }
         return null;
+    }
+
+    private static Object assignmentValue(Object value, TypeMirror type) {
+        Object numeric = value instanceof Character character ? Integer.valueOf(character) : value;
+        if (!(numeric instanceof Number number)) {
+            return value;
+        }
+        // 代入で生じる型変換と丸めは、後続の加算や文字列連結より先に反映する。
+        return switch (numericKind(type)) {
+            case BYTE -> number.byteValue();
+            case SHORT -> number.shortValue();
+            case CHAR -> (char) number.intValue();
+            case INT -> number.intValue();
+            case LONG -> number.longValue();
+            case FLOAT -> number.floatValue();
+            case DOUBLE -> number.doubleValue();
+            default -> value;
+        };
+    }
+
+    private static TypeKind numericKind(TypeMirror type) {
+        if (type instanceof DeclaredType declared && declared.asElement() instanceof TypeElement element) {
+            return switch (element.getQualifiedName().toString()) {
+                case "java.lang.Byte" -> TypeKind.BYTE;
+                case "java.lang.Short" -> TypeKind.SHORT;
+                case "java.lang.Character" -> TypeKind.CHAR;
+                case "java.lang.Integer" -> TypeKind.INT;
+                case "java.lang.Long" -> TypeKind.LONG;
+                case "java.lang.Float" -> TypeKind.FLOAT;
+                case "java.lang.Double" -> TypeKind.DOUBLE;
+                default -> type.getKind();
+            };
+        }
+        return type.getKind();
     }
 }

@@ -38,13 +38,19 @@
           <ruleSets>
             <ruleSet>java</ruleSet>
             <ruleSet>layered</ruleSet>
+            <ruleSet>java-quality</ruleSet>
+            <ruleSet>ddd</ruleSet>
+            <ruleSet>spring</ruleSet>
+            <ruleSet>testing</ruleSet>
           </ruleSets>
           <basePackage>example</basePackage>
+          <requireSpringBootManagement>true</requireSpringBootManagement>
         </configuration>
         <executions>
           <execution>
             <goals>
               <goal>check</goal>
+              <goal>check-build</goal>
             </goals>
           </execution>
         </executions>
