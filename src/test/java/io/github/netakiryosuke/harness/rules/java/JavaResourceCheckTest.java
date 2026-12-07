@@ -66,6 +66,31 @@ class JavaResourceCheckTest {
     }
 
     @Test
+    void reportsTheReaderWhenOnlyItsStreamIsConsumedOrClosed() throws IOException {
+        CheckResult result = check("""
+                long count(Path path) throws IOException {
+                    return Files.newBufferedReader(path).lines().count();
+                }
+
+                void closeStream(Path path) throws IOException {
+                    Files.newBufferedReader(path).lines().close();
+                }
+
+                Stream<String> handOffStream(Path path) throws IOException {
+                    return Files.newBufferedReader(path).lines();
+                }
+
+                long tryStream(Path path) throws IOException {
+                    try (Stream<String> lines = Files.newBufferedReader(path).lines()) {
+                        return lines.count();
+                    }
+                }
+                """);
+
+        assertFindings(result, Set.of("count", "closeStream", "handOffStream", "tryStream"));
+    }
+
+    @Test
     void permitsClosingOrReturningAnAcquiredResourceThroughAStreamPipeline() throws IOException {
         CheckResult result = check("""
                 Stream<String> handOff(Path path) throws IOException { return Files.lines(path); }
@@ -108,6 +133,19 @@ class JavaResourceCheckTest {
                     Stream<String> lines = Files.lines(path);
                     lines.mapToInt(String::length).close();
                 }
+
+                long tryReader(Path path) throws IOException {
+                    try (BufferedReader reader = Files.newBufferedReader(path)) {
+                        return reader.lines().count();
+                    }
+                }
+
+                long tryExistingReader(Path path) throws IOException {
+                    BufferedReader reader = Files.newBufferedReader(path);
+                    try (reader) {
+                        return reader.lines().count();
+                    }
+                }
                 """);
 
         assertEquals("PASS", result.status(), result.toString());
@@ -115,6 +153,7 @@ class JavaResourceCheckTest {
 
     private CheckResult check(String body) throws IOException {
         Path source = Files.writeString(base.resolve("Sample.java"), """
+                import java.io.BufferedReader;
                 import java.io.IOException;
                 import java.nio.file.Files;
                 import java.nio.file.Path;

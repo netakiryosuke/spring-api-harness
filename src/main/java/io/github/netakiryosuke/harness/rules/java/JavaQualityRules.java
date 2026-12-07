@@ -352,7 +352,14 @@ public final class JavaQualityRules {
             }
             TreePath call = receiverCall(value);
             return call != null && !closes(call) && (subtype(unit.trees().getTypeMirror(value), BASE_STREAM)
-                    || !subtype(unit.trees().getTypeMirror(call), CLOSEABLE));
+                    || !subtype(unit.trees().getTypeMirror(call), CLOSEABLE) || borrowsReader(call));
+        }
+
+        private boolean borrowsReader(TreePath call) {
+            // BufferedReader.lines() のストリームを閉じても、読み取り元のReaderは開いたままになる。
+            return unit.trees().getElement(call) instanceof ExecutableElement method
+                    && name(method.getEnclosingElement()).equals("java.io.BufferedReader")
+                    && method.getSimpleName().contentEquals("lines") && method.getParameters().isEmpty();
         }
 
         private TreePath resourcePipeline(TreePath origin) {
