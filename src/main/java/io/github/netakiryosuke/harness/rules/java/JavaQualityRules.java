@@ -39,7 +39,7 @@ public final class JavaQualityRules {
     /** 元の例外を原因に残し、障害の発生箇所を追えるようにする。 */
     static final Rule CAUSE = rule("exception-cause", "変換前の例外を原因として保持する",
             "新しい例外にメッセージと元の例外を渡してください。");
-    /** 呼び出し側が直接取得したI/Oリソースをスコープ内で解放する。 */
+    /** Filesから直接取得したリソースを閉じる。ストリームの中間操作は元のリソースの所有権を引き継ぐ。 */
     static final Rule CLOSE = rule("close-resource", "直接取得したI/Oリソースを解放する",
             "try-with-resourcesでリソースを閉じるか、呼び出し側へ所有権を返してください。");
     /** 共有された非スレッドセーフな型や、等価性が変更されるMapキーを避ける。 */
@@ -61,6 +61,9 @@ public final class JavaQualityRules {
             "java.security.MessageDigest", "java.util.Calendar");
     private static final Set<String> FILE_FACTORIES = Set.of("lines", "list", "walk", "find", "newBufferedReader",
             "newBufferedWriter", "newInputStream", "newOutputStream", "newDirectoryStream", "newByteChannel");
+    private static final String CLOSEABLE = "java.lang.AutoCloseable";
+    private static final String BASE_STREAM = "java.util.stream.BaseStream";
+    private static final String UNRELEASED_FILE = "Filesから取得したリソースの解放を確認できません";
     private static final Set<String> COMPARISONS = Set.of("EQUAL_TO", "NOT_EQUAL_TO", "LESS_THAN", "LESS_THAN_EQUAL",
             "GREATER_THAN", "GREATER_THAN_EQUAL");
 
@@ -144,9 +147,6 @@ public final class JavaQualityRules {
                 if (rule.equals(MUTABLE)) {
                     sharedType(node, variable);
                 }
-                if (rule.equals(CLOSE) && node.getInitializer() != null && variable.getKind() == ElementKind.LOCAL_VARIABLE) {
-                    resource(node, variable);
-                }
             }
             return super.visitVariable(node, unused);
         }
@@ -199,6 +199,10 @@ public final class JavaQualityRules {
                 }
                 if (rule.equals(COMPARISON) && owner.equals("java.lang.String") && methodName.equals("equals")) {
                     report(node, "文字列の値の比較にはObjects.equalsを使用してください");
+                }
+                if (rule.equals(CLOSE) && node instanceof MethodInvocationTree factory
+                        && owner.equals("java.nio.file.Files") && FILE_FACTORIES.contains(methodName)) {
+                    checkFileResource(factory);
                 }
             }
         }
@@ -330,14 +334,65 @@ public final class JavaQualityRules {
             }
         }
 
-        private void resource(VariableTree node, VariableElement variable) {
-            Element acquisition = unit.trees().getElement(new TreePath(getCurrentPath(), node.getInitializer()));
-            if (!(acquisition instanceof ExecutableElement method) || !subtype(variable.asType(), "java.lang.AutoCloseable")
-                    || !name(method.getEnclosingElement()).equals("java.nio.file.Files")
-                    || !FILE_FACTORIES.contains(method.getSimpleName().toString())) {
-                return;
+        private void checkFileResource(MethodInvocationTree factory) {
+            TreePath value = resourcePipeline(getCurrentPath());
+            TreePath use = value.getParentPath();
+            if (use.getLeaf() instanceof VariableTree declaration && declaration.getInitializer() == value.getLeaf()
+                    && unit.trees().getElement(use) instanceof VariableElement variable
+                    && variable.getKind() == ElementKind.LOCAL_VARIABLE && subtype(variable.asType(), CLOSEABLE)) {
+                checkLocalResource(declaration, variable, use.getParentPath());
+            } else if (discardedOrConsumed(value, use)) {
+                report(factory, UNRELEASED_FILE);
             }
-            TreePath owner = getCurrentPath().getParentPath();
+        }
+
+        private boolean discardedOrConsumed(TreePath value, TreePath use) {
+            if (use.getLeaf() instanceof ExpressionStatementTree) {
+                return true;
+            }
+            TreePath call = receiverCall(value);
+            return call != null && !closes(call) && (subtype(unit.trees().getTypeMirror(value), BASE_STREAM)
+                    || !subtype(unit.trees().getTypeMirror(call), CLOSEABLE));
+        }
+
+        private TreePath resourcePipeline(TreePath origin) {
+            TreePath value = outsideWrappers(origin);
+            // 中間操作を経由したストリームにも、元のリソースを閉じる責任が残る。
+            TreePath call = receiverCall(value);
+            while (call != null && subtype(unit.trees().getTypeMirror(value), BASE_STREAM)
+                    && unit.trees().getElement(call) instanceof ExecutableElement method && subtype(method.getReturnType(), BASE_STREAM)) {
+                value = outsideWrappers(call);
+                call = receiverCall(value);
+            }
+            return value;
+        }
+
+        private static TreePath outsideWrappers(TreePath value) {
+            while (value.getParentPath().getLeaf() instanceof ParenthesizedTree
+                    || value.getParentPath().getLeaf() instanceof TypeCastTree) {
+                value = value.getParentPath();
+            }
+            return value;
+        }
+
+        private static TreePath receiverCall(TreePath value) {
+            TreePath access = value.getParentPath();
+            if (access.getLeaf() instanceof MemberSelectTree select && select.getExpression() == value.getLeaf()) {
+                TreePath call = access.getParentPath();
+                if (call.getLeaf() instanceof MethodInvocationTree invocation && invocation.getMethodSelect() == select) {
+                    return call;
+                }
+            }
+            return null;
+        }
+
+        private static boolean closes(TreePath call) {
+            return call != null && call.getLeaf() instanceof MethodInvocationTree invocation
+                    && invocation.getMethodSelect() instanceof MemberSelectTree select && select.getIdentifier().contentEquals("close")
+                    && invocation.getArguments().isEmpty();
+        }
+
+        private void checkLocalResource(VariableTree node, VariableElement variable, TreePath owner) {
             if (!(owner.getLeaf() instanceof BlockTree)) {
                 return;
             }
@@ -346,18 +401,13 @@ public final class JavaQualityRules {
                 @Override
                 public Void visitIdentifier(IdentifierTree id, Void unused) {
                     if (variable.equals(unit.trees().getElement(getCurrentPath()))) {
-                        TreePath use = getCurrentPath().getParentPath();
-                        while (use.getLeaf() instanceof ParenthesizedTree || use.getLeaf() instanceof TypeCastTree) {
-                            use = use.getParentPath();
-                        }
+                        TreePath value = resourcePipeline(getCurrentPath());
+                        TreePath use = value.getParentPath();
                         Tree parent = use.getLeaf();
-                        if (parent instanceof MemberSelectTree select) {
-                            handled[0] |= select.getIdentifier().contentEquals("close")
-                                    && use.getParentPath().getLeaf() instanceof MethodInvocationTree;
-                        } else if (parent instanceof ReturnTree) {
+                        if (closes(receiverCall(value)) || parent instanceof ReturnTree) {
                             handled[0] = true;
                         } else if (parent instanceof TryTree statement) {
-                            handled[0] |= statement.getResources().contains(id);
+                            handled[0] |= statement.getResources().contains(value.getLeaf());
                         } else if (parent instanceof VariableTree alias
                                 && use.getParentPath().getLeaf() instanceof TryTree statement) {
                             handled[0] |= statement.getResources().contains(alias);
@@ -367,7 +417,7 @@ public final class JavaQualityRules {
                 }
             }.scan(owner, null);
             if (!handled[0]) {
-                report(node, "Filesから取得したリソースの解放を確認できません");
+                report(node, UNRELEASED_FILE);
             }
         }
 
