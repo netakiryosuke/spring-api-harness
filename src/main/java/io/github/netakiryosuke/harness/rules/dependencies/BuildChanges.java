@@ -28,14 +28,15 @@ public final class BuildChanges {
 
     private record Key(Rule rule, String subject) {}
 
-    private record Execution(String id, String phase) {
-        boolean canSharePhase(Execution other) {
-            return phase.equals(other.phase) || phase.isEmpty() || other.phase.isEmpty()
-                    || phase.contains("${") || other.phase.contains("${");
+    private record OrderedItem(String id, List<String> phases) {
+        boolean canSharePhase(OrderedItem other) {
+            return phases.stream().anyMatch(phase -> other.phases.stream().anyMatch(candidate ->
+                    phase.equals(candidate) || phase.isEmpty() || candidate.isEmpty()
+                            || phase.contains("${") || candidate.contains("${")));
         }
     }
 
-    private record Snapshot(Map<Key, String> fields, Map<Key, List<Execution>> executionOrder) {
+    private record Snapshot(Map<Key, String> fields, Map<Key, List<OrderedItem>> executionOrder) {
         Snapshot() {
             this(new LinkedHashMap<>(), new LinkedHashMap<>());
         }
@@ -57,7 +58,7 @@ public final class BuildChanges {
             }
         }
         previous.executionOrder().forEach((key, oldOrder) -> {
-            List<Execution> newOrder = current.executionOrder().get(key);
+            List<OrderedItem> newOrder = current.executionOrder().get(key);
             if (newOrder != null && executionOrderChanged(oldOrder, newOrder)) {
                 result.computeIfAbsent(key.rule(), ignored -> new ArrayList<>())
                         .add(finding(key.rule(), file, key.subject(), orderValue(oldOrder), orderValue(newOrder)));
@@ -66,18 +67,18 @@ public final class BuildChanges {
         return result;
     }
 
-    private static boolean executionOrderChanged(List<Execution> before, List<Execution> after) {
+    private static boolean executionOrderChanged(List<OrderedItem> before, List<OrderedItem> after) {
         Map<String, Integer> positions = new LinkedHashMap<>();
         for (int i = 0; i < after.size(); i++) {
             positions.put(after.get(i).id(), i);
         }
         for (int i = 0; i < before.size(); i++) {
-            Execution first = before.get(i);
+            OrderedItem first = before.get(i);
             Integer firstPosition = positions.get(first.id());
             if (firstPosition == null) {
                 continue;
             }
-            for (Execution second : before.subList(i + 1, before.size())) {
+            for (OrderedItem second : before.subList(i + 1, before.size())) {
                 Integer secondPosition = positions.get(second.id());
                 if (secondPosition != null && secondPosition < firstPosition
                         && (first.canSharePhase(second) || after.get(firstPosition).canSharePhase(after.get(secondPosition)))) {
@@ -88,8 +89,9 @@ public final class BuildChanges {
         return false;
     }
 
-    private static String orderValue(List<Execution> order) {
-        return order.stream().map(execution -> execution.id() + "\0" + execution.phase()).collect(Collectors.joining("\0"));
+    private static String orderValue(List<OrderedItem> order) {
+        return order.stream().map(item -> item.id() + "\0" + String.join("\0", item.phases()))
+                .collect(Collectors.joining("\1"));
     }
 
     /** Git差分で検出する保護ファイルの種類を返す。例外台帳は承認内容そのものとして別に扱う。 */
@@ -127,13 +129,16 @@ public final class BuildChanges {
         }
         Element root = readXml(bytes).getDocumentElement();
         Map<String, Map<String, String>> profileProperties = new TreeMap<>();
-        collect(snapshot, root, "");
+        Map<String, Element> rootManagement = managedPlugins(child(root, "build"));
+        collect(snapshot, root, "", rootManagement);
         Element profiles = child(root, "profiles");
         if (profiles != null) {
             for (Element profile : children(profiles)) {
                 String id = content(child(profile, "id"));
                 String path = "profiles/" + id + "/";
-                collect(snapshot, profile, path);
+                Map<String, Element> management = new LinkedHashMap<>(rootManagement);
+                management.putAll(managedPlugins(child(profile, "build")));
+                collect(snapshot, profile, path, management);
                 Element properties = child(profile, "properties");
                 if (properties != null) {
                     for (Element property : children(properties)) {
@@ -172,13 +177,18 @@ public final class BuildChanges {
         collectProperties(value, pending);
     }
 
-    private static void collect(Snapshot snapshot, Element model, String prefix) {
+    private static void collect(Snapshot snapshot, Element model, String prefix, Map<String, Element> managed) {
         Map<Key, String> values = snapshot.fields();
         String packaging = content(child(model, "packaging"));
         if (!packaging.isEmpty() && !packaging.equals("jar")) {
             values.put(new Key(CHECK_SCOPE, prefix + "packaging"), packaging);
         }
         addSection(values, CHECK_SCOPE, model, "modules", prefix);
+        if (prefix.isEmpty()) {
+            // Profile sections already participate in the dependency context comparison.
+            addSection(values, BUILD_CHANGE, model, "repositories", prefix);
+            addSection(values, BUILD_CHANGE, model, "pluginRepositories", prefix);
+        }
         Element properties = child(model, "properties");
         if (properties != null) {
             for (Element property : children(properties)) {
@@ -195,10 +205,10 @@ public final class BuildChanges {
         }
         Element build = child(model, "build");
         if (build != null) {
-            plugins(snapshot, child(build, "plugins"), prefix + "build/plugins/");
+            plugins(snapshot, child(build, "plugins"), prefix + "build/plugins/", true, managed);
             Element management = child(build, "pluginManagement");
             if (management != null) {
-                plugins(snapshot, child(management, "plugins"), prefix + "build/pluginManagement/");
+                plugins(snapshot, child(management, "plugins"), prefix + "build/pluginManagement/", false, Map.of());
             }
             addSection(values, BUILD_CHANGE, build, "extensions", prefix + "build/");
             for (String section : List.of("sourceDirectory", "testSourceDirectory", "resources", "testResources")) {
@@ -207,15 +217,15 @@ public final class BuildChanges {
         }
     }
 
-    private static void plugins(Snapshot snapshot, Element list, String prefix) {
+    private static void plugins(Snapshot snapshot, Element list, String prefix, boolean ordered, Map<String, Element> managed) {
         if (list == null) {
             return;
         }
         Map<Key, String> values = snapshot.fields();
+        List<OrderedItem> pluginOrder = new ArrayList<>();
         for (Element plugin : children(list)) {
             String artifact = content(child(plugin, "artifactId"));
-            String group = content(child(plugin, "groupId"));
-            String coordinate = (group.isEmpty() ? "org.apache.maven.plugins" : group) + ":" + artifact;
+            String coordinate = coordinate(plugin);
             String id = prefix + coordinate;
             Rule rule = artifact.equals(HARNESS) ? GATE_CHANGE : BUILD_CHANGE;
             for (String section : List.of("version", "extensions", "dependencies", "inherited")) {
@@ -224,12 +234,15 @@ public final class BuildChanges {
             values.put(new Key(rule, id), coordinate);
             configuration(values, rule, plugin, id + "/");
             Element executions = child(plugin, "executions");
+            Map<String, String> phases = managedPhases(managed.get(coordinate));
             if (executions != null) {
                 for (Element execution : children(executions)) {
                     String executionId = content(child(execution, "id"));
-                    String phase = content(child(execution, "phase"));
+                    Element phaseElement = child(execution, "phase");
+                    String phase = phaseElement == null ? phases.getOrDefault(effectiveId(executionId), "") : content(phaseElement);
                     snapshot.executionOrder().computeIfAbsent(new Key(rule, id + "/executions/order"),
-                            ignored -> new ArrayList<>()).add(new Execution(executionId, phase));
+                            ignored -> new ArrayList<>()).add(new OrderedItem(executionId, List.of(phase)));
+                    phases.put(effectiveId(executionId), phase);
                     String path = id + "/executions/" + executionId + "/";
                     for (String section : List.of("phase", "goals", "inherited")) {
                         addSection(values, rule, execution, section, path);
@@ -237,7 +250,44 @@ public final class BuildChanges {
                     configuration(values, rule, execution, path);
                 }
             }
+            if (ordered && !phases.isEmpty()) {
+                pluginOrder.add(new OrderedItem(coordinate, phases.values().stream().distinct().sorted().toList()));
+            }
         }
+        if (ordered) {
+            snapshot.executionOrder().put(new Key(BUILD_CHANGE, prefix + "order"), pluginOrder);
+        }
+    }
+
+    private static Map<String, Element> managedPlugins(Element build) {
+        Element plugins = child(child(build, "pluginManagement"), "plugins");
+        Map<String, Element> managed = new LinkedHashMap<>();
+        if (plugins != null) {
+            for (Element plugin : children(plugins)) {
+                managed.put(coordinate(plugin), plugin);
+            }
+        }
+        return managed;
+    }
+
+    private static Map<String, String> managedPhases(Element plugin) {
+        Element executions = child(plugin, "executions");
+        Map<String, String> phases = new LinkedHashMap<>();
+        if (executions != null) {
+            for (Element execution : children(executions)) {
+                phases.put(effectiveId(content(child(execution, "id"))), content(child(execution, "phase")));
+            }
+        }
+        return phases;
+    }
+
+    private static String effectiveId(String id) {
+        return id.isEmpty() ? "default" : id;
+    }
+
+    private static String coordinate(Element plugin) {
+        String group = content(child(plugin, "groupId"));
+        return (group.isEmpty() ? "org.apache.maven.plugins" : group) + ":" + content(child(plugin, "artifactId"));
     }
 
     private static void configuration(Map<Key, String> values, Rule rule, Element owner, String prefix) {

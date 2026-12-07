@@ -110,6 +110,59 @@ class BuildChangesTest {
         assertTrue(findings.getFirst().target().endsWith("/executions/order"));
     }
 
+    @Test
+    void detectsReorderingDifferentPluginsWhoseExecutionsShareAPhase() throws Exception {
+        String help = plugin("maven-help-plugin", "validate");
+        String resources = plugin("maven-resources-plugin", "validate");
+        String model = "<project xmlns=\"http://maven.apache.org/POM/4.0.0\"><build><plugins>%s</plugins></build></project>";
+        String before = model.formatted(help + resources);
+        String after = model.formatted(resources + help);
+        List<CheckResult.Finding> findings = BuildChanges.pomChanges("pom.xml", bytes(before), bytes(after))
+                .get(DependencyRules.BUILD_CHANGE);
+        assertEquals(List.of("build/plugins/order"), findings.stream().map(CheckResult.Finding::target).toList());
+        String differentPhase = plugin("maven-resources-plugin", "process-resources");
+        assertTrue(BuildChanges.pomChanges("pom.xml", bytes(model.formatted(help + differentPhase)),
+                bytes(model.formatted(differentPhase + help))).isEmpty());
+        String compiler = "<plugin><artifactId>maven-compiler-plugin</artifactId></plugin>";
+        String surefire = "<plugin><artifactId>maven-surefire-plugin</artifactId></plugin>";
+        assertTrue(BuildChanges.pomChanges("pom.xml", bytes(model.formatted(compiler + surefire)),
+                bytes(model.formatted(surefire + compiler))).isEmpty());
+    }
+
+    @Test
+    void detectsBuildRepositoryAndPluginRepositoryChangesIncludingReferencedProperties() throws Exception {
+        String before = pom("").replace("<build>", """
+                <properties><repo.url>https://repo.example.invalid/one</repo.url></properties>
+                <repositories><repository><id>main</id><url>${repo.url}</url></repository></repositories>
+                <pluginRepositories><pluginRepository><id>plugins</id><url>${repo.url}</url></pluginRepository></pluginRepositories>
+                <build>""");
+        String after = before.replace("/one", "/two");
+        List<CheckResult.Finding> findings = BuildChanges.pomChanges("pom.xml", bytes(before), bytes(after))
+                .get(DependencyRules.BUILD_CHANGE);
+        assertEquals(Set.of("repositories", "pluginRepositories"),
+                findings.stream().map(CheckResult.Finding::target).collect(Collectors.toSet()));
+    }
+
+    @Test
+    void detectsCrossPluginReorderingWhenSamePomManagementSuppliesTheExecutions() throws Exception {
+        String managed = "<pluginManagement><plugins>" + plugin("maven-compiler-plugin", "test")
+                + plugin("maven-surefire-plugin", "test") + "</plugins></pluginManagement>";
+        String compiler = "<plugin><artifactId>maven-compiler-plugin</artifactId></plugin>";
+        String surefire = "<plugin><artifactId>maven-surefire-plugin</artifactId></plugin>";
+        String model = "<project xmlns=\"http://maven.apache.org/POM/4.0.0\"><build>" + managed
+                + "<plugins>%s</plugins></build></project>";
+        List<CheckResult.Finding> findings = BuildChanges.pomChanges("pom.xml",
+                bytes(model.formatted(compiler + surefire)), bytes(model.formatted(surefire + compiler)))
+                .get(DependencyRules.BUILD_CHANGE);
+        assertEquals(List.of("build/plugins/order"), findings.stream().map(CheckResult.Finding::target).toList());
+    }
+
+    private static String plugin(String artifact, String phase) {
+        return "<plugin><artifactId>" + artifact + "</artifactId><executions><execution>"
+                + "<id>check</id><phase>" + phase + "</phase><goals><goal>help</goal></goals>"
+                + "</execution></executions></plugin>";
+    }
+
     private static byte[] bytes(String source) {
         return source.getBytes(StandardCharsets.UTF_8);
     }
