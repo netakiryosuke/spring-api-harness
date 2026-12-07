@@ -280,6 +280,40 @@ class TestingRulesTest {
     }
 
     @Test
+    void detectsDdlUsingInheritedAndLocallyOverriddenSqlStatementSeparators() throws IOException {
+        sqlAnnotations();
+        testSource("example/RepositoryTests.java", """
+                package example;
+                import org.springframework.boot.test.autoconfigure.data.jdbc.DataJdbcTest;
+                import org.springframework.test.context.jdbc.Sql;
+                import org.springframework.test.context.jdbc.SqlConfig;
+                @SqlConfig(separator="@@", commentPrefixes="##")
+                class FixtureConfig {}
+                @SqlConfig(separator="%%") interface SharedSql {}
+                @DataJdbcTest class RepositoryTests extends FixtureConfig {
+                    @Sql(statements="INSERT INTO events VALUES (1) @@ CREATE TABLE scratch (id INTEGER)")
+                    void inheritedSeparator() {}
+                    @Sql(statements="INSERT INTO events VALUES (1); ALTER TABLE events ADD COLUMN note VARCHAR",
+                            config=@SqlConfig(separator=";"))
+                    void localSeparator() {}
+                    @Sql(statements="INSERT INTO events VALUES ('@@ CREATE TABLE example') @@ ## ignore @@ DROP\\n"
+                            + "INSERT INTO events VALUES (2)")
+                    void textAndComment() {}
+                }
+                @DataJdbcTest class InterfaceTests implements SharedSql {
+                    @Sql(statements="INSERT INTO events VALUES (1) %% TRUNCATE TABLE events")
+                    void interfaceSeparator() {}
+                }
+                """);
+        CheckResult result = result(DATA_JDBC_SQL);
+        assertEquals(3, result.findings().size(), result.toString());
+        List<String> messages = result.findings().stream().map(CheckResult.Finding::message).toList();
+        assertTrue(messages.stream().anyMatch(message -> message.endsWith("CREATE")), result.toString());
+        assertTrue(messages.stream().anyMatch(message -> message.endsWith("ALTER")), result.toString());
+        assertTrue(messages.stream().anyMatch(message -> message.endsWith("TRUNCATE")), result.toString());
+    }
+
+    @Test
     void reportsMissingResourcesAndInlineDdlInComposedDataJdbcTests() throws IOException {
         sqlAnnotations();
         testSource("example/RepositoryTests.java", """
@@ -364,6 +398,19 @@ class TestingRulesTest {
                     @AliasFor("scripts") String[] value() default {};
                     @AliasFor("value") String[] scripts() default {};
                     String[] statements() default {};
+                    SqlConfig config() default @SqlConfig;
+                }
+                """);
+        testSource("org/springframework/test/context/jdbc/SqlConfig.java", """
+                package org.springframework.test.context.jdbc;
+                @java.lang.annotation.Inherited
+                @java.lang.annotation.Retention(java.lang.annotation.RetentionPolicy.RUNTIME)
+                public @interface SqlConfig {
+                    String separator() default "";
+                    String commentPrefix() default "";
+                    String[] commentPrefixes() default {};
+                    String blockCommentStartDelimiter() default "";
+                    String blockCommentEndDelimiter() default "";
                 }
                 """);
         testSource("org/springframework/test/context/jdbc/SqlGroup.java", """

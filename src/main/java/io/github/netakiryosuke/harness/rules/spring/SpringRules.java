@@ -11,6 +11,7 @@ import io.github.netakiryosuke.harness.rules.java.SourceScanner;
 
 import javax.lang.model.element.*;
 import javax.lang.model.type.DeclaredType;
+import javax.lang.model.type.ExecutableType;
 import javax.lang.model.type.TypeMirror;
 import javax.lang.model.util.ElementFilter;
 import java.io.IOException;
@@ -144,8 +145,16 @@ public final class SpringRules {
 
         @Override
         public Void visitClass(ClassTree node, Void unused) {
-            if (rule.equals(PROPERTIES) && currentElement() instanceof TypeElement type) {
-                checkProperties(node, type);
+            if (currentElement() instanceof TypeElement type) {
+                if (rule.equals(PROPERTIES)) {
+                    checkProperties(node, type);
+                }
+                if (httpRule() && annotated(type, CONTROLLER)) {
+                    ElementFilter.methodsIn(unit.elements().getAllMembers(type)).stream()
+                            .filter(method -> !method.getEnclosingElement().equals(type)
+                                    && !method.getModifiers().contains(Modifier.ABSTRACT))
+                            .forEach(method -> checkHttp(node, method, type));
+                }
             }
             return super.visitClass(node, unused);
         }
@@ -232,9 +241,8 @@ public final class SpringRules {
             if (rule.equals(ERRORS) && annotated(method, EXCEPTION_HANDLER)) {
                 checkErrorHandler(node, method, owner);
             }
-            if ((rule.equals(METHODS) || rule.equals(PATH) || rule.equals(DTO) || rule.equals(VALIDATION))
-                    && annotated(owner, CONTROLLER)) {
-                checkHttp(node, method, owner);
+            if (httpRule() && annotated(owner, CONTROLLER)) {
+                checkHttp(node, method, (TypeElement) owner);
             }
             return super.visitMethod(node, unused);
         }
@@ -317,11 +325,21 @@ public final class SpringRules {
                     .stream().anyMatch(argument -> containsType(argument, expected));
         }
 
-        private void checkHttp(MethodTree node, ExecutableElement method, Element owner) {
-            List<SpringAnnotations.Resolved> mappings = mappings(method);
+        private boolean httpRule() {
+            return rule.equals(METHODS) || rule.equals(PATH) || rule.equals(DTO) || rule.equals(VALIDATION);
+        }
+
+        private void checkHttp(Tree node, ExecutableElement method, TypeElement owner) {
+            List<TypeElement> hierarchy = SpringAnnotations.hierarchy(unit.types(), owner);
+            List<ExecutableElement> declarations = new ArrayList<>();
+            declarations.add(method);
+            hierarchy.stream().filter(type -> !type.equals(owner)).flatMap(type -> ElementFilter.methodsIn(type.getEnclosedElements()).stream())
+                    .filter(candidate -> unit.elements().overrides(method, candidate, owner)).forEach(declarations::add);
+            List<SpringAnnotations.Resolved> mappings = firstMappings(declarations);
             if (mappings.isEmpty()) {
                 return;
             }
+            ExecutableType signature = (ExecutableType) unit.types().asMemberOf((DeclaredType) owner.asType(), method);
             if (rule.equals(METHODS)) {
                 Set<String> verbs = new HashSet<>();
                 for (SpringAnnotations.Resolved mapping : mappings) {
@@ -335,42 +353,64 @@ public final class SpringRules {
                             .forEach(verbs::add);
                 }
                 if (verbs.size() == 1 && !verbs.contains(method.getSimpleName().toString())) {
-                    report(node, "HTTPメソッドと一致する名前は " + verbs.iterator().next() + " です");
+                    reportHttp(node, node, method, "HTTPメソッドと一致する名前は " + verbs.iterator().next() + " です");
                 }
             }
             if (rule.equals(PATH)) {
                 Pattern pattern = Pattern.compile(unit.inputs().settings().get("spring.pathPattern"));
                 List<String> suffixes = paths(mappings);
-                for (String prefix : paths(mappings(owner))) {
+                for (String prefix : paths(firstMappings(hierarchy))) {
                     for (String suffix : suffixes) {
                         String path = ("/" + prefix + "/" + suffix).replaceAll("/{2,}", "/");
                         if (path.length() > 1 && path.endsWith("/")) {
                             path = path.substring(0, path.length() - 1);
                         }
                         if (!path.contains("${") && !pattern.matcher(path).matches()) {
-                            report(node, "Mappingのパスが命名形式と一致しません: " + path);
+                            reportHttp(node, node, method, "Mappingのパスが命名形式と一致しません: " + path);
                         }
                     }
                 }
             }
-            if (rule.equals(DTO) && (annotated(owner, REST) || annotated(method, REST)
-                    || subtype(method.getReturnType(), "org.springframework.http.HttpEntity"))) {
-                checkDtos(node, method);
+            if (rule.equals(DTO) && (annotated(owner, REST) || declarations.stream().anyMatch(declaration -> annotated(declaration, REST))
+                    || subtype(signature.getReturnType(), "org.springframework.http.HttpEntity"))) {
+                checkDtos(node, method, declarations, signature);
             }
             if (rule.equals(VALIDATION)) {
                 for (int i = 0; i < method.getParameters().size(); i++) {
-                    VariableElement parameter = method.getParameters().get(i);
                     String idPattern = unit.inputs().settings().get("spring.pathVariablePattern");
-                    boolean hasConstraints = parameter.asType() instanceof DeclaredType declared
+                    List<VariableElement> contract = correspondingParameters(declarations, i);
+                    boolean hasConstraints = signature.getParameterTypes().get(i) instanceof DeclaredType declared
                             && constrained((TypeElement) declared.asElement(), new HashSet<>());
-                    if ((annotated(parameter, Set.of(WEB + "RequestBody")) && hasConstraints
-                            && !annotated(parameter, BODY_VALIDATION))
-                            || (idPattern != null && annotated(parameter, Set.of(WEB + "PathVariable"))
-                            && !pathVariableName(parameter).matches(idPattern))) {
-                        report(node.getParameters().get(i), "入力の検証またはパス変数の設定が規約に一致しません");
+                    Optional<VariableElement> pathVariable = contract.stream()
+                            .filter(candidate -> annotated(candidate, Set.of(WEB + "PathVariable"))).findFirst();
+                    if ((hasConstraints && contract.stream().anyMatch(candidate -> annotated(candidate, Set.of(WEB + "RequestBody")))
+                            && contract.stream().noneMatch(candidate -> annotated(candidate, BODY_VALIDATION)))
+                            || (idPattern != null && pathVariable.isPresent() && !pathVariableName(pathVariable.get()).matches(idPattern))) {
+                        reportHttpInput(node, method, i, "入力の検証またはパス変数の設定が規約に一致しません");
                     }
                 }
             }
+        }
+
+        private void reportHttp(Tree declaration, Tree site, ExecutableElement method, String message) {
+            report(site, declaration instanceof ClassTree ? method + ": " + message : message);
+        }
+
+        private void reportHttpInput(Tree declaration, ExecutableElement method, int index, String message) {
+            if (declaration instanceof MethodTree tree) {
+                report(tree.getParameters().get(index), message);
+            } else {
+                reportHttp(declaration, declaration, method,
+                        "引数 " + method.getParameters().get(index).getSimpleName() + ": " + message);
+            }
+        }
+
+        private List<SpringAnnotations.Resolved> firstMappings(Collection<? extends Element> declarations) {
+            return declarations.stream().map(this::mappings).filter(matches -> !matches.isEmpty()).findFirst().orElse(List.of());
+        }
+
+        private static List<VariableElement> correspondingParameters(List<ExecutableElement> declarations, int index) {
+            return declarations.stream().map(declaration -> (VariableElement) declaration.getParameters().get(index)).toList();
         }
 
         private List<SpringAnnotations.Resolved> mappings(Element element) {
@@ -408,14 +448,16 @@ public final class SpringRules {
                     .anyMatch(parent -> parent instanceof TypeElement ancestor && constrained(ancestor, visited));
         }
 
-        private void checkDtos(MethodTree node, ExecutableElement method) {
-            if (dedicatedDto(method.getReturnType())) {
-                report(node.getReturnType(), "RESTレスポンスに専用の型を使用しています");
+        private void checkDtos(Tree node, ExecutableElement method, List<ExecutableElement> declarations,
+                               ExecutableType signature) {
+            if (dedicatedDto(signature.getReturnType())) {
+                Tree site = node instanceof MethodTree tree ? tree.getReturnType() : node;
+                reportHttp(node, site, method, "RESTレスポンスに専用の型を使用しています");
             }
             for (int i = 0; i < method.getParameters().size(); i++) {
-                VariableElement parameter = method.getParameters().get(i);
-                if (annotated(parameter, Set.of(WEB + "RequestBody")) && dedicatedDto(parameter.asType())) {
-                    report(node.getParameters().get(i), "RESTリクエストボディに専用の型を使用しています");
+                if (dedicatedDto(signature.getParameterTypes().get(i)) && correspondingParameters(declarations, i).stream()
+                        .anyMatch(candidate -> annotated(candidate, Set.of(WEB + "RequestBody")))) {
+                    reportHttpInput(node, method, i, "RESTリクエストボディに専用の型を使用しています");
                 }
             }
         }
@@ -485,28 +527,36 @@ public final class SpringRules {
         }
 
         private boolean selfCall(MethodInvocationTree node, Element owner, ExecutableElement target) {
-            if (owner == null || !unit.types().isSubtype(unit.types().erasure(owner.asType()),
-                    unit.types().erasure(target.getEnclosingElement().asType()))) {
-                return false;
-            }
-            return node.getMethodSelect() instanceof IdentifierTree
+            return sameReceiverType(owner, target) && (node.getMethodSelect() instanceof IdentifierTree
                     || node.getMethodSelect() instanceof MemberSelectTree select
-                    && select.getExpression() instanceof IdentifierTree receiver
+                    && thisOrSuper(select.getExpression()));
+        }
+
+        private boolean sameReceiverType(Element owner, ExecutableElement target) {
+            return owner != null && unit.types().isSubtype(unit.types().erasure(owner.asType()),
+                    unit.types().erasure(target.getEnclosingElement().asType()));
+        }
+
+        private static boolean thisOrSuper(ExpressionTree expression) {
+            return expression instanceof IdentifierTree receiver
                     && (receiver.getName().contentEquals("this") || receiver.getName().contentEquals("super"));
         }
 
         private boolean writesIn(ExecutableElement method, Set<ExecutableElement> visited) {
             TreePath path = unit.trees().getPath(method);
-            if (path == null || !visited.add(method)) {
-                return false;
-            }
+            return path != null && visited.add(method) && writesIn(path, method.getEnclosingElement(), visited);
+        }
+
+        private boolean writesIn(TreePath path, Element owner, Set<ExecutableElement> visited) {
             boolean[] result = {false};
             new TreePathScanner<Void, Void>() {
                 @Override
                 public Void visitMethodInvocation(MethodInvocationTree call, Void unused) {
                     if (!result[0] && unit.trees().getElement(getCurrentPath()) instanceof ExecutableElement target) {
                         result[0] = writes(target, target.getSimpleName().toString())
-                                || selfCall(call, method.getEnclosingElement(), target) && writesIn(target, visited);
+                                || selfCall(call, owner, target) && writesIn(target, visited)
+                                || synchronousForEach(target) && callbackWrites(new TreePath(getCurrentPath(),
+                                        call.getArguments().getFirst()), owner, visited);
                     }
                     return result[0] ? null : super.visitMethodInvocation(call, unused);
                 }
@@ -522,6 +572,29 @@ public final class SpringRules {
                 }
             }.scan(path, null);
             return result[0];
+        }
+
+        private boolean synchronousForEach(ExecutableElement method) {
+            if (!method.getSimpleName().contentEquals("forEach") || method.getParameters().size() != 1) {
+                return false;
+            }
+            TypeMirror receiver = method.getEnclosingElement().asType();
+            String callbackType = unit.types().erasure(method.getParameters().getFirst().asType()).toString();
+            return callbackType.equals("java.util.function.Consumer") && subtype(receiver, "java.lang.Iterable")
+                    || callbackType.equals("java.util.function.BiConsumer") && subtype(receiver, "java.util.Map");
+        }
+
+        private boolean callbackWrites(TreePath path, Element owner, Set<ExecutableElement> visited) {
+            while (path.getLeaf() instanceof ParenthesizedTree parentheses) {
+                path = new TreePath(path, parentheses.getExpression());
+            }
+            if (path.getLeaf() instanceof LambdaExpressionTree lambda) {
+                return writesIn(new TreePath(path, lambda.getBody()), owner, visited);
+            }
+            return path.getLeaf() instanceof MemberReferenceTree reference
+                    && unit.trees().getElement(path) instanceof ExecutableElement target
+                    && (writes(target, target.getSimpleName().toString())
+                    || thisOrSuper(reference.getQualifierExpression()) && sameReceiverType(owner, target) && writesIn(target, visited));
         }
 
         private boolean writes(ExecutableElement method, String methodName) {

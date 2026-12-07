@@ -66,4 +66,8 @@ Java規約とレイヤー依存を検査する場合は、[READMEのプラグイ
 
 型解析では利用側のソースレベルとコンパイル用クラスパスを使用し、注釈プロセッサーは再実行しない。Lombokなどによるソース書き換えを再現できず型を解決できない場合はERRORとなる。テキストブロックは利用側のJava 15以上で判定する。テストセットはMavenのテストソースを検査する。 [規約を追加する手順](rule-design.md)
 
+`layered.application-contract` は、Application直下とその配下で、DTO用に設定したパッケージ、または `Dto`・`DTO`・`Command` で終わる型名を検査する。既定の専用パッケージは `application.dto` と `application.command`。宣言されたPortとその契約型は許容する。規約への違反は個別に申請できる。四層の存在確認は保留中。 [規約表](rules.md#layeredapplication-contract)・[保留項目](mvp.md#レビュー待ちと引き継ぎ)
+
+トランザクション境界の検査は、既知のDB書き込みに加えて、`Iterable.forEach` と `Map.forEach` に直接渡した同期処理も確認する。DTO・入力検査とRESTパスの検査は、Controllerの実装に対応するインターフェースのMappingも参照する。JPA Enumの検査では、`@MappedSuperclass` のアクセス方式をソース上のマッピング注釈から判定できる場合にその永続化属性も確認する。
+
 プロキシ検査は、静的に確認できる `application` の設定と型に付いた `@Proxyable` を読み、Spring Bootの既定はクラスベースとして扱う。外部設定やBeanファクトリーで方式を指定するプロジェクトは、必要に応じて `spring.proxyTargetClass` にその実効値を設定する。プレースホルダーなどで方式を確定できない場合も、自己呼び出しと、どちらの方式でもAdviceを適用できない宣言は検査する。 [Spring Bootのプロキシ方式](https://docs.spring.io/spring-boot/reference/features/aop.html)・[Springのプロキシ機構](https://docs.spring.io/spring-framework/reference/core/aop/proxying.html)

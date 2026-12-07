@@ -8,7 +8,9 @@ import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.element.VariableElement;
 import javax.lang.model.type.DeclaredType;
+import javax.lang.model.type.TypeMirror;
 import javax.lang.model.util.Elements;
+import javax.lang.model.util.Types;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -34,6 +36,27 @@ public final class SpringAnnotations {
     }
 
     private record Attribute(String annotation, String name) {}
+
+    /** Spring checks the concrete type before searching its interfaces and superclass. */
+    public static List<TypeElement> hierarchy(Types types, TypeElement root) {
+        Set<TypeElement> hierarchy = new LinkedHashSet<>();
+        collectTypes(types, root, hierarchy);
+        return List.copyOf(hierarchy);
+    }
+
+    private static void collectTypes(Types types, TypeElement type, Set<TypeElement> hierarchy) {
+        if (!hierarchy.add(type)) {
+            return;
+        }
+        for (TypeMirror parent : type.getInterfaces()) {
+            if (types.asElement(parent) instanceof TypeElement ancestor) {
+                collectTypes(types, ancestor, hierarchy);
+            }
+        }
+        if (types.asElement(type.getSuperclass()) instanceof TypeElement parent) {
+            collectTypes(types, parent, hierarchy);
+        }
+    }
 
     public static List<Resolved> find(Elements elements, AnnotationMirror root, Set<String> names) {
         List<Resolved> found = new ArrayList<>();

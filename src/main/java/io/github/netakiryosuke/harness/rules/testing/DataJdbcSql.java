@@ -12,6 +12,7 @@ import io.github.netakiryosuke.harness.rules.spring.SpringAnnotations;
 import javax.lang.model.element.AnnotationMirror;
 import javax.lang.model.element.Element;
 import javax.lang.model.element.TypeElement;
+import javax.lang.model.element.VariableElement;
 import java.io.File;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -21,9 +22,8 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
-import java.util.Locale;
+import java.util.Optional;
 import java.util.Set;
-import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /** 宣言された初期化SQLを、データベースへ接続せずに確認する。 */
@@ -35,13 +35,9 @@ final class DataJdbcSql extends TreePathScanner<Void, Void> {
             "org.springframework.boot.data.jdbc.test.autoconfigure.DataJdbcTest");
     private static final String SQL = "org.springframework.test.context.jdbc.Sql";
     private static final String SQL_GROUP = "org.springframework.test.context.jdbc.SqlGroup";
+    private static final String SQL_CONFIG = "org.springframework.test.context.jdbc.SqlConfig";
+    private static final String NESTED_CONFIG = "org.springframework.test.context.NestedTestConfiguration";
     private static final String CLASSPATH = "classpath:";
-    private static final Set<String> DDL = Set.of("CREATE", "ALTER", "DROP", "RENAME", "COMMENT", "TRUNCATE");
-    // リテラルとコメントをまとめて読むことで、内部のセミコロンを文の区切りから除く。
-    private static final Pattern SQL_TOKEN = Pattern.compile(
-            "(?s)--[^\\r\\n]*|/\\*.*?(?:\\*/|\\z)"
-                    + "|'(?:''|\\\\.|[^'\\\\])*+(?:'|\\z)|\"(?:\"\"|\\\\.|[^\"\\\\])*+(?:\"|\\z)"
-                    + "|;|\\s++|\\w++|.");
 
     private final Rule rule;
     private final JavaAnalysis.Unit unit;
@@ -104,7 +100,7 @@ final class DataJdbcSql extends TreePathScanner<Void, Void> {
                 for (int index = 0; index < sql.size(); index++) {
                     String label = sql.size() == 1 ? "@Sql" : "@Sql(" + (index + 1) + ")";
                     foundSql = true;
-                    inspectSql(sql.get(index), site, ownerPackage, defaultScript, label);
+                    inspectSql(sql.get(index), owner, site, ownerPackage, defaultScript, label);
                 }
             } catch (IOException failure) {
                 throw new UncheckedIOException(failure);
@@ -126,7 +122,8 @@ final class DataJdbcSql extends TreePathScanner<Void, Void> {
         }
     }
 
-    private void inspectSql(SpringAnnotations.Resolved annotation, Tree site, String ownerPackage, String defaultScript, String label)
+    private void inspectSql(SpringAnnotations.Resolved annotation, TypeElement owner, Tree site,
+                            String ownerPackage, String defaultScript, String label)
             throws IOException {
         List<Object> scripts = annotation.values("scripts");
         if (scripts.isEmpty()) {
@@ -140,14 +137,45 @@ final class DataJdbcSql extends TreePathScanner<Void, Void> {
             requireResource((String) scripts.get(index), site, ownerPackage,
                     label + "の" + (index + 1) + "件目のスクリプト");
         }
+        TestSqlSyntax syntax = statements.isEmpty() ? TestSqlSyntax.DEFAULT : syntax(owner, annotation);
         for (int index = 0; index < statements.size(); index++) {
             String sql = (String) statements.get(index);
-            String command = ddlCommand(sql);
+            String command = syntax.ddlCommand(sql);
             if (command != null) {
                 findings.add(unit.finding(rule, site,
                         label + "のstatementsの" + (index + 1) + "件目にDDLが直接書かれています: " + command));
             }
         }
+    }
+
+    private TestSqlSyntax syntax(TypeElement owner, SpringAnnotations.Resolved sql) {
+        TestSqlSyntax global = globalSyntax(owner);
+        return sql.values("config").stream()
+                .filter(AnnotationMirror.class::isInstance).map(AnnotationMirror.class::cast)
+                .flatMap(annotation -> SpringAnnotations.find(unit.elements(), annotation, Set.of(SQL_CONFIG)).stream())
+                .findFirst().map(global::with).orElse(global);
+    }
+
+    private TestSqlSyntax globalSyntax(TypeElement owner) {
+        for (Element current = owner; current instanceof TypeElement type; current = current.getEnclosingElement()) {
+            List<TypeElement> hierarchy = SpringAnnotations.hierarchy(unit.types(), type);
+            Optional<SpringAnnotations.Resolved> config = typeAnnotation(hierarchy, SQL_CONFIG);
+            if (config.isPresent()) {
+                return TestSqlSyntax.DEFAULT.with(config.get());
+            }
+            boolean overrides = typeAnnotation(hierarchy, NESTED_CONFIG).stream().flatMap(annotation -> annotation.values("value").stream())
+                    .anyMatch(value -> value instanceof VariableElement constant
+                            && constant.getSimpleName().contentEquals("OVERRIDE"));
+            if (overrides) {
+                break;
+            }
+        }
+        return TestSqlSyntax.DEFAULT;
+    }
+
+    private Optional<SpringAnnotations.Resolved> typeAnnotation(List<TypeElement> hierarchy, String name) {
+        return hierarchy.stream().flatMap(type -> type.getAnnotationMirrors().stream())
+                .flatMap(annotation -> SpringAnnotations.find(unit.elements(), annotation, Set.of(name)).stream()).findFirst();
     }
 
     private void requireResource(String script, Tree site, String ownerPackage, String reference) throws IOException {
@@ -173,19 +201,4 @@ final class DataJdbcSql extends TreePathScanner<Void, Void> {
         findings.add(unit.finding(rule, site, reference + "が参照するリソースがありません: " + script));
     }
 
-    private static String ddlCommand(String sql) {
-        boolean atStart = true;
-        Matcher tokens = SQL_TOKEN.matcher(sql);
-        while (tokens.find()) {
-            String token = tokens.group();
-            if (token.isBlank() || token.startsWith("--") || token.startsWith("/*")) {
-                continue;
-            }
-            if (atStart && DDL.contains(token.toUpperCase(Locale.ROOT))) {
-                return token;
-            }
-            atStart = token.equals(";");
-        }
-        return null;
-    }
 }

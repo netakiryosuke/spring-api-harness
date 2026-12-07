@@ -34,7 +34,9 @@ jdbcClient.sql("""
         """).param("id", id);
 ```
 
-結果は `target/spring-api-harness/java-sql.sarif`。文字列・テキストブロックや定数参照、初期化後に再代入しないローカル変数を扱う。エスケープや定数参照でSQLとJavaの行が1対1にならない場合は、Javaの引数・属性の行とSQL内の位置を報告する。対象APIに実行時に組み立てたSQLが渡る場合や、Javaの型解決・SQLの構文解析ができない場合はERROR。対応APIの直接呼び出し・アノテーションがないモジュールはSKIPPED。アノテーションプロセッサーは起動しない。Lombokなどの生成メンバーや特殊なコンパイルオプションを必要とし、ソースの型を再解決できないプロジェクトはERRORを返す。DB接続やアプリの実行は不要。JPQLの検証や実行時SQLの収集は行わない。[統合試験のJavaコード](../scripts/fixtures/java-sql/Queries.java)
+結果は `target/spring-api-harness/java-sql.sarif`。文字列・テキストブロックや定数参照、初期化後に再代入しないローカル変数を扱う。文字列連結に含まれる数値の加算は、Javaの数値昇格に従って評価する。エスケープや定数参照でSQLとJavaの行が1対1にならない場合は、Javaの引数・属性の行とSQL内の位置を報告する。対象APIに実行時に組み立てたSQLが渡る場合や、Javaの型解決・SQLの構文解析ができない場合はERROR。対応APIの直接呼び出し・アノテーションがないモジュールはSKIPPED。アノテーションプロセッサーは起動しない。Lombokなどの生成メンバーや特殊なコンパイルオプションを必要とし、ソースの型を再解決できないプロジェクトはERRORを返す。DB接続やアプリの実行は不要。JPQLの検証や実行時SQLの収集は行わない。[統合試験のJavaコード](../scripts/fixtures/java-sql/Queries.java)
+
+`testing.data-jdbc-sql` を選ぶと、`@DataJdbcTest` の `@Sql` に直接書いたSQLも確認する。文区切りとコメントの判定には `@SqlConfig` の設定を使う。テスト型・基底型・インターフェースで指定した設定に対して、個別の `@Sql(config = …)` で指定した属性を優先する。 [SpringのSQL設定](https://docs.spring.io/spring-framework/docs/current/javadoc-api/org/springframework/test/context/jdbc/SqlConfig.html)
 
 ## CP01とAL06をレビューする
 

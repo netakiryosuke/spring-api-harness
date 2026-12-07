@@ -387,6 +387,37 @@ class RuleSetChecksTest {
     }
 
     @Test
+    void springFollowsOnlyKnownSynchronousCallbacksForDatabaseWrites() throws Exception {
+        List<Path> sources = List.of(
+                annotation("org.springframework.stereotype.Component", ""),
+                annotation("org.springframework.transaction.annotation.Transactional", ""),
+                file("example/domain/repository/Repo.java",
+                        "package example.domain.repository; public interface Repo { void save(String value); }"),
+                file("example/application/Service.java", """
+                        package example.application;
+                        import java.util.*;
+                        import java.util.concurrent.CompletableFuture;
+                        import org.springframework.stereotype.Component;
+                        import org.springframework.transaction.annotation.Transactional;
+                        @Component class Service {
+                            example.domain.repository.Repo repo;
+                            public void byReference(List<String> items) { items.forEach(repo::save); }
+                            public void byLambda(List<String> items) { items.forEach(item -> repo.save(item)); }
+                            public void byMap(Map<String, String> items) { items.forEach((key, value) -> repo.save(value)); }
+                            public void byHelper(List<String> items) { items.forEach(this::saveItem); }
+                            @Transactional public void guarded(List<String> items) { items.forEach(repo::save); }
+                            public void deferred(String item) { CompletableFuture.runAsync(() -> repo.save(item)); }
+                            private void saveItem(String item) { repo.save(item); }
+                        }
+                        """));
+        CheckResult result = run(SpringRules.SET, sources, Map.of(), List.of()).get("spring.transaction-boundary");
+        assertEquals(4, result.findings().size(), result.toString());
+        for (String name : List.of("byReference", "byLambda", "byMap", "byHelper")) {
+            assertTrue(result.findings().stream().anyMatch(finding -> finding.target().contains(name)), result.toString());
+        }
+    }
+
+    @Test
     void springBootClassProxyAndJdkProxyCheckFinalMethodsAgainstTheActualInterfaceSignature() throws Exception {
         List<Path> sources = List.of(
                 file("org/springframework/boot/SpringApplication.java",
@@ -503,6 +534,68 @@ class RuleSetChecksTest {
         assertEquals(2, messages.size(), result.toString());
         assertTrue(messages.stream().anyMatch(message -> message.endsWith("/Bad/orders")), result.toString());
         assertTrue(messages.stream().anyMatch(message -> message.endsWith("/clean/BadMethod")), result.toString());
+    }
+
+    @Test
+    void springUsesControllerInterfaceMappingsForMatchingOverridesOnly() throws Exception {
+        List<Path> sources = List.of(
+                annotation("org.springframework.web.bind.annotation.RestController", ""),
+                annotation("org.springframework.web.bind.annotation.GetMapping", "String[] value() default {};"),
+                annotation("org.springframework.web.bind.annotation.RequestMapping", "String[] value() default {};"),
+                file("example/presentation/Controllers.java", """
+                        package example.presentation;
+                        import org.springframework.web.bind.annotation.*;
+                        @RequestMapping("/Orders") interface Orders<T> {
+                            @GetMapping("/list") void list(T input);
+                        }
+                        @RestController class OrdersController implements Orders<Integer> {
+                            public void list(Integer input) {}
+                            public void list(String other) {}
+                        }
+                        @RequestMapping("/Ignored") interface Other {
+                            @GetMapping("/Ignored") void get();
+                        }
+                        @RestController @RequestMapping("/orders") class DirectController implements Other {
+                            @GetMapping("/safe") public void get() {}
+                        }
+                        @RequestMapping("/Legacy") interface Defaults {
+                            @GetMapping("/health") default String health() { return "ok"; }
+                        }
+                        @RestController class DefaultController implements Defaults {}
+                        """));
+        Map<String, CheckResult> results = run(SpringRules.SET, sources, Map.of("spring.pathPattern", "/[a-z/]+"), List.of());
+        CheckResult paths = results.get("spring.rest-path");
+        assertEquals(2, paths.findings().size(), paths.toString());
+        for (String path : List.of("/Orders/list", "/Legacy/health")) {
+            assertTrue(paths.findings().stream().anyMatch(finding -> finding.message().endsWith(path)), paths.toString());
+        }
+        CheckResult methods = results.get("spring.http-method-name");
+        assertEquals(2, methods.findings().size(), methods.toString());
+        assertTrue(methods.findings().stream().anyMatch(finding -> finding.target().contains("list(java.lang.Integer)")), methods.toString());
+        assertTrue(methods.findings().stream().anyMatch(finding -> finding.message().startsWith("health():")), methods.toString());
+    }
+
+    @Test
+    void springKeepsSeparateFindingsForParametersOnAnInheritedHandler() throws Exception {
+        List<Path> sources = List.of(
+                annotation("org.springframework.web.bind.annotation.RestController", ""),
+                annotation("org.springframework.web.bind.annotation.GetMapping", "String[] value() default {};"),
+                annotation("org.springframework.web.bind.annotation.PathVariable", "String value();"),
+                file("example/presentation/Controller.java", """
+                        package example.presentation;
+                        import org.springframework.web.bind.annotation.*;
+                        interface Api {
+                            @GetMapping("/orders/{customer}/{order}")
+                            default String get(@PathVariable("customer") String customer, @PathVariable("order") String order) {
+                                return customer + order;
+                            }
+                        }
+                        @RestController class Controller implements Api {}
+                        """));
+        CheckResult result = run(SpringRules.SET, sources, Map.of("spring.pathVariablePattern", ".*Id"), List.of())
+                .get("spring.rest-input");
+        assertEquals(2, result.findings().size(), result.toString());
+        assertEquals(2, result.findings().stream().map(CheckResult.Finding::fingerprint).distinct().count());
     }
 
     @Test
