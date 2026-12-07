@@ -299,7 +299,7 @@ public final class DomainRules {
                 return technical(wildcard.getExtendsBound()) || technical(wildcard.getSuperBound());
             }
             return type instanceof DeclaredType declared && (physicalDependency(type)
-                    || in(pkg(declared.asElement()), "org.springframework.http,org.springframework.web,java.net.http,"
+                    || in(pkg(declared.asElement()), "org.springframework.http,org.springframework.web,java.net.http,java.sql,javax.sql,"
                     + "org.springframework.data.jpa,jakarta.persistence,javax.persistence")
                     && !annotated(declared.asElement(), JPA_ENTITY)
                     || declared.getTypeArguments().stream().anyMatch(this::technical));

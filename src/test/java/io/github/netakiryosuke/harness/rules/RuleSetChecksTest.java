@@ -162,6 +162,77 @@ class RuleSetChecksTest {
     }
 
     @Test
+    void dddRejectsJdbcTypesInBusinessContracts() throws Exception {
+        List<Path> sources = List.of(
+                file("example/application/port/Storage.java", """
+                        package example.application.port;
+                        interface Storage {
+                            java.sql.Connection connection();
+                            void configure(java.util.Optional<? extends javax.sql.DataSource> source);
+                            java.time.Instant recordedAt();
+                        }
+                        """),
+                file("example/domain/repository/Users.java", """
+                        package example.domain.repository;
+                        interface Users {
+                            javax.sql.DataSource[] sources();
+                        }
+                        """));
+        CheckResult result = run(DomainRules.SET, sources, Map.of(), List.of()).get("ddd.independent-contract");
+        assertEquals(3, result.findings().size(), result.toString());
+        assertTrue(result.findings().stream().noneMatch(finding -> finding.target().contains("recordedAt")), result.toString());
+    }
+
+    @Test
+    void dddAllowsDerivedDeletionCollectionsAndPrivateInheritedProperties() throws Exception {
+        List<Path> sources = List.of(
+                file("org/springframework/data/repository/Repository.java", """
+                        package org.springframework.data.repository;
+                        public interface Repository<T, ID> {}
+                        """),
+                annotation("org.springframework.data.repository.RepositoryDefinition",
+                        "Class<?> domainClass(); Class<?> idClass();"),
+                file("example/domain/entity/User.java", """
+                        package example.domain.entity;
+                        class BaseUser { private String label; }
+                        public class User extends BaseUser { private String lastname; }
+                        """),
+                file("example/domain/entity/OtherUser.java", "package example.domain.entity; public class OtherUser {}"),
+                file("example/infrastructure/SpringUsers.java", """
+                        package example.infrastructure;
+                        import java.util.List;
+                        import example.domain.entity.User;
+                        import org.springframework.data.repository.Repository;
+                        interface SpringUsers extends Repository<User, Long> {
+                            List<User> removeByLastname(String value);
+                            List<User> findByLabel(String value);
+                            long deleteByLabel(String value);
+                            List<String> removeByLabel(String value);
+                            List<User> findByUnknown(String value);
+                        }
+                        """),
+                file("example/domain/repository/Users.java", """
+                        package example.domain.repository;
+                        import java.util.List;
+                        import example.domain.entity.User;
+                        import example.domain.entity.OtherUser;
+                        import org.springframework.data.repository.RepositoryDefinition;
+                        interface Users { List<User> removeByLastname(String value); }
+                        @RepositoryDefinition(domainClass=User.class, idClass=Long.class)
+                        interface DefinedUsers {
+                            List<User> removeByLastname(String value);
+                            List<OtherUser> removeByLabel(String value);
+                        }
+                        """));
+        CheckResult result = run(DomainRules.SET, sources, Map.of(), List.of()).get("ddd.repository-signature");
+        List<String> targets = result.findings().stream().map(CheckResult.Finding::target).toList();
+        assertEquals(3, targets.size(), result.toString());
+        assertTrue(targets.stream().anyMatch(target -> target.contains("SpringUsers#removeByLabel(")), result.toString());
+        assertTrue(targets.stream().anyMatch(target -> target.contains("DefinedUsers#removeByLabel(")), result.toString());
+        assertTrue(targets.stream().anyMatch(target -> target.contains("findByUnknown(")), result.toString());
+    }
+
+    @Test
     void dddChecksEnumPersistenceAndAllowsClassesForMappedSuperclasses() throws Exception {
         List<Path> sources = List.of(
                 annotation("jakarta.persistence.Entity", ""),
