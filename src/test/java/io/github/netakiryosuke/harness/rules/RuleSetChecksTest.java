@@ -217,6 +217,45 @@ class RuleSetChecksTest {
     }
 
     @Test
+    void layeredFindsApplicationDtosAndCommandsOutsideDedicatedPackages() throws Exception {
+        List<Path> sources = List.of(
+                file("example/application/CreateOrderCommand.java", """
+                        package example.application;
+                        record CreateOrderCommand() {}
+                        record OrderDto() {}
+                        class OrderDTO {}
+                        class CommandHandler {}
+                        class DtoMapper {}
+                        """),
+                file("example/application/usecase/ShipOrderCommand.java",
+                        "package example.application.usecase; record ShipOrderCommand() {}"),
+                file("example/application/payload/Payload.java", """
+                        package example.application.payload;
+                        record Payload() {}
+                        record PayloadDto() {}
+                        """),
+                file("example/application/port/contract/PortCommand.java",
+                        "package example.application.port.contract; record PortCommand() {}"),
+                file("example/application/integration/PortDto.java",
+                        "package example.application.integration; record PortDto() {}"),
+                file("example/domain/DomainDto.java", "package example.domain; record DomainDto() {}"),
+                file("example/presentation/ApiDto.java", "package example.presentation; record ApiDto() {}"));
+        List<String> arguments = new ArrayList<>(List.of("-d", base.resolve("classes").toString()));
+        sources.stream().map(Path::toString).forEach(arguments::add);
+        assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, null, null, arguments.toArray(String[]::new)));
+        CheckResult result = run(LayeredRules.SET, sources, Map.of(
+                "ddd.portContracts", "example.application.integration",
+                "layered.applicationDtoPackages", "example.application.payload"), List.of()).get("layered.application-contract");
+        assertEquals("FAIL", result.status(), result.toString());
+        assertEquals(6, result.findings().size(), result.toString());
+        Set<String> names = result.findings().stream().map(CheckResult.Finding::message).collect(Collectors.toSet());
+        for (String name : List.of("CreateOrderCommand", "OrderDto", "OrderDTO", "ShipOrderCommand", "Payload", "PayloadDto")) {
+            assertTrue(names.stream().anyMatch(message -> message.endsWith("." + name)), names.toString());
+        }
+        assertTrue(result.rule().waivable());
+    }
+
+    @Test
     void springDistinguishesPublicUseCasesFromPrivateHelpersAndExternalPorts() throws Exception {
         List<Path> sources = List.of(
                 annotation("org.springframework.stereotype.Component", ""),

@@ -34,6 +34,7 @@ public final class LayeredRules {
     private static final String NAME = "layered";
     /** domainからの参照を検査する、アプリケーションのベースパッケージ直下の層。 */
     private static final List<String> FORBIDDEN_TARGET_LAYERS = List.of("application", "infrastructure", "presentation");
+    private static final List<String> DTO_SUFFIXES = List.of("Dto", "DTO", "Command");
 
     private static final List<DependencyCheck> CHECKS = List.of(new DependencyCheck(
             new Rule(NAME, "layered.domain-dependency", "ArchUnit", false, 1,
@@ -51,7 +52,8 @@ public final class LayeredRules {
             check("domain-technology", "DomainからWeb・SQL・ファイルI/O・通信に依存しない",
                     "処理をInfrastructure等へ移してください。", LayeredRules::checkTechnology),
             check("application-contract", "ApplicationのHTTP型と独自DTO・Commandを禁止する",
-                    "Domain型または正式に定義したPortの契約を使ってください。", LayeredRules::checkApplicationContract));
+                    "Domain型または正式に定義したPortの契約を使ってください。専用パッケージと、Dto・DTO・Commandで終わる型名を検査します。",
+                    LayeredRules::checkApplicationContract));
 
     private static DependencyCheck check(String id, String description, String guidance,
                                          BiFunction<Rule, CompiledSources, CheckResult> evaluation) {
@@ -198,7 +200,7 @@ public final class LayeredRules {
                 .anyMatch(pkg -> belongs(edge.getTargetClass().getPackageName(), pkg))));
     }
 
-    /** Applicationの契約にHTTPの型や独自のDTOを導入する場合は個別に承認する。 */
+    /** 専用パッケージへの配置と命名から、個別承認が必要なApplicationの独自契約を特定する。 */
     private static CheckResult checkApplicationContract(Rule rule, CompiledSources input) {
         List<String> ports = input.portPackages();
         List<String> dtoPackages = input.packages("layered.applicationDtoPackages",
@@ -209,7 +211,8 @@ public final class LayeredRules {
         List<CheckResult.Finding> findings = new ArrayList<>(edges.findings());
         for (JavaClass type : input.classes()) {
             if (input.in(type, "application") && ports.stream().noneMatch(pkg -> belongs(type.getPackageName(), pkg))
-                    && dtoPackages.stream().anyMatch(pkg -> belongs(type.getPackageName(), pkg))) {
+                    && (dtoPackages.stream().anyMatch(pkg -> belongs(type.getPackageName(), pkg))
+                    || !type.isInterface() && !type.isEnum() && DTO_SUFFIXES.stream().anyMatch(type.getSimpleName()::endsWith))) {
                 findings.add(finding(rule, input, type.getSourceCodeLocation(), type, type.getName()));
             }
         }

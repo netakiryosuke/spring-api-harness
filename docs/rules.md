@@ -322,7 +322,7 @@ Optionalを戻り値で使い、mapやorElseThrowなどで値を処理してく�
 
 ApplicationのHTTP型と独自DTO・Commandを禁止する。
 
-Domain型または正式に定義したPortの契約を使ってください。
+Domain型または正式に定義したPortの契約を使ってください。専用パッケージと、Dto・DTO・Commandで終わる型名を検査します。
 
 - 規約セット `layered`
 - 検証ツール ArchUnit
