@@ -7,10 +7,12 @@ import com.sun.source.util.TreePathScanner;
 import io.github.netakiryosuke.harness.rules.CheckResult;
 import io.github.netakiryosuke.harness.rules.Rule;
 import io.github.netakiryosuke.harness.rules.java.JavaAnalysis;
+import io.github.netakiryosuke.harness.rules.java.SourceScanner;
 import io.github.netakiryosuke.harness.rules.spring.SpringAnnotations;
 
 import javax.lang.model.element.AnnotationMirror;
 import javax.lang.model.element.Element;
+import javax.lang.model.element.Modifier;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.element.VariableElement;
 import java.io.File;
@@ -21,6 +23,7 @@ import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -68,8 +71,14 @@ final class DataJdbcSql extends TreePathScanner<Void, Void> {
     @Override
     public Void visitClass(ClassTree tree, Void unused) {
         if (tree.getKind() != Tree.Kind.ANNOTATION_TYPE
-                && unit.trees().getElement(getCurrentPath()) instanceof TypeElement type && isDataJdbcTest(type)) {
-            inspectDeclaration(type, type, tree, "");
+                && unit.trees().getElement(getCurrentPath()) instanceof TypeElement type
+                && !type.getModifiers().contains(Modifier.ABSTRACT) && isDataJdbcTest(type)) {
+            Set<String> seen = new HashSet<>();
+            // Spring uses Java's @Inherited lookup for the repeatable SQL annotations.
+            for (Element current = type; current instanceof TypeElement declaration;
+                    current = unit.types().asElement(declaration.getSuperclass())) {
+                inspectDeclaration(declaration, type, tree, "", seen);
+            }
         }
         return super.visitClass(tree, unused);
     }
@@ -78,7 +87,7 @@ final class DataJdbcSql extends TreePathScanner<Void, Void> {
     public Void visitMethod(MethodTree tree, Void unused) {
         Element method = unit.trees().getElement(getCurrentPath());
         if (method != null && method.getEnclosingElement() instanceof TypeElement type && isDataJdbcTest(type)) {
-            inspectDeclaration(method, type, tree, "." + tree.getName());
+            inspectDeclaration(method, type, tree, "." + tree.getName(), new HashSet<>());
         }
         return super.visitMethod(tree, unused);
     }
@@ -87,11 +96,18 @@ final class DataJdbcSql extends TreePathScanner<Void, Void> {
         return TestingRules.matchesAnnotation(unit.elements().getAllAnnotationMirrors(type), DATA_JDBC_TEST);
     }
 
-    private void inspectDeclaration(Element declaration, TypeElement owner, Tree tree, String method) {
+    private void inspectDeclaration(Element declaration, TypeElement owner, Tree tree, String method, Set<String> seen) {
+        boolean inherited = declaration instanceof TypeElement && !declaration.equals(owner);
         String defaultScript = unit.elements().getBinaryName(owner).toString().replace('.', '/') + method + ".sql";
         String ownerPackage = unit.elements().getPackageOf(owner).getQualifiedName().toString().replace('.', '/');
+        int annotationIndex = 0;
         for (AnnotationMirror annotation : declaration.getAnnotationMirrors()) {
-            Tree annotationTree = unit.trees().getTree(declaration, annotation);
+            annotationIndex++;
+            if (inherited && !inheritable(annotation) || !seen.add(SourceScanner.annotationName(annotation))) {
+                continue;
+            }
+            // Spring resolves inherited fixtures against the executing test class, which owns this diagnostic.
+            Tree annotationTree = inherited ? null : unit.trees().getTree(declaration, annotation);
             Tree site = annotationTree != null && unit.trees().getSourcePositions().getStartPosition(unit.tree(), annotationTree) >= 0
                     ? annotationTree : tree;
             try {
@@ -99,13 +115,21 @@ final class DataJdbcSql extends TreePathScanner<Void, Void> {
                 collectSql(annotation, sql);
                 for (int index = 0; index < sql.size(); index++) {
                     String label = sql.size() == 1 ? "@Sql" : "@Sql(" + (index + 1) + ")";
+                    if (inherited) {
+                        label += " (継承元 " + declaration + " の注釈 " + annotationIndex + ")";
+                    }
                     foundSql = true;
-                    inspectSql(sql.get(index), owner, site, ownerPackage, defaultScript, label);
+                    inspectSql(sql.get(index), owner, site, ownerPackage, defaultScript, label, inherited);
                 }
             } catch (IOException failure) {
                 throw new UncheckedIOException(failure);
             }
         }
+    }
+
+    private static boolean inheritable(AnnotationMirror annotation) {
+        return annotation.getAnnotationType().asElement().getAnnotationMirrors().stream()
+                .anyMatch(meta -> SourceScanner.annotationName(meta).equals("java.lang.annotation.Inherited"));
     }
 
     private void collectSql(AnnotationMirror annotation, List<SpringAnnotations.Resolved> sql) {
@@ -123,7 +147,7 @@ final class DataJdbcSql extends TreePathScanner<Void, Void> {
     }
 
     private void inspectSql(SpringAnnotations.Resolved annotation, TypeElement owner, Tree site,
-                            String ownerPackage, String defaultScript, String label)
+                            String ownerPackage, String defaultScript, String label, boolean inherited)
             throws IOException {
         List<Object> scripts = annotation.values("scripts");
         if (scripts.isEmpty()) {
@@ -142,8 +166,13 @@ final class DataJdbcSql extends TreePathScanner<Void, Void> {
             String sql = (String) statements.get(index);
             String command = syntax.ddlCommand(sql);
             if (command != null) {
-                findings.add(unit.finding(rule, site,
-                        label + "のstatementsの" + (index + 1) + "件目にDDLが直接書かれています: " + command));
+                CheckResult.Finding finding = unit.finding(rule, site,
+                        label + "のstatementsの" + (index + 1) + "件目にDDLが直接書かれています: " + command);
+                if (inherited && finding.fingerprint() != null) {
+                    finding = finding.identifiedBy(finding.target(), rule.fingerprint(finding.fingerprint(),
+                            sql, syntax.toString(), annotation.values("executionPhase").toString()));
+                }
+                findings.add(finding);
             }
         }
     }

@@ -15,6 +15,7 @@ import java.util.Set;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -314,6 +315,88 @@ class TestingRulesTest {
     }
 
     @Test
+    void evaluatesInheritedSqlAgainstTheConcreteTestPackageAndDefaultScript() throws IOException {
+        sqlAnnotations();
+        testSource("shared/BaseFixtures.java", """
+                package shared;
+                import org.springframework.test.context.jdbc.Sql;
+                @Sql("seed.sql")
+                @Sql("/missing.sql")
+                @Sql(statements="CREATE TABLE scratch (id INTEGER)")
+                public abstract class BaseFixtures {}
+                """);
+        testSource("shared/BaseDefault.java", """
+                package shared;
+                import org.springframework.test.context.jdbc.Sql;
+                @Sql public abstract class BaseDefault {}
+                """);
+        testSource("example/RepositoryTests.java", """
+                package example;
+                import org.springframework.boot.test.autoconfigure.data.jdbc.DataJdbcTest;
+                @DataJdbcTest class RepositoryTests extends shared.BaseFixtures {}
+                @DataJdbcTest class DefaultTests extends shared.BaseDefault {}
+                """);
+        write("src/test/resources/example/seed.sql", "INSERT INTO events VALUES (1);");
+        write("src/test/resources/example/DefaultTests.sql", "INSERT INTO events VALUES (1);");
+
+        CheckResult result = result(DATA_JDBC_SQL);
+        assertEquals("FAIL", result.status(), result.toString());
+        assertEquals(2, result.findings().size(), result.toString());
+        List<String> messages = result.findings().stream().map(CheckResult.Finding::message).toList();
+        assertTrue(messages.stream().anyMatch(message -> message.endsWith("/missing.sql")), result.toString());
+        assertTrue(messages.stream().anyMatch(message -> message.endsWith("CREATE")), result.toString());
+        assertTrue(messages.stream().allMatch(message -> message.contains("shared.BaseFixtures")), result.toString());
+        assertEquals(2, result.findings().stream().map(CheckResult.Finding::fingerprint).distinct().count());
+        for (CheckResult.Finding finding : result.findings()) {
+            assertLocated(finding, "src/test/java/example/RepositoryTests.java", 3);
+        }
+    }
+
+    @Test
+    void resolvesNearestSqlAndSqlGroupSeparatelyAndIgnoresInterfaceDeclarations() throws IOException {
+        sqlAnnotations();
+        testSource("example/RepositoryTests.java", """
+                package example;
+                import org.springframework.boot.data.jdbc.test.autoconfigure.DataJdbcTest;
+                import org.springframework.test.context.jdbc.Sql;
+                @Sql("/shadowed.sql") abstract class Base {}
+                @Sql("/present.sql") @Sql("/missing-from-group.sql") abstract class Group {}
+                @Sql("/ignored-interface.sql") interface Ignored {}
+                @DataJdbcTest @Sql("/present.sql") class Replaced extends Base implements Ignored {}
+                @DataJdbcTest @Sql("/present.sql") class RetainedGroup extends Group {}
+                """);
+        write("src/test/resources/present.sql", "SELECT 1;");
+
+        CheckResult result = result(DATA_JDBC_SQL);
+        assertEquals(1, result.findings().size(), result.toString());
+        assertTrue(result.findings().getFirst().message().endsWith("/missing-from-group.sql"), result.toString());
+        assertLocated(result.findings().getFirst(), "src/test/java/example/RepositoryTests.java", 8);
+    }
+
+    @Test
+    void inheritedDdlFingerprintChangesWhenTheParentSqlChanges() throws IOException {
+        sqlAnnotations();
+        String parent = """
+                package shared;
+                import org.springframework.test.context.jdbc.Sql;
+                @Sql(statements="CREATE TABLE %s (id INTEGER)")
+                public abstract class Base {}
+                """;
+        testSource("shared/Base.java", parent.formatted("initial_table"));
+        testSource("example/RepositoryTests.java", """
+                package example;
+                import org.springframework.boot.data.jdbc.test.autoconfigure.DataJdbcTest;
+                @DataJdbcTest class RepositoryTests extends shared.Base {}
+                """);
+        CheckResult.Finding before = result(DATA_JDBC_SQL).findings().getFirst();
+        write("src/test/java/shared/Base.java", parent.formatted("updated_table"));
+        CheckResult.Finding after = result(DATA_JDBC_SQL).findings().getFirst();
+
+        assertEquals(before.target(), after.target());
+        assertNotEquals(before.fingerprint(), after.fingerprint());
+    }
+
+    @Test
     void reportsMissingResourcesAndInlineDdlInComposedDataJdbcTests() throws IOException {
         sqlAnnotations();
         testSource("example/RepositoryTests.java", """
@@ -392,6 +475,7 @@ class TestingRulesTest {
                 package org.springframework.test.context.jdbc;
                 import java.lang.annotation.*;
                 import org.springframework.core.annotation.AliasFor;
+                @Inherited
                 @Retention(RetentionPolicy.RUNTIME)
                 @Repeatable(SqlGroup.class)
                 public @interface Sql {
@@ -415,6 +499,7 @@ class TestingRulesTest {
                 """);
         testSource("org/springframework/test/context/jdbc/SqlGroup.java", """
                 package org.springframework.test.context.jdbc;
+                @java.lang.annotation.Inherited
                 @java.lang.annotation.Retention(java.lang.annotation.RetentionPolicy.RUNTIME)
                 public @interface SqlGroup { Sql[] value(); }
                 """);

@@ -12,6 +12,7 @@
 - **判定範囲**。Repositoryの派生検索は基本的な名前・型・単一プロパティを検査し、複合条件の解釈はSpring Dataで確認する。型解析に注釈プロセッサーの再実行が必要な構成はERRORになる。DB更新の結果、HTTP契約、トランザクションの実効性は利用側のテストで扱う。 [現在のMaven設定](architecture.md#mavenとの接続)
 - **PR #7の再レビュー**。Mavenの差分検査とプラグイン版の由来、Springのプロキシ・継承呼び出し、DDDのモデルとEnum永続化、Bootの複数文書propertiesを補強した。REST MappingとData JDBCの `@Sql` は実行時保持のメタアノテーションをたどり、`@AliasFor` の指定値と既定値を反映する。 [Maven差分の範囲](ci-governance.md#gitの差分を使う場合)・[プロキシ設定](architecture.md#規約セットの選択)
 - **独立レビュー**。別プラグイン間の実行順とMavenの取得先、直接消費したファイルストリーム、同期のDB書き込み、Controllerのインターフェース、JPAの基底クラス、SQL区切りとJavaの加算を回帰テストに追加した。Application直下を含め、型名の接尾辞から独自DTO・Commandを識別する。 [規約セットの選択](architecture.md#規約セットの選択)
+- **追加レビュー**。JDBC型の契約への漏出、派生削除のEntityコレクション、継承したprivateプロパティ、`BufferedReader.lines()`、Java内SQLの代入変換、クラスレベルの `@Sql` の継承を回帰テストに追加した。単一プロジェクションの扱い、Clockのメソッド参照、二段でラップした例外は保留した。 [SQLの検査範囲](resource-checks.md)
 - **保留項目**。4層の存在確認、`common` の名称制限、UUID型の自動検査、ユースケースとMermaid図の対応検査は、判定条件や必要性が固まってから再検討する。
 
 依存追加の承認は台帳で確認できる。承認が該当した違反をWAIVEDとし、マージ制限は利用側リポジトリで設定する。 [承認台帳](../.harness/exceptions.json)・[CIと例外申請の手順](ci-governance.md)
