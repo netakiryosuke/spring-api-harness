@@ -162,6 +162,35 @@ class RuleSetChecksTest {
     }
 
     @Test
+    void dddChecksEnumPersistenceAndAllowsClassesForMappedSuperclasses() throws Exception {
+        List<Path> sources = List.of(
+                annotation("jakarta.persistence.Entity", ""),
+                annotation("jakarta.persistence.Id", ""),
+                annotation("jakarta.persistence.MappedSuperclass", ""),
+                annotation("jakarta.persistence.Enumerated", "EnumType value() default EnumType.ORDINAL;"),
+                file("jakarta/persistence/EnumType.java", "package jakarta.persistence; public enum EnumType { STRING, ORDINAL }"),
+                file("example/domain/entity/Order.java", """
+                        package example.domain.entity;
+                        import jakarta.persistence.*;
+                        @MappedSuperclass abstract class Base {
+                            @Enumerated(EnumType.ORDINAL) State oldState;
+                            @Enumerated(EnumType.STRING) State state;
+                        }
+                        @Entity class Order extends Base { @Id Long id; }
+                        @MappedSuperclass abstract class PropertyBase {
+                            private State internalCache;
+                        }
+                        @Entity class PropertyEntity extends PropertyBase { @Id Long getId() { return 1L; } }
+                        enum State { OPEN }
+                        """));
+        Map<String, CheckResult> results = run(DomainRules.SET, sources, Map.of("ddd.enumStorage", "string"), List.of());
+        assertEquals("PASS", results.get("ddd.domain-model").status(), results.toString());
+        CheckResult persistence = results.get("ddd.enum-persistence");
+        assertEquals(1, persistence.findings().size(), persistence.toString());
+        assertEquals(4, persistence.findings().getFirst().line(), persistence.toString());
+    }
+
+    @Test
     void layeredAllowsOnlyConfiguredApplicationPortsAndContractsFromInfrastructure() throws Exception {
         List<Path> sources = List.of(
                 file("example/application/gateway/Port.java", "package example.application.gateway; public interface Port {}"),

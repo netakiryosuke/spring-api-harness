@@ -38,6 +38,7 @@ public final class DomainRules {
     private static final List<Rule> RULES = List.of(MODELS, PORTS, CONTRACTS, CRUD, CLOCK, ADAPTERS, ENUMS);
     public static final StaticRuleSet SET = new StaticRuleSet(NAME, RULES, Set.copyOf(RULES), DomainRules::evaluate);
     private static final Set<String> JPA_ENTITY = Set.of("jakarta.persistence.Entity", "javax.persistence.Entity");
+    private static final Set<String> JPA_MAPPED_SUPERCLASS = Set.of("jakarta.persistence.MappedSuperclass", "javax.persistence.MappedSuperclass");
     private static final Set<String> JPA_ID = Set.of("jakarta.persistence.Id", "javax.persistence.Id",
             "jakarta.persistence.EmbeddedId", "javax.persistence.EmbeddedId");
     private static final String FIELD_ACCESS = "FIELD";
@@ -110,7 +111,7 @@ public final class DomainRules {
                         report(node, "識別したDomain型をDomainに配置してください");
                     }
                     if (type.getKind() == ElementKind.CLASS
-                            && (in(pkg, values) || in(pkg, entities) && !annotated(type, JPA_ENTITY))) {
+                            && (in(pkg, values) || in(pkg, entities) && !jpaManagedType(type))) {
                         report(node, "識別したEntityまたはValue Objectをrecordで宣言してください");
                     }
                 }
@@ -168,7 +169,7 @@ public final class DomainRules {
                     RepositorySignatures.violation(unit, method, type -> in(pkg(type), entities) || annotated(type, JPA_ENTITY))
                             .ifPresent(message -> report(node, message));
                 }
-                if (rule.equals(ENUMS) && annotated(owner, JPA_ENTITY) && method.getParameters().isEmpty()
+                if (rule.equals(ENUMS) && jpaManagedType(owner) && method.getParameters().isEmpty()
                         && method.getSimpleName().toString().startsWith("get")
                         && !method.getModifiers().contains(Modifier.STATIC) && enumAccess(method).equals(PROPERTY_ACCESS)) {
                     checkEnum(node, method.getReturnType(), method);
@@ -185,7 +186,7 @@ public final class DomainRules {
                     report(node, "Portの契約型に技術固有型を保持しています");
                 }
                 if (rule.equals(ENUMS) && field.getKind() == ElementKind.FIELD
-                        && annotated(field.getEnclosingElement(), JPA_ENTITY)
+                        && jpaManagedType(field.getEnclosingElement())
                         && enumAccess(field).equals(FIELD_ACCESS)
                         && !field.getModifiers().contains(Modifier.STATIC) && !field.getModifiers().contains(Modifier.TRANSIENT)) {
                     checkEnum(node, field.asType(), field);
@@ -253,15 +254,30 @@ public final class DomainRules {
             if (!mode.isEmpty()) {
                 return mode;
             }
+            boolean mappedGetter = false;
+            boolean mappedField = false;
             for (Element current = owner; current instanceof TypeElement type;
                     current = unit.types().asElement(type.getSuperclass())) {
-                for (Element candidate : current.getEnclosedElements()) {
+                for (Element candidate : type.getEnclosedElements()) {
                     if (annotated(candidate, JPA_ID)) {
                         return candidate.getKind() == ElementKind.METHOD ? PROPERTY_ACCESS : FIELD_ACCESS;
                     }
+                    boolean mapped = candidate.getAnnotationMirrors().stream().anyMatch(annotation ->
+                            isJpaAnnotation(annotation, "Enumerated") || isJpaAnnotation(annotation, "Convert")
+                                    || isJpaAnnotation(annotation, "Column") || isJpaAnnotation(annotation, "Basic"));
+                    mappedGetter |= mapped && candidate.getKind() == ElementKind.METHOD;
+                    mappedField |= mapped && candidate.getKind() == ElementKind.FIELD;
                 }
             }
-            return FIELD_ACCESS;
+            if (mappedGetter != mappedField) {
+                return mappedGetter ? PROPERTY_ACCESS : FIELD_ACCESS;
+            }
+            // A mapped superclass may take its default access from an Entity declared elsewhere.
+            return annotated(owner, JPA_MAPPED_SUPERCLASS) ? "" : FIELD_ACCESS;
+        }
+
+        private static boolean jpaManagedType(Element type) {
+            return annotated(type, JPA_ENTITY) || annotated(type, JPA_MAPPED_SUPERCLASS);
         }
 
         private static String annotationValue(Element member, String suffix) {
