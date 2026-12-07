@@ -223,7 +223,7 @@ class RuleSetChecksTest {
                         package example.application;
                         record CreateOrderCommand() {}
                         record OrderDto() {}
-                        class OrderDTO {}
+                        class CustomerDTO {}
                         class CommandHandler {}
                         class DtoMapper {}
                         """),
@@ -249,7 +249,7 @@ class RuleSetChecksTest {
         assertEquals("FAIL", result.status(), result.toString());
         assertEquals(6, result.findings().size(), result.toString());
         Set<String> names = result.findings().stream().map(CheckResult.Finding::message).collect(Collectors.toSet());
-        for (String name : List.of("CreateOrderCommand", "OrderDto", "OrderDTO", "ShipOrderCommand", "Payload", "PayloadDto")) {
+        for (String name : List.of("CreateOrderCommand", "OrderDto", "CustomerDTO", "ShipOrderCommand", "Payload", "PayloadDto")) {
             assertTrue(names.stream().anyMatch(message -> message.endsWith("." + name)), names.toString());
         }
         assertTrue(result.rule().waivable());
