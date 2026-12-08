@@ -35,6 +35,7 @@
 | [`layered.direction`](#layereddirection) | `layered` | レイヤー間の依存方向を守る | 可 |
 | [`layered.domain-dependency`](#layereddomain-dependency) | `layered` | 同じベースパッケージ内でdomainからapplication・infrastructure・presentationへの静的依存を禁止する | 不可 |
 | [`layered.domain-technology`](#layereddomain-technology) | `layered` | DomainからWeb・SQL・ファイルI/O・通信に依存しない | 可 |
+| [`layered.four-layers`](#layeredfour-layers) | `layered` | presentation・application・domain・infrastructureの四層に本番の型を置く | 可 |
 | [`layered.module-internals`](#layeredmodule-internals) | `layered` | 他モジュールの非公開パッケージへの依存を禁止する | 可 |
 | [`spectral.operation-id-pattern`](#spectraloperation-id-pattern) | `openapi` | operationIdを指定された命名形式にする | 可 |
 | [`spectral.operation-operationId`](#spectraloperation-operationid) | `openapi` | 各API操作にoperationIdを付ける | 可 |
@@ -378,6 +379,17 @@ Domainが必要とするインターフェースをDomain側に置き、実装�
 DomainからWeb・SQL・ファイルI/O・通信に依存しない。
 
 処理をInfrastructure等へ移してください。
+
+- 規約セット `layered`
+- 検証ツール ArchUnit
+- 規約版 1
+- 例外申請 可
+
+## layered.four-layers
+
+presentation・application・domain・infrastructureの四層に本番の型を置く。
+
+不足したパッケージに、その層の責務を持つ本番型を配置してください。
 
 - 規約セット `layered`
 - 検証ツール ArchUnit

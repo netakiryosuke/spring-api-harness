@@ -262,6 +262,32 @@ class RuleSetChecksTest {
     }
 
     @Test
+    void layeredRequiresFourSourceBackedLayersOnlyWhenEnabled() throws Exception {
+        Path domain = file("example/domain/model/Order.java", "package example.domain.model; record Order() {}");
+        Path application = file("example/application/UseCase.java", "package example.application; class UseCase {}");
+        Path metadata = file("example/presentation/package-info.java", "@Deprecated package example.presentation;");
+        Path controller = file("example/presentation/http/Controller.java", "package example.presentation.http; class Controller {}");
+        Path adapter = file("example/infrastructure/Adapter.java", "package example.infrastructure; class Adapter {}");
+        List<Path> complete = List.of(domain, application, metadata, controller, adapter);
+        List<String> arguments = new ArrayList<>(List.of("-d", base.resolve("classes").toString()));
+        complete.stream().map(Path::toString).forEach(arguments::add);
+        assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, null, null, arguments.toArray(String[]::new)));
+
+        String ruleId = "layered.four-layers";
+        String option = "layered.requireFourLayers";
+        List<Path> incomplete = List.of(domain, application, metadata);
+        assertEquals("SKIPPED", run(LayeredRules.SET, incomplete, Map.of(), List.of()).get(ruleId).status());
+        assertEquals("ERROR", run(LayeredRules.SET, complete, Map.of(option, "yes"), List.of()).get(ruleId).status());
+        assertEquals("PASS", run(LayeredRules.SET, complete, Map.of(option, "true"), List.of()).get(ruleId).status());
+
+        CheckResult missing = run(LayeredRules.SET, incomplete, Map.of(option, "true"), List.of()).get(ruleId);
+        assertEquals("FAIL", missing.status(), missing.toString());
+        assertEquals(Set.of("example.presentation", "example.infrastructure"),
+                missing.findings().stream().map(CheckResult.Finding::target).collect(Collectors.toSet()));
+        assertEquals(2, missing.findings().stream().map(CheckResult.Finding::fingerprint).distinct().count());
+    }
+
+    @Test
     void layeredAllowsOnlyConfiguredApplicationPortsAndContractsFromInfrastructure() throws Exception {
         List<Path> sources = List.of(
                 file("example/application/gateway/Port.java", "package example.application.gateway; public interface Port {}"),

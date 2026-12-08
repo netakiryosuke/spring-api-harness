@@ -35,6 +35,12 @@ public final class LayeredRules {
     /** domainからの参照を検査する、アプリケーションのベースパッケージ直下の層。 */
     private static final List<String> FORBIDDEN_TARGET_LAYERS = List.of("application", "infrastructure", "presentation");
     private static final List<String> DTO_SUFFIXES = List.of("Dto", "DTO", "Command");
+    private static final String REQUIRE_FOUR_LAYERS = "layered.requireFourLayers";
+    /** 四層構成を採用したモジュールで、各層に本番ソースの型があるか検査する。 */
+    private static final DependencyCheck FOUR_LAYERS = check("four-layers",
+            "presentation・application・domain・infrastructureの四層に本番の型を置く",
+            "不足したパッケージに、その層の責務を持つ本番型を配置してください。",
+            LayeredRules::checkFourLayers);
 
     private static final List<DependencyCheck> CHECKS = List.of(new DependencyCheck(
             new Rule(NAME, "layered.domain-dependency", "ArchUnit", false, 1,
@@ -53,7 +59,7 @@ public final class LayeredRules {
                     "処理をInfrastructure等へ移してください。", LayeredRules::checkTechnology),
             check("application-contract", "ApplicationのHTTP型と独自DTO・Commandを禁止する",
                     "Domain型または正式に定義したPortの契約を使ってください。専用パッケージと、Dto・DTO・Commandで終わる型名を検査します。",
-                    LayeredRules::checkApplicationContract));
+                    LayeredRules::checkApplicationContract), FOUR_LAYERS);
 
     private static DependencyCheck check(String id, String description, String guidance,
                                          BiFunction<Rule, CompiledSources, CheckResult> evaluation) {
@@ -67,7 +73,7 @@ public final class LayeredRules {
     private record DependencyCheck(Rule rule, BiFunction<Rule, CompiledSources, CheckResult> check) {}
 
     private record CompiledSources(Path base, List<Path> roots, String basePackage, JavaClasses classes,
-                                   Map<String, String> settings) {
+                                   Map<String, String> settings, Set<Path> sources) {
         List<String> packages(String key, String fallback) {
             return Stream.of(settings.getOrDefault(key, fallback).split(",")).map(String::strip)
                     .filter(value -> !value.isEmpty()).toList();
@@ -84,6 +90,22 @@ public final class LayeredRules {
     }
 
     private static List<CheckResult> evaluate(StaticRuleSet.Inputs inputs, List<Rule> enabled) throws IOException {
+        String requireFourLayers = inputs.settings().getOrDefault(REQUIRE_FOUR_LAYERS, "false");
+        if (enabled.contains(FOUR_LAYERS.rule()) && !requireFourLayers.equals("true")) {
+            List<Rule> otherRules = enabled.stream().filter(rule -> !rule.equals(FOUR_LAYERS.rule())).toList();
+            List<CheckResult> results = new ArrayList<>(evaluateCompiledSources(inputs, otherRules));
+            results.add(requireFourLayers.equals("false")
+                    ? CheckResult.skipped(FOUR_LAYERS.rule(), REQUIRE_FOUR_LAYERS + "が無効")
+                    : CheckResult.error(FOUR_LAYERS.rule(), REQUIRE_FOUR_LAYERS + "にはtrueまたはfalseを指定してください"));
+            return results;
+        }
+        return evaluateCompiledSources(inputs, enabled);
+    }
+
+    private static List<CheckResult> evaluateCompiledSources(StaticRuleSet.Inputs inputs, List<Rule> enabled) throws IOException {
+        if (enabled.isEmpty()) {
+            return List.of();
+        }
         String basePackage = inputs.basePackage();
         if (basePackage == null || !SourceVersion.isName(basePackage)) {
             return errors(enabled, "layeredセットにはJavaパッケージ名のbasePackageが必要です");
@@ -93,7 +115,8 @@ public final class LayeredRules {
         if (error != null) {
             return errors(enabled, error);
         }
-        CompiledSources binaries = new CompiledSources(inputs.base(), inputs.roots(), basePackage, classes, inputs.settings());
+        CompiledSources binaries = new CompiledSources(inputs.base(), inputs.roots(), basePackage, classes,
+                inputs.settings(), Set.copyOf(inputs.sources()));
         Set<Rule> active = Set.copyOf(enabled);
         return CHECKS.stream().filter(check -> active.contains(check.rule()))
                 .map(check -> check.check().apply(check.rule(), binaries)).toList();
@@ -129,6 +152,25 @@ public final class LayeredRules {
 
     private static List<CheckResult> errors(List<Rule> enabled, String detail) {
         return enabled.stream().map(rule -> CheckResult.error(rule, detail)).toList();
+    }
+
+    private static CheckResult checkFourLayers(Rule rule, CompiledSources input) {
+        Set<String> packages = new HashSet<>();
+        for (JavaClass type : input.classes()) {
+            type.getSource().flatMap(source -> source.getFileName()).filter(name -> !name.equals("package-info.java"))
+                    .ifPresent(name -> {
+                        Path relative = Path.of(type.getPackageName().replace('.', '/')).resolve(name);
+                        if (input.roots().stream().map(root -> root.resolve(relative)).anyMatch(input.sources()::contains)) {
+                            packages.add(type.getPackageName());
+                        }
+                    });
+        }
+        List<CheckResult.Finding> missing = Stream.concat(Stream.of("domain"), FORBIDDEN_TARGET_LAYERS.stream())
+                .map(layer -> input.basePackage() + "." + layer)
+                .filter(expected -> packages.stream().noneMatch(actual -> belongs(actual, expected)))
+                .map(expected -> new CheckResult.Finding("pom.xml", 0, 0, "本番の型がない層: " + expected)
+                        .identifiedBy(expected, rule.fingerprint("pom.xml", expected))).toList();
+        return CheckResult.completed(rule, missing);
     }
 
     /** ドメインモデルを外側の層の実装から独立させるため、domainから外側の層への型参照を禁止する。 */
