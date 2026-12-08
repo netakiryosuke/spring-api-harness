@@ -32,7 +32,7 @@ Java規約とレイヤー依存を検査する場合は、[READMEのプラグイ
 
 ## 規約セットの選択
 
-現行ソースからビルドしたプラグインでは、`java` に加えて `java-quality`、`layered`、`ddd`、`spring`、`testing` を選べる。`check` に `ruleSets` を指定しなければ `java` を使う。`check-build` を `verify` に登録すると、有効なMavenモデルの規約も検査できる。
+公開版 `0.3.0` では、`java` に加えて `java-quality`、`layered`、`ddd`、`spring`、`testing` を選べる。`check` に `ruleSets` を指定しなければ `java` を使う。`check-build` を `verify` に登録すると、有効なMavenモデルの規約も検査できる。
 
 ```xml
 <configuration>
@@ -66,8 +66,32 @@ Java規約とレイヤー依存を検査する場合は、[READMEのプラグイ
 
 型解析では利用側のソースレベルとコンパイル用クラスパスを使用し、注釈プロセッサーは再実行しない。Lombokなどによるソース書き換えを再現できず型を解決できない場合はERRORとなる。テキストブロックは利用側のJava 15以上で判定する。テストセットはMavenのテストソースを検査する。 [規約を追加する手順](rule-design.md)
 
-`layered.application-contract` は、Application直下とその配下で、DTO用に設定したパッケージ、または `Dto`・`DTO`・`Command` で終わる型名を検査する。既定の専用パッケージは `application.dto` と `application.command`。宣言されたPortとその契約型は許容する。規約への違反は個別に申請できる。四層の存在確認は保留中。 [規約表](rules.md#layeredapplication-contract)・[保留項目](mvp.md#レビュー待ちと引き継ぎ)
+`layered.application-contract` は、Application直下とその配下で、DTO用に設定したパッケージ、または `Dto`・`DTO`・`Command` で終わる型名を検査する。既定の専用パッケージは `application.dto` と `application.command`。宣言されたPortとその契約型は許容する。規約への違反は個別に申請できる。 [規約表](rules.md#layeredapplication-contract)
 
 トランザクション境界の検査は、既知のDB書き込みに加えて、`Iterable.forEach` と `Map.forEach` に直接渡した同期処理も確認する。DTO・入力検査とRESTパスの検査は、Controllerの実装に対応するインターフェースのMappingも参照する。JPA Enumの検査では、`@MappedSuperclass` のアクセス方式をソース上のマッピング注釈から判定できる場合にその永続化属性も確認する。
 
 プロキシ検査は、静的に確認できる `application` の設定と型に付いた `@Proxyable` を読み、Spring Bootの既定はクラスベースとして扱う。外部設定やBeanファクトリーで方式を指定するプロジェクトは、必要に応じて `spring.proxyTargetClass` にその実効値を設定する。プレースホルダーなどで方式を確定できない場合も、自己呼び出しと、どちらの方式でもAdviceを適用できない宣言は検査する。 [Spring Bootのプロキシ方式](https://docs.spring.io/spring-boot/reference/features/aop.html)・[Springのプロキシ機構](https://docs.spring.io/spring-framework/reference/core/aop/proxying.html)
+
+## 個別のJava規約を外す
+
+`0.3.0` では、プロジェクトで `var` を使う方針なら、`check` のプラグイン設定に `java.no-var` を追加して `SKIPPED` にできる。この例では `java-quality` の検査も選択しているため、ほかの違反は引き続き報告される。
+
+```xml
+<configuration>
+  <ruleSets>
+    <ruleSet>java</ruleSet>
+    <ruleSet>java-quality</ruleSet>
+  </ruleSets>
+  <disabledRules>
+    <disabledRule>java.no-var</disabledRule>
+  </disabledRules>
+</configuration>
+```
+
+`disabledRules` には、個別の無効化を許可している規約のIDを指定する。有効な規約を最低1件残す。プロジェクトの検査範囲を変えるときはPOMの差分をレビューする。 [個別の例外申請とGit差分検査](ci-governance.md)
+
+## 開発版で追加した検査
+
+四層を同じモジュールで構成する場合は、`layered` を選んだ上で `ruleSettings` に `<layered.requireFourLayers>true</layered.requireFourLayers>` を指定する。`basePackage` 直下の `presentation`、`application`、`domain`、`infrastructure` とその配下に、本番ソースからコンパイルされた型が一件以上ずつ必要。指定しない場合はSKIPPED。不足する層ごとに診断を出す。 [四層の存在を確認する規約](rules.md#layeredfour-layers)
+
+`spring` は、Controllerの `@RequestBody` が使うアプリケーションのクラス・recordを検査する。型、フィールド、getter、コンテナ要素、または `@Valid` でたどれるプロパティにBean Validationの制約が必要。制約が不要なボディは診断単位で例外申請できる。制約を実行するための引数の `@Valid`・`@Validated` は `spring.rest-input` が検査する。制約のグループや実行時のValidator設定はアプリ側のテストで確認する。 [ボディ型の制約規約](rules.md#springrequest-body-constraints)・[Spring MVCの検証](https://docs.spring.io/spring-framework/reference/web/webmvc/mvc-controller/ann-validation.html)

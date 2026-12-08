@@ -12,7 +12,7 @@ Spring BootアプリのJava規約、SQL、依存関係の変更をビルド時�
 <plugin>
   <groupId>io.github.netakiryosuke</groupId>
   <artifactId>spring-api-harness-maven-plugin</artifactId>
-  <version>0.2.1</version>
+  <version>0.3.0</version>
   <executions>
     <execution>
       <goals>
@@ -23,7 +23,30 @@ Spring BootアプリのJava規約、SQL、依存関係の変更をビルド時�
 </plugin>
 ```
 
-既定の `check` は、メイン・テストのJavaソースで型推論の `var` を検査します。Domain層から他レイヤーへの依存も調べるには、`layered` を有効にして `basePackage` を指定します。 [レイヤー検査のPOM例](docs/architecture.md#mavenとの接続)・[Maven Centralの公開版](https://central.sonatype.com/artifact/io.github.netakiryosuke/spring-api-harness-maven-plugin/0.2.1)
+既定の `check` は、メイン・テストのJavaソースで型推論の `var` を検査します。 [Maven Centralの公開版](https://central.sonatype.com/artifact/io.github.netakiryosuke/spring-api-harness-maven-plugin/0.3.0)
+
+## 規約を選ぶ・調整する
+
+`ruleSets` で `java`、`java-quality`、`layered`、`ddd`、`spring`、`testing` を選べます。`layered` または `ddd` を使う場合は `basePackage` も指定します。たとえば層の依存を検査し、`application.gateway` をPortとして扱うには、プラグインに次の設定を追加します。
+
+```xml
+<configuration>
+  <ruleSets>
+    <ruleSet>java</ruleSet>
+    <ruleSet>layered</ruleSet>
+    <ruleSet>ddd</ruleSet>
+  </ruleSets>
+  <basePackage>com.example.orders</basePackage>
+  <ruleSettings>
+    <ddd.ports>com.example.orders.application.gateway</ddd.ports>
+    <ddd.portContracts>com.example.orders.application.gateway.contract</ddd.portContracts>
+  </ruleSettings>
+</configuration>
+```
+
+対応するパッケージ名や命名パターンは `ruleSettings` で調整できます。無効化を許可している規約は `disabledRules`、SQL・OpenAPIの規約選択は `resourceRules` を使います。 [設定項目の一覧](docs/architecture.md#規約セットの選択)・[varを許可するPOM例](docs/architecture.md#個別のjava規約を外す)・[利用側CIの設定例](docs/ci-governance.md#consumer-workflow-example)
+
+開発版では、四層の存在と、リクエストボディの型にBean Validation制約があることも検査できます。 [開発版の追加規約](docs/architecture.md#開発版で追加した検査)
 
 ## SQLを検査する
 
@@ -41,16 +64,17 @@ Spring BootアプリのJava規約、SQL、依存関係の変更をビルド時�
 </execution>
 ```
 
-SQLキーワードの小文字（CP01）と1文字の表別名（AL06）を検出します。`0.2.1` は対応OSでPythonとSQLFluffを自動取得するため、利用者によるPythonやvenvの準備は不要です。初回はGitHub ReleasesとPyPIに接続します。独立した `.sql` ファイルには `check-resources` を使います。 [SQLファイルの設定例・対応環境](docs/resource-checks.md)
+SQLキーワードの小文字（CP01）、1文字の表別名（AL06）などを検出します。対応OSではPythonとSQLFluffを自動取得します。初回はGitHub ReleasesとPyPIに接続します。独立した `.sql` ファイルやOpenAPI文書には `check-resources` を使います。 [SQL・OpenAPIの設定例と対応環境](docs/resource-checks.md)
 
 ## 結果を見る
 
 | Goal | 検査・生成するもの | `target/spring-api-harness/` 以下の出力 |
 | --- | --- | --- |
-| `check` | Java規約・Domainの依存方向 | `results.sarif` |
+| `check` | POMで選んだJava、Spring、テスト、アーキテクチャの規約 | `results.sarif` |
+| `check-build` | 有効なMavenビルド設定の規約 | `maven.sarif` |
 | `check-java-sql` | Javaに書いたSQL | `java-sql.sarif` |
 | `check-resources` | 指定したSQLファイル・OpenAPI文書 | `sql.sarif` または `openapi.sarif` |
-| `check-diff` | Gitの2コミット間のMaven直接依存の変更 | `diff.sarif` |
+| `check-diff` | Gitの2コミット間のMaven依存・ビルド・CI設定の変更 | `diff.sarif` |
 | `catalog` | 規約ID、説明、修正指針、例外申請の可否 | `catalog.md` |
 
 未解決の違反（`FAIL`）や検証エラー（`ERROR`）があるとビルドが失敗します。個別申請が可能な規約では、人間が承認した違反だけを `.harness/exceptions.json` に記録し、以後の検査で `WAIVED` として扱えます。 [例外の登録と利用側CI](docs/ci-governance.md)
@@ -58,7 +82,6 @@ SQLキーワードの小文字（CP01）と1文字の表別名（AL06）を検�
 ## 開発・公開
 
 - [規約表と各規約の詳細](docs/rules.md)
-- [開発版の規約セットとMaven設定](docs/architecture.md#規約セットの選択)
 - [パッケージ構成と規約の追加手順](docs/rule-design.md)
 - [開発状況とレビュー待ち](docs/mvp.md)
 - [リリースノート](CHANGELOG.ja.md)

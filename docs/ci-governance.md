@@ -68,11 +68,11 @@ Domainの依存方向、SQLのCP01・AL06は申請不可。直接依存変更と
 
 [このリポジトリの実行例](../.github/workflows/verify.yml) の `dependency-diff` ジョブを利用できる。Git履歴全体を取得し、JDK 25を用意してから、利用側では `uses: ./` を `uses: netakiryosuke/spring-api-harness@<公開済みの完全なコミットSHA>` に置き換える。Actionに渡す入力は `base: ${{ github.event.pull_request.base.sha }}` と `head: ${{ github.event.pull_request.head.sha }}`。このActionはLinuxのBashで試験する。読み取り権限だけで動作する。[GitHub Actionsのコンテキスト](https://docs.github.com/en/actions/reference/workflows-and-actions/contexts)
 
-Actionは自身の固定版のWrapperとPOMでハーネスをビルドし、対象プロジェクトのGitオブジェクトとheadの台帳を読む。対象のMavenビルドは起動しない。開発版の `check-diff` は、直接依存に加えて、POMの依存解決条件、ビルド設定、Wrapper、ハーネス設定、GitHub Actionsのワークフローと検証対象の変更を別の規約で報告する。結果は対象リポジトリの `target/spring-api-harness/diff.sarif` に保存する。直接依存をPOMから確定できない場合はERRORとなる。静的検査は通常の `verify` で実行する。
+Actionは自身の固定版のWrapperとPOMでハーネスをビルドし、対象プロジェクトのGitオブジェクトとheadの台帳を読む。対象のMavenビルドは起動しない。`check-diff` は、直接依存に加えて、POMの依存解決条件、ビルド設定、Wrapper、ハーネス設定、GitHub Actionsのワークフローと検証対象の変更を別の規約で報告する。結果は対象リポジトリの `target/spring-api-harness/diff.sarif` に保存する。直接依存をPOMから確定できない場合はERRORとなる。静的検査は通常の `verify` で実行する。
 
 ## Consumer workflow example
 
-次は**利用するアプリのリポジトリ**に置くGitHub Actionsの例。PRと `main` へのpushでCorretto 25を使う。アプリのPOMでプラグインの公開版 `0.2.1` と検査を指定し、Maven Wrapper 3.10.2をコミットしておく。ランナーはアプリのビルド中にプラグインをCentralから取得する。
+次は**利用するアプリのリポジトリ**に置くGitHub Actionsの例。PRと `main` へのpushでCorretto 25を使う。アプリのPOMでプラグインの公開版 `0.3.0` と検査を指定し、Maven Wrapper 3.10.2をコミットしておく。ランナーはビルド中にプラグインをCentralから取得する。SQL検査を選んだ場合は、対応環境でSQLランタイムも自動取得する。
 
 ```yaml
 name: Verify application
@@ -93,11 +93,8 @@ jobs:
         with:
           distribution: corretto
           java-version: '25'
-      - name: Verify the application and its SQL files
-        run: |
-          python3 -m venv "$RUNNER_TEMP/sql"
-          "$RUNNER_TEMP/sql/bin/python" -m pip install sqlfluff==4.5.0
-          ./mvnw -B -ntp verify "-Dharness.python=$RUNNER_TEMP/sql/bin/python"
+      - name: Verify the application
+        run: ./mvnw -B -ntp verify
 ```
 
-Javaの検査だけなら最後のstepは `run: ./mvnw -B -ntp verify` でよい。PRの依存差分も検査する場合は、上の「PRの依存差分ワークフロー」にある専用ジョブを追加する。
+PRの依存差分も検査する場合は、上の「PRの依存差分ワークフロー」にある専用ジョブを追加する。
