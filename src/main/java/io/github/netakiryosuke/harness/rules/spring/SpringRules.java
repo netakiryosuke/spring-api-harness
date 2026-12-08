@@ -55,6 +55,9 @@ public final class SpringRules {
     /** リクエストの制約が実際に呼ばれるよう、識別したボディの検証宣言とパス変数の形式を確認する。 */
     static final Rule VALIDATION = rule("rest-input", "RESTボディのBean Validationと選択したパス変数の形式を使う",
             "必要な入力制約を有効にし、パス変数は選択された契約に合わせてください。");
+    /** ボディの入力条件を明示するため、RequestBodyのクラスやrecordに有効なBean Validation制約があるか調べる。 */
+    static final Rule BODY_CONSTRAINTS = rule("request-body-constraints", "RequestBodyのオブジェクトにBean Validation制約を定義する",
+            "ボディ型や検証対象のプロパティに入力条件を表す制約を宣言してください。制約が不要な場合は個別申請できます。");
     /** APIのURLに一貫性を持たせるため、型とメソッドで決まるパスを指定の形式と照合する。 */
     static final Rule PATH = rule("rest-path", "APIパスを設定した命名形式にする",
             "Mappingのパスを利用側の命名規約に合わせてください。");
@@ -63,7 +66,7 @@ public final class SpringRules {
             "例外処理をRestControllerAdviceに集約し、ProblemDetailまたはErrorResponseを使ってください。");
 
     private static final List<Rule> RULES = List.of(INJECTION, LOCATOR, QUALIFIER, PROPERTIES, TRANSACTION, PROXY,
-            METHODS, DTO, SQL, VALIDATION, PATH, ERRORS, CIRCULAR);
+            METHODS, DTO, SQL, VALIDATION, BODY_CONSTRAINTS, PATH, ERRORS, CIRCULAR);
     public static final StaticRuleSet SET = new StaticRuleSet(NAME, RULES, Set.copyOf(RULES), SpringRules::evaluate);
 
     private static final Set<String> AUTOWIRED = Set.of("org.springframework.beans.factory.annotation.Autowired");
@@ -326,7 +329,8 @@ public final class SpringRules {
         }
 
         private boolean httpRule() {
-            return rule.equals(METHODS) || rule.equals(PATH) || rule.equals(DTO) || rule.equals(VALIDATION);
+            return rule.equals(METHODS) || rule.equals(PATH) || rule.equals(DTO) || rule.equals(VALIDATION)
+                    || rule.equals(BODY_CONSTRAINTS);
         }
 
         private void checkHttp(Tree node, ExecutableElement method, TypeElement owner) {
@@ -375,19 +379,31 @@ public final class SpringRules {
                     || subtype(signature.getReturnType(), "org.springframework.http.HttpEntity"))) {
                 checkDtos(node, method, declarations, signature);
             }
-            if (rule.equals(VALIDATION)) {
-                for (int i = 0; i < method.getParameters().size(); i++) {
-                    String idPattern = unit.inputs().settings().get("spring.pathVariablePattern");
-                    List<VariableElement> contract = correspondingParameters(declarations, i);
-                    boolean hasConstraints = signature.getParameterTypes().get(i) instanceof DeclaredType declared
-                            && constrained((TypeElement) declared.asElement(), new HashSet<>());
-                    Optional<VariableElement> pathVariable = contract.stream()
-                            .filter(candidate -> annotated(candidate, Set.of(WEB + "PathVariable"))).findFirst();
-                    if ((hasConstraints && contract.stream().anyMatch(candidate -> annotated(candidate, Set.of(WEB + "RequestBody")))
-                            && contract.stream().noneMatch(candidate -> annotated(candidate, BODY_VALIDATION)))
-                            || (idPattern != null && pathVariable.isPresent() && !pathVariableName(pathVariable.get()).matches(idPattern))) {
+            if (rule.equals(VALIDATION) || rule.equals(BODY_CONSTRAINTS)) {
+                checkInputValidation(node, method, declarations, signature);
+            }
+        }
+
+        private void checkInputValidation(Tree node, ExecutableElement method, List<ExecutableElement> declarations,
+                                          ExecutableType signature) {
+            RequestBodyConstraints constraints = new RequestBodyConstraints(unit);
+            String idPattern = unit.inputs().settings().get("spring.pathVariablePattern");
+            for (int i = 0; i < method.getParameters().size(); i++) {
+                List<VariableElement> parameters = correspondingParameters(declarations, i);
+                if (signature.getParameterTypes().get(i) instanceof DeclaredType body
+                        && parameters.stream().anyMatch(parameter -> annotated(parameter, Set.of(WEB + "RequestBody")))) {
+                    boolean applicationObject = constraints.applicationObject(body);
+                    if (rule.equals(BODY_CONSTRAINTS) && applicationObject && !constraints.hasConstraint(body)) {
+                        reportHttpInput(node, method, i, "Bean Validation制約がないRequestBodyの型: " + body);
+                    } else if (rule.equals(VALIDATION) && parameters.stream().noneMatch(parameter -> annotated(parameter, BODY_VALIDATION))
+                            && (applicationObject ? constraints.hasConstraint(body) : constrained((TypeElement) body.asElement(), new HashSet<>()))) {
                         reportHttpInput(node, method, i, "入力の検証またはパス変数の設定が規約に一致しません");
                     }
+                }
+                if (rule.equals(VALIDATION) && idPattern != null && parameters.stream()
+                        .filter(parameter -> annotated(parameter, Set.of(WEB + "PathVariable"))).findFirst()
+                        .filter(parameter -> !pathVariableName(parameter).matches(idPattern)).isPresent()) {
+                    reportHttpInput(node, method, i, "入力の検証またはパス変数の設定が規約に一致しません");
                 }
             }
         }

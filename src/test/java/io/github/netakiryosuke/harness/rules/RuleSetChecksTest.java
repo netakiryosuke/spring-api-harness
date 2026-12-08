@@ -412,6 +412,7 @@ class RuleSetChecksTest {
                             @PostMapping void unchecked(@RequestBody Request request) {}
                             @PostMapping void checked(@RequestBody @jakarta.validation.Valid Request request) {}
                         }
+                        @java.lang.annotation.Retention(java.lang.annotation.RetentionPolicy.RUNTIME)
                         @jakarta.validation.Constraint @interface NotBlank {}
                         class BaseRequest { @NotBlank String name; }
                         class Request extends BaseRequest {}
@@ -419,6 +420,80 @@ class RuleSetChecksTest {
         CheckResult result = run(SpringRules.SET, sources, Map.of(), List.of()).get("spring.rest-input");
         assertEquals(1, result.findings().size(), result.toString());
         assertTrue(result.findings().getFirst().target().contains("unchecked"), result.toString());
+    }
+
+    @Test
+    void springRequiresActualConstraintsOnRequestBodyObjectsAndChecksActivationSeparately() throws Exception {
+        List<Path> sources = List.of(
+                annotation("org.springframework.web.bind.annotation.RestController", ""),
+                annotation("org.springframework.web.bind.annotation.PostMapping", ""),
+                annotation("org.springframework.web.bind.annotation.RequestBody", ""),
+                annotation("org.springframework.validation.annotation.Validated", ""),
+                annotation("jakarta.validation.Constraint", ""),
+                file("jakarta/validation/Valid.java", """
+                        package jakarta.validation;
+                        import java.lang.annotation.*;
+                        @Retention(RetentionPolicy.RUNTIME)
+                        @Target({ ElementType.FIELD, ElementType.PARAMETER, ElementType.TYPE_USE })
+                        public @interface Valid {}
+                        """),
+                file("example/presentation/OrderController.java", """
+                        package example.presentation;
+                        import java.lang.annotation.*;
+                        import java.util.List;
+                        import java.util.Map;
+                        import jakarta.validation.Valid;
+                        import org.springframework.validation.annotation.Validated;
+                        import org.springframework.web.bind.annotation.*;
+                        @RestController class OrderController implements Api {
+                            @PostMapping void empty(@RequestBody @Valid Empty input) {}
+                            @PostMapping void loop(@RequestBody @Valid Loop input) {}
+                            @PostMapping void notCascaded(@RequestBody @Valid NotCascaded input) {}
+                            @PostMapping void keyNotCascaded(@RequestBody @Valid KeyNotCascaded input) {}
+                            @PostMapping void wrapperNotCascaded(@RequestBody @Valid WrapperNotCascaded input) {}
+                            @PostMapping void undeclared(@RequestBody Direct input) {}
+                            @PostMapping void nested(@RequestBody @Validated Cascaded input) {}
+                            @PostMapping void mapValues(@RequestBody @Valid MapValues input) {}
+                            @PostMapping void mapKeys(@RequestBody @Valid MapKeys input) {}
+                            @PostMapping void elements(@RequestBody @Valid Elements input) {}
+                            @PostMapping void noActivationForElements(@RequestBody Elements input) {}
+                            @PostMapping void raw(@RequestBody String input) {}
+                            void unrelated(Empty input) {}
+                        }
+                        interface Api {
+                            @PostMapping default void inherited(@RequestBody Empty input) {}
+                        }
+                        @Retention(RetentionPolicy.RUNTIME)
+                        @Target({ ElementType.FIELD, ElementType.TYPE_USE })
+                        @jakarta.validation.Constraint @interface NotBlank {}
+                        record Empty(String id) {}
+                        record Loop(@Valid Loop child) {}
+                        record NotCascaded(Direct child) {}
+                        record KeyNotCascaded(@Valid Map<Direct, String> items) {}
+                        record WrapperNotCascaded(@Valid Wrapper<Direct> wrapper) {}
+                        record Wrapper<T>(T child) {}
+                        record Direct(@NotBlank String id) {}
+                        record Cascaded(List<@Valid Direct> items) {}
+                        record MapValues(@Valid Map<String, Direct> items) {}
+                        record MapKeys(Map<@Valid Direct, String> items) {}
+                        record Elements(List<@NotBlank String> values) {}
+                        """));
+        Map<String, CheckResult> results = run(SpringRules.SET, sources, Map.of(), List.of());
+        CheckResult bodies = results.get("spring.request-body-constraints");
+        assertEquals("FAIL", bodies.status(), bodies.toString());
+        assertTrue(bodies.rule().waivable());
+        assertEquals(6, bodies.findings().size(), bodies.toString());
+        for (String method : List.of("empty(", "loop(", "notCascaded(", "keyNotCascaded(", "wrapperNotCascaded(", "inherited(")) {
+            assertTrue(bodies.findings().stream().anyMatch(finding -> finding.target().contains(method)
+                    || finding.message().contains(method)), bodies.toString());
+        }
+        assertEquals(6, bodies.findings().stream().map(CheckResult.Finding::fingerprint).distinct().count());
+
+        CheckResult activation = results.get("spring.rest-input");
+        assertEquals(2, activation.findings().size(), activation.toString());
+        for (String method : List.of("undeclared(", "noActivationForElements(")) {
+            assertTrue(activation.findings().stream().anyMatch(finding -> finding.target().contains(method)), activation.toString());
+        }
     }
 
     @Test

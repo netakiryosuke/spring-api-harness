@@ -47,6 +47,7 @@
 | [`spring.no-service-locator`](#springno-service-locator) | `spring` | 業務コードでBeanを直接生成・検索しない | 可 |
 | [`spring.problem-detail`](#springproblem-detail) | `spring` | 共通のAdviceでProblemDetailによるエラー応答を組み立てる | 可 |
 | [`spring.proxy-boundary`](#springproxy-boundary) | `spring` | TransactionalとAsyncのプロキシを経由する | 可 |
+| [`spring.request-body-constraints`](#springrequest-body-constraints) | `spring` | RequestBodyのオブジェクトにBean Validation制約を定義する | 可 |
 | [`spring.rest-domain-contract`](#springrest-domain-contract) | `spring` | RESTのリクエストボディ・レスポンスに専用DTOを作らない | 可 |
 | [`spring.rest-input`](#springrest-input) | `spring` | RESTボディのBean Validationと選択したパス変数の形式を使う | 可 |
 | [`spring.rest-path`](#springrest-path) | `spring` | APIパスを設定した命名形式にする | 可 |
@@ -511,6 +512,17 @@ Springが管理するBeanをコンストラクタに注入してください。
 TransactionalとAsyncのプロキシを経由する。
 
 別Beanから呼び出し、プロキシで扱えるメソッドとして宣言してください。
+
+- 規約セット `spring`
+- 検証ツール javac / Spring
+- 規約版 1
+- 例外申請 可
+
+## spring.request-body-constraints
+
+RequestBodyのオブジェクトにBean Validation制約を定義する。
+
+ボディ型や検証対象のプロパティに入力条件を表す制約を宣言してください。制約が不要な場合は個別申請できます。
 
 - 規約セット `spring`
 - 検証ツール javac / Spring
