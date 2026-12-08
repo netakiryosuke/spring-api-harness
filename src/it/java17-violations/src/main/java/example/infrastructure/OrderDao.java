@@ -1,3 +1,5 @@
 package example.infrastructure;
 
-public interface OrderDao {}
+public interface OrderDao {
+    String findLabel(String id);
+}

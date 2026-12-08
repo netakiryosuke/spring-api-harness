@@ -12,9 +12,25 @@ assert inferred.collectEntries { [(it.properties.target): it.locations[0].physic
     "var value": "src/test/java/example/OrderFixture.java"
 ]
 assert inferred.every { it.properties.waivable && it.partialFingerprints["harnessFinding/v1"] }
-assert runs["layered.domain-dependency"].results.any { it.message.text.contains("OrderDao") }
-assert runs["layered.domain-dependency"].results.every { it.locations[0].physicalLocation.artifactLocation.uri == "src/main/java/example/domain/Order.java" }
-assert runs["layered.domain-dependency"].results.every {
+def dependencies = runs["layered.domain-dependency"].results
+assert dependencies.any { it.message.text.contains("OrderDao") }
+assert dependencies.every { it.locations[0].physicalLocation.artifactLocation.uri == "src/main/java/example/domain/Order.java" }
+assert dependencies.every {
     !it.properties.waivable && !it.containsKey("partialFingerprints") && !it.containsKey("suppressions")
+}
+def console = new File(basedir, "build.log").getText("UTF-8")
+assert inferred.every {
+    def location = it.locations[0].physicalLocation
+    location.region.startLine > 0 && location.region.startColumn > 0 &&
+        console.contains("${it.ruleId} ${location.artifactLocation.uri}:${location.region.startLine}:${location.region.startColumn} ")
+}
+assert dependencies.any {
+    def location = it.locations[0].physicalLocation
+    location.region?.startLine > 0 && !location.region.startColumn &&
+        console.contains("${it.ruleId} ${location.artifactLocation.uri}:${location.region.startLine} ")
+}
+assert dependencies.any {
+    def location = it.locations[0].physicalLocation
+    !location.region && console.contains("${it.ruleId} ${location.artifactLocation.uri} ")
 }
 return true

@@ -73,7 +73,7 @@ final class Reports {
                 boolean eligible = approvals.waivable(check.rule()) && finding.fingerprint() != null
                         && !"ERROR".equals(check.status());
                 ObjectNode detail = result.putObject("properties").put("waivable", eligible);
-                String diagnostic = check.rule().id() + " " + finding.file() + " " + finding.message();
+                String diagnostic = consoleDiagnostic(check.rule().id(), finding);
                 if (eligible) {
                     detail.put("file", finding.file()).put("target", finding.target());
                     result.putObject("partialFingerprints").put("harnessFinding/v1", finding.fingerprint());
@@ -108,6 +108,20 @@ final class Reports {
         if (checks.stream().anyMatch(c -> "FAIL".equals(c.status()))) {
             throw new MojoFailureException("未解決の規約違反があります: " + output);
         }
+    }
+
+    private static String consoleDiagnostic(String ruleId, CheckResult.Finding finding) {
+        if (finding.file().isEmpty()) {
+            return ruleId + " " + finding.message();
+        }
+        String location = finding.file();
+        if (finding.line() > 0) {
+            location += ":" + finding.line();
+            if (finding.column() > 0) {
+                location += ":" + finding.column();
+            }
+        }
+        return ruleId + " " + location + " " + finding.message();
     }
 
     private static void location(ObjectNode result, CheckResult.Finding finding) {
