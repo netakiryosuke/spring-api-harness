@@ -61,5 +61,6 @@ Unresolved violations (`FAIL`) and analysis errors (`ERROR`) fail the build. For
 - [Development build rule sets and Maven settings](docs/architecture.md)
 - [Package layout and adding a rule](docs/rule-design.md)
 - [Development status and review items](docs/mvp.md)
+- [Release notes](CHANGELOG.md)
 - [Maven Central release guide](docs/releasing.md) · [Research notes](docs/research.md) · [Original project brief](PROMPT.md)
 - [MIT license](LICENSE)

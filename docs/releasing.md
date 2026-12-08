@@ -21,6 +21,8 @@
 
 ## 版を公開する
 
+タグを付ける前に、英語版と日本語版のリリースノートの先頭に対象版の項目を追加する。規約やGoalの変更、既定値や適用範囲の変更、アップグレード時の操作を記載する。Central公開と公開版の検証を確認したら、対象版の記述をGitHub Releaseの本文に反映する。PR一覧と比較リンクにはGitHubの自動生成を利用できる。 [英語版](../CHANGELOG.md)・[日本語版](../CHANGELOG.ja.md)・[GitHubの自動生成リリースノート](https://docs.github.com/en/repositories/releasing-projects-on-github/automatically-generated-release-notes)
+
 通常版のタグは `vMAJOR.MINOR.PATCH`、プレリリースは `-alpha.N`、`-beta.N`、`-rc.N` を末尾に付ける。CIが通ったリリース対象のコミットで、例の `0.3.0` を公開する版に置き換えて実行する。
 
 ```sh
