@@ -8,6 +8,7 @@
 - **導入手順**。日英のREADMEと利用側のPOM・CI・SQLの例を `0.3.0` に更新した。READMEに規約セット、パッケージ設定、無効化の案内を追加した。 [利用方法](../README.ja.md#規約を選ぶ調整する)・[利用側CIの例](ci-governance.md#consumer-workflow-example)
 - **プロジェクト別の規約設定**。POMの `ruleSets`、`disabledRules`、`ruleSettings`、SQL・OpenAPIの `resourceRules` を使う。共通設定は親POMで継承できる。公開版で `java.no-var` を無効にしても `java.optional-usage` が検査されることを確認した。追加する設定はパッケージ、命名パターンなど規約ごとに意味を限定し、設定値を検証する案。 [カスタマイズの設計案](#カスタマイズの設計案)・[検証済みのPOM例](architecture.md#個別のjava規約を外す)
 - **開発版の追加規約**。四層の存在確認は `layered.requireFourLayers` で選択する。`spring` では、`@RequestBody` のクラス・recordのBean Validation制約を確認する。Spring MVCを使う利用側ビルドで、制約のあるボディの実行時検証と、制約が不要な一件だけを台帳で承認できることを確認した。 [開発版の設定](architecture.md#開発版で追加した検査)
+- **PR #8の再レビュー**。型引数が異なる多段の `@Valid` をたどり、再帰で型引数が増え続ける経路は打ち切る。制約の宣言とコンテナの実行時保持を確認し、Hibernate Validatorで有効な制約と無効な注釈を照合した。 [PR #8](https://github.com/netakiryosuke/spring-api-harness/pull/8)
 - **例外申請可否の見直し**。現行の申請可否は規約表に記載している。今後、共通で申請不可にする規約を追加する場合は人間が判断する。利用側は台帳の `nonWaivableRules` で申請不可の規約を追加できる。 [規約表](rules.md)・[例外の扱い](ci-governance.md#承認した一件を再実行でも許可する)
 - **追加検査の候補**。単一のSpring Dataプロジェクションの扱い、Clockのメソッド参照、二重にラップした例外、`common` の名称制限、UUID型の自動検査、ユースケースとMermaid図の対応検査。実装する場合は対象や判定条件を決める。
 - **Git差分検査の拡張候補**。別のPOMから継承した任意のプロパティや実行時の値を含む変更の比較。Effective POMを使う場合の再現性と実行コストを検討する。 [現行の差分検査と比較方式](ci-governance.md#gitの差分を使う場合)

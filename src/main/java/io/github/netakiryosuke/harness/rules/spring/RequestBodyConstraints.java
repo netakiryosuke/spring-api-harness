@@ -16,7 +16,7 @@ import javax.lang.model.type.ExecutableType;
 import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
 import javax.lang.model.type.WildcardType;
-import java.util.HashSet;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 
@@ -25,6 +25,7 @@ final class RequestBodyConstraints {
     private static final Set<String> CONSTRAINT = Set.of("jakarta.validation.Constraint", "javax.validation.Constraint");
     private static final Set<String> CASCADE = Set.of("jakarta.validation.Valid", "javax.validation.Valid");
     private static final Set<String> CASCADED_CONTAINERS = Set.of("java.util.Map", "java.lang.Iterable", "java.util.Optional");
+    private static final int MAX_GENERIC_EXPANSIONS = 8;
 
     private final JavaAnalysis.Unit unit;
 
@@ -41,12 +42,12 @@ final class RequestBodyConstraints {
     }
 
     boolean hasConstraint(DeclaredType body) {
-        return beanHasConstraint(body, new HashSet<>());
+        return beanHasConstraint(body, new ArrayList<>());
     }
 
-    private boolean beanHasConstraint(DeclaredType bean, Set<Element> visiting) {
+    private boolean beanHasConstraint(DeclaredType bean, List<DeclaredType> visiting) {
         Element type = bean.asElement();
-        if (!visiting.add(type)) {
+        if (!enter(bean, visiting)) {
             return false;
         }
         try {
@@ -55,11 +56,11 @@ final class RequestBodyConstraints {
                     || unit.types().directSupertypes(bean).stream().filter(DeclaredType.class::isInstance)
                     .map(DeclaredType.class::cast).anyMatch(parent -> beanHasConstraint(parent, visiting));
         } finally {
-            visiting.remove(type);
+            visiting.removeLast();
         }
     }
 
-    private boolean propertyHasConstraint(DeclaredType owner, Element member, Set<Element> visiting) {
+    private boolean propertyHasConstraint(DeclaredType owner, Element member, List<DeclaredType> visiting) {
         if (member.getModifiers().contains(Modifier.STATIC)) {
             return false;
         }
@@ -87,7 +88,7 @@ final class RequestBodyConstraints {
                 || name.startsWith("is") && name.length() > 2 && result == TypeKind.BOOLEAN);
     }
 
-    private boolean valueHasConstraint(TypeMirror type, boolean cascaded, Set<Element> visiting) {
+    private boolean valueHasConstraint(TypeMirror type, boolean cascaded, List<DeclaredType> visiting) {
         if (containsConstraint(type.getAnnotationMirrors())) {
             return true;
         }
@@ -103,21 +104,48 @@ final class RequestBodyConstraints {
         };
     }
 
-    private boolean cascadedBeanHasConstraint(DeclaredType bean, Set<Element> visiting) {
+    private boolean cascadedBeanHasConstraint(DeclaredType bean, List<DeclaredType> visiting) {
         DeclaredType container = cascadedContainer(bean);
         if (container == null) {
             return beanHasConstraint(bean, visiting);
         }
-        Element type = bean.asElement();
-        if (container.getTypeArguments().isEmpty() || !visiting.add(type)) {
+        if (container.getTypeArguments().isEmpty() || !enter(bean, visiting)) {
             return false;
         }
         try {
             // Mapの宣言に付いた@Validは値を検証する。キーは型引数に明示したときだけたどる。
             return valueHasConstraint(container.getTypeArguments().getLast(), true, visiting);
         } finally {
-            visiting.remove(type);
+            visiting.removeLast();
         }
+    }
+
+    private boolean enter(DeclaredType type, List<DeclaredType> visiting) {
+        List<DeclaredType> sameDeclaration = visiting.stream()
+                .filter(previous -> previous.asElement().equals(type.asElement())).toList();
+        if (sameDeclaration.stream().anyMatch(previous -> unit.types().isSameType(previous, type))) {
+            return false;
+        }
+        if (sameDeclaration.size() >= MAX_GENERIC_EXPANSIONS) {
+            // Recursive declarations such as Node<T> -> Node<List<T>> never revisit the same concrete type.
+            int depth = typeDepth(type);
+            if (sameDeclaration.stream().filter(previous -> typeDepth(previous) < depth).count() >= MAX_GENERIC_EXPANSIONS) {
+                return false;
+            }
+        }
+        visiting.add(type);
+        return true;
+    }
+
+    private static int typeDepth(TypeMirror type) {
+        return switch (type) {
+            case DeclaredType declared -> 1 + Math.max(typeDepth(declared.getEnclosingType()),
+                    declared.getTypeArguments().stream().mapToInt(RequestBodyConstraints::typeDepth).max().orElse(0));
+            case ArrayType array -> 1 + typeDepth(array.getComponentType());
+            case WildcardType wildcard when wildcard.getExtendsBound() != null -> 1 + typeDepth(wildcard.getExtendsBound());
+            case WildcardType wildcard when wildcard.getSuperBound() != null -> 1 + typeDepth(wildcard.getSuperBound());
+            default -> 0;
+        };
     }
 
     private DeclaredType cascadedContainer(DeclaredType type) {
@@ -140,15 +168,16 @@ final class RequestBodyConstraints {
     }
 
     private boolean containsConstraint(List<? extends AnnotationMirror> annotations) {
-        return annotations.stream().anyMatch(annotation -> isConstraint(annotation)
-                || annotation.getElementValues().entrySet().stream()
+        return annotations.stream().filter(SpringAnnotations::runtimeVisible).anyMatch(annotation -> declaresConstraint(annotation)
+                || unit.elements().getElementValuesWithDefaults(annotation).entrySet().stream()
                 .filter(entry -> entry.getKey().getSimpleName().contentEquals("value"))
                 .anyMatch(entry -> entry.getValue().getValue() instanceof List<?> values && values.stream().anyMatch(value ->
                         value instanceof AnnotationValue attribute && attribute.getValue() instanceof AnnotationMirror nested
-                                && isConstraint(nested))));
+                                && SpringAnnotations.runtimeVisible(nested) && declaresConstraint(nested))));
     }
 
-    private boolean isConstraint(AnnotationMirror annotation) {
-        return !SpringAnnotations.find(unit.elements(), annotation, CONSTRAINT).isEmpty();
+    private static boolean declaresConstraint(AnnotationMirror annotation) {
+        return annotation.getAnnotationType().asElement().getAnnotationMirrors().stream()
+                .map(SourceScanner::annotationName).anyMatch(CONSTRAINT::contains);
     }
 }

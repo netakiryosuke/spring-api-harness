@@ -497,6 +497,101 @@ class RuleSetChecksTest {
     }
 
     @Test
+    void springFollowsMultilevelCascadesAndTerminatesRecursiveTypes() throws Exception {
+        List<Path> sources = List.of(
+                annotation("org.springframework.web.bind.annotation.RestController", ""),
+                annotation("org.springframework.web.bind.annotation.PostMapping", ""),
+                annotation("org.springframework.web.bind.annotation.RequestBody", ""),
+                annotation("jakarta.validation.Valid", ""),
+                annotation("jakarta.validation.Constraint", ""),
+                file("example/presentation/Controller.java", """
+                        package example.presentation;
+                        import jakarta.validation.Valid;
+                        import java.lang.annotation.*;
+                        import java.util.List;
+                        import org.springframework.web.bind.annotation.*;
+                        @RestController class Controller {
+                            @PostMapping void nestedHolders(@RequestBody @Valid Holder<Holder<Payload>> input) {}
+                            @PostMapping void nestedHoldersWithoutValid(@RequestBody Holder<Holder<Payload>> input) {}
+                            @PostMapping void nestedLists(@RequestBody @Valid Root input) {}
+                            @PostMapping void nestedListsWithoutValid(@RequestBody Root input) {}
+                            @PostMapping void recursive(@RequestBody @Valid Holder<Recursive> input) {}
+                            @PostMapping void expanding(@RequestBody @Valid Expanding<String> input) {}
+                        }
+                        @Retention(RetentionPolicy.RUNTIME)
+                        @jakarta.validation.Constraint @interface NotNull {}
+                        record Payload(@NotNull String name) {}
+                        record Holder<T>(@Valid T child) {}
+                        record Root(@Valid List<Child> children) {}
+                        record Child(@Valid List<Payload> leaves) {}
+                        record Recursive(@Valid Holder<Recursive> child) {}
+                        record Expanding<T>(@Valid Expanding<List<T>> child) {}
+                        """));
+        Map<String, CheckResult> results = run(SpringRules.SET, sources, Map.of(), List.of());
+        CheckResult bodies = results.get("spring.request-body-constraints");
+        assertEquals("FAIL", bodies.status(), bodies.toString());
+        assertEquals(2, bodies.findings().size(), bodies.toString());
+        for (String method : List.of("recursive(", "expanding(")) {
+            assertTrue(bodies.findings().stream().anyMatch(finding -> finding.target().contains(method)), bodies.toString());
+        }
+
+        CheckResult activation = results.get("spring.rest-input");
+        assertEquals("FAIL", activation.status(), activation.toString());
+        assertEquals(2, activation.findings().size(), activation.toString());
+        for (String method : List.of("nestedHoldersWithoutValid(", "nestedListsWithoutValid(")) {
+            assertTrue(activation.findings().stream().anyMatch(finding -> finding.target().contains(method)), activation.toString());
+        }
+    }
+
+    @Test
+    void springCountsOnlyRuntimeConstraintAnnotationsAndContainers() throws Exception {
+        List<Path> sources = List.of(
+                annotation("org.springframework.web.bind.annotation.RestController", ""),
+                annotation("org.springframework.web.bind.annotation.PostMapping", ""),
+                annotation("org.springframework.web.bind.annotation.RequestBody", ""),
+                annotation("jakarta.validation.Valid", ""),
+                annotation("jakarta.validation.Constraint", ""),
+                file("example/presentation/Controller.java", """
+                        package example.presentation;
+                        import jakarta.validation.Valid;
+                        import java.lang.annotation.*;
+                        import org.springframework.web.bind.annotation.*;
+                        @RestController class Controller {
+                            @PostMapping void classRetention(@RequestBody Hidden input) {}
+                            @PostMapping void unmarkedComposition(@RequestBody Unmarked input) {}
+                            @PostMapping void runtimeContainer(@RequestBody @Valid Visible input) {}
+                            @PostMapping void markedComposition(@RequestBody @Valid Marked input) {}
+                        }
+                        @Retention(RetentionPolicy.RUNTIME)
+                        @jakarta.validation.Constraint @interface NotNull {}
+                        @Retention(RetentionPolicy.CLASS)
+                        @Target(ElementType.FIELD)
+                        @interface HiddenContainer { NotNull[] value(); }
+                        @Retention(RetentionPolicy.RUNTIME)
+                        @Target(ElementType.FIELD)
+                        @interface VisibleContainer { NotNull[] value() default { @NotNull }; }
+                        @Retention(RetentionPolicy.RUNTIME)
+                        @Target(ElementType.FIELD)
+                        @NotNull @interface Label {}
+                        @Retention(RetentionPolicy.RUNTIME)
+                        @Target(ElementType.FIELD)
+                        @NotNull @jakarta.validation.Constraint @interface Composed {}
+                        record Hidden(@HiddenContainer({ @NotNull }) String label) {}
+                        record Unmarked(@Label String label) {}
+                        record Visible(@VisibleContainer String label) {}
+                        record Marked(@Composed String label) {}
+                        """));
+        Map<String, CheckResult> results = run(SpringRules.SET, sources, Map.of(), List.of());
+        CheckResult bodies = results.get("spring.request-body-constraints");
+        assertEquals("FAIL", bodies.status(), bodies.toString());
+        assertEquals(2, bodies.findings().size(), bodies.toString());
+        for (String method : List.of("classRetention(", "unmarkedComposition(")) {
+            assertTrue(bodies.findings().stream().anyMatch(finding -> finding.target().contains(method)), bodies.toString());
+        }
+        assertEquals("PASS", results.get("spring.rest-input").status(), results.toString());
+    }
+
+    @Test
     void springChecksInheritedSelfCallsAndWritesThroughSourceVisibleHelpers() throws Exception {
         List<Path> sources = List.of(
                 annotation("org.springframework.stereotype.Component", ""),
