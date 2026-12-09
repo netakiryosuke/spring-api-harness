@@ -12,7 +12,7 @@ Add the plugin under `build/plugins` in your application's `pom.xml`. Run `./mvn
 <plugin>
   <groupId>io.github.netakiryosuke</groupId>
   <artifactId>spring-api-harness-maven-plugin</artifactId>
-  <version>0.2.1</version>
+  <version>0.3.0</version>
   <executions>
     <execution>
       <goals>
@@ -23,7 +23,30 @@ Add the plugin under `build/plugins` in your application's `pom.xml`. Run `./mvn
 </plugin>
 ```
 
-By default, `check` flags type inference with `var` in main and test sources. To check dependencies from the domain layer, enable `layered` and set `basePackage`. [Layered POM example](docs/architecture.md#mavenとの接続) · [Release on Maven Central](https://central.sonatype.com/artifact/io.github.netakiryosuke/spring-api-harness-maven-plugin/0.2.1)
+By default, `check` flags type inference with `var` in main and test sources. [Release on Maven Central](https://central.sonatype.com/artifact/io.github.netakiryosuke/spring-api-harness-maven-plugin/0.3.0)
+
+## Selecting and configuring checks
+
+Use `ruleSets` to select `java`, `java-quality`, `layered`, `ddd`, `spring`, or `testing`. Specify `basePackage` for `layered` or `ddd`. Add this configuration to the plugin to check layer dependencies and recognize ports in `application.gateway`.
+
+```xml
+<configuration>
+  <ruleSets>
+    <ruleSet>java</ruleSet>
+    <ruleSet>layered</ruleSet>
+    <ruleSet>ddd</ruleSet>
+  </ruleSets>
+  <basePackage>com.example.orders</basePackage>
+  <ruleSettings>
+    <ddd.ports>com.example.orders.application.gateway</ddd.ports>
+    <ddd.portContracts>com.example.orders.application.gateway.contract</ddd.portContracts>
+  </ruleSettings>
+</configuration>
+```
+
+Use `ruleSettings` to adjust supported package names and naming patterns, and `disabledRules` to skip rules that permit it. SQL and OpenAPI executions use `resourceRules` to select their checks. [Configuration reference](docs/architecture.md#規約セットの選択) · [Example that allows `var`](docs/architecture.md#個別のjava規約を外す) · [Consumer CI setup](docs/ci-governance.md#consumer-workflow-example)
+
+The development build also checks for all four layers and for Bean Validation constraints on request body types. [Development checks](docs/architecture.md#開発版で追加した検査)
 
 ## Checking SQL
 
@@ -41,16 +64,17 @@ Add the following execution to the same plugin to check Spring JDBC and JPA nati
 </execution>
 ```
 
-The check flags lowercase SQL keywords (CP01) and one-character table aliases (AL06). Version `0.2.1` provisions Python and SQLFluff automatically on supported platforms. The first run needs access to GitHub Releases and PyPI. Use `check-resources` for standalone SQL files. [SQL file configuration and supported platforms](docs/resource-checks.md)
+The check flags lowercase SQL keywords (CP01), one-character aliases (AL06), and other SQL violations. The plugin provisions Python and SQLFluff automatically on supported platforms. The first run needs access to GitHub Releases and PyPI. Use `check-resources` for standalone SQL files or an OpenAPI document. [SQL and OpenAPI configuration](docs/resource-checks.md)
 
 ## Finding reports
 
 | Goal | What it checks or generates | Output under `target/spring-api-harness/` |
 | --- | --- | --- |
-| `check` | Java conventions and domain dependencies | `results.sarif` |
+| `check` | Java, Spring, testing, and architecture rules selected in the POM | `results.sarif` |
+| `check-build` | Effective Maven build conventions | `maven.sarif` |
 | `check-java-sql` | SQL embedded in Java | `java-sql.sarif` |
 | `check-resources` | Selected SQL files or OpenAPI documents | `sql.sarif` or `openapi.sarif` |
-| `check-diff` | Direct Maven dependency changes between two Git commits | `diff.sarif` |
+| `check-diff` | Maven dependency, build, and CI configuration changes between two Git commits | `diff.sarif` |
 | `catalog` | Rule IDs, descriptions, remediation, and waiver policy | `catalog.md` |
 
 Unresolved violations (`FAIL`) and analysis errors (`ERROR`) fail the build. For rules that allow exceptions, record a human-approved finding in `.harness/exceptions.json`. Matching findings appear as `WAIVED` in later runs. [Consumer CI and waivers](docs/ci-governance.md)
@@ -58,7 +82,6 @@ Unresolved violations (`FAIL`) and analysis errors (`ERROR`) fail the build. For
 ## Development and release
 
 - [Rule catalog](docs/rules.md)
-- [Development build rule sets and Maven settings](docs/architecture.md)
 - [Package layout and adding a rule](docs/rule-design.md)
 - [Development status and review items](docs/mvp.md)
 - [Release notes](CHANGELOG.md)

@@ -82,7 +82,7 @@ public final class SpringAnnotations {
         visited.remove(name);
     }
 
-    private static boolean runtimeVisible(AnnotationMirror annotation) {
+    static boolean runtimeVisible(AnnotationMirror annotation) {
         return annotation.getAnnotationType().asElement().getAnnotationMirrors().stream()
                 .filter(meta -> SourceScanner.annotationName(meta).equals("java.lang.annotation.Retention"))
                 .flatMap(meta -> meta.getElementValues().values().stream())

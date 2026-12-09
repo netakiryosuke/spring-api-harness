@@ -1,18 +1,47 @@
 # 開発状況
 
-公開版は `0.2.1`。CIと独立したSpring Bootプロジェクトで、Pythonの事前設定なしにSQLファイルとJava内SQLを検査できることを確認した。 [配布物](https://repo.maven.apache.org/maven2/io/github/netakiryosuke/spring-api-harness-maven-plugin/0.2.1/)・[公開後の3 OSのCI](https://github.com/netakiryosuke/spring-api-harness/actions/runs/47635317859)
+公開版は `0.3.0`。PR #7の規約追加を含み、カタログは58件。Central公開後にLinux・Windows・macOSから公開版を取得し、Pythonの事前設定なしでのSQL検査を確認した。 [配布物](https://repo.maven.apache.org/maven2/io/github/netakiryosuke/spring-api-harness-maven-plugin/0.3.0/)・[公開と3 OSの検証](https://github.com/netakiryosuke/spring-api-harness/actions/runs/47803971944)
 
 ## レビュー待ちと引き継ぎ
 
+- **リリースノート**。`0.3.0` から日英で記録し、今後はタグを付ける前に版ごとの内容を追記する。公開済みのGitHub Releaseへの転記は残作業。 [英語版](../CHANGELOG.md)・[日本語版](../CHANGELOG.ja.md)・[公開手順](releasing.md#版を公開する)
+- **導入手順**。日英のREADMEと利用側のPOM・CI・SQLの例を `0.3.0` に更新した。READMEに規約セット、パッケージ設定、無効化の案内を追加した。 [利用方法](../README.ja.md#規約を選ぶ調整する)・[利用側CIの例](ci-governance.md#consumer-workflow-example)
+- **プロジェクト別の規約設定**。POMの `ruleSets`、`disabledRules`、`ruleSettings`、SQL・OpenAPIの `resourceRules` を使う。共通設定は親POMで継承できる。公開版で `java.no-var` を無効にしても `java.optional-usage` が検査されることを確認した。追加する設定はパッケージ、命名パターンなど規約ごとに意味を限定し、設定値を検証する案。 [カスタマイズの設計案](#カスタマイズの設計案)・[検証済みのPOM例](architecture.md#個別のjava規約を外す)
+- **開発版の追加規約**。四層の存在確認は `layered.requireFourLayers` で選択する。`spring` では、`@RequestBody` のクラス・recordのBean Validation制約を確認する。Spring MVCを使う利用側ビルドで、制約のあるボディの実行時検証と、制約が不要な一件だけを台帳で承認できることを確認した。 [開発版の設定](architecture.md#開発版で追加した検査)
+- **PR #8の再レビュー**。型引数が異なる多段の `@Valid` をたどり、再帰で型引数が増え続ける経路は打ち切る。制約の宣言とコンテナの実行時保持を確認し、Hibernate Validatorで有効な制約と無効な注釈を照合した。 [PR #8](https://github.com/netakiryosuke/spring-api-harness/pull/8)
+- **例外申請可否の見直し**。現行の申請可否は規約表に記載している。今後、共通で申請不可にする規約を追加する場合は人間が判断する。利用側は台帳の `nonWaivableRules` で申請不可の規約を追加できる。 [規約表](rules.md)・[例外の扱い](ci-governance.md#承認した一件を再実行でも許可する)
+- **追加検査の候補**。単一のSpring Dataプロジェクションの扱い、Clockのメソッド参照、二重にラップした例外、`common` の名称制限、UUID型の自動検査、ユースケースとMermaid図の対応検査。実装する場合は対象や判定条件を決める。
+- **Git差分検査の拡張候補**。別のPOMから継承した任意のプロパティや実行時の値を含む変更の比較。Effective POMを使う場合の再現性と実行コストを検討する。 [現行の差分検査と比較方式](ci-governance.md#gitの差分を使う場合)
+
+### カスタマイズの設計案
+
+| やりたいこと | 初回の対応案 |
+| --- | --- |
+| プロジェクトで不要な規約を外す | `check` の `ruleSets` でセットを選び、`disabledRules` に許可済みの規約IDを列挙する。SQL・OpenAPIは既存の `resourceRules` で実行する規約を選ぶ |
+| 判定基準をプロジェクトに合わせる | `ruleSettings` のパッケージ名や命名パターンなどを使う。追加する設定は利用例ごとに決め、使える値と既定値を規約表から確認できるようにする |
+| チーム内で設定を共有する | Mavenの親POMまたはプラグイン設定を共有する。専用設定ファイルは複数のビルドツールで共有する用途などが生じた時点で検討する |
+| 独自の判定を追加する | 利用側で追加したい判定の例を集める。外部規約の読み込みを実装する場合は、規約IDの衝突、プラグインとの互換性、実行環境の扱いを設計する |
+
+`disabledRules` の可否と違反ごとの例外申請可否は、各規約で把握できるようにする。`check-diff` はPOMの `disabledRules`、`resourceRules`、`ruleSets`、`ruleSettings` の変更を検出する。SQLのCP01・AL06は個別の例外申請が不可で、現行の `resourceRules` では選択対象から外せる。SQLを選んだプロジェクトでも常に実行を求めるかはレビュー事項。 [規約セットと設定](architecture.md#規約セットの選択)・[CIと例外承認](ci-governance.md)
+
+### 四層の検査の残課題
+
+既存の依存方向と同じ四層をモジュールごとに扱う。層を複数のMavenモジュールに分ける構成、層名や起点の変更は今後の検討対象。
+
+### 入力検証の残課題
+
+`@RequestParam` の下限チェックなど、標準制約に移せる手書きの検査の検出は追加候補。Domainへの適用を広げる場合は、コンストラクタやファクトリを直接呼んだ場合にも不変条件が保証されるよう、制約をいつ実行するかを決める。 [Jakarta Bean Validationの実行方法](https://jakarta.ee/specifications/bean-validation/3.0/jakarta-bean-validation-spec-3.0.html#validationapi)
+
+## 0.3.0までに確認した内容
+
 - **保守性**。既存規約をセット別に配置するPR #6はmainにマージ済み。一時コピーでレイヤー規約を1件追加し、セット定義からカタログと実行に反映されることを確認した。 [パッケージ構成と追加手順](rule-design.md)
-- **規約の実装**。開発版のカタログは58件。Javaの型検査、レイヤー、DDD、Spring、テスト、SQL、OpenAPI、Maven・Git差分に追加した。SQLファイルとJava内SQLには同じ規約選択を適用する。 [規約表と各規約の詳細](rules.md)・[規約セットの選択](architecture.md#規約セットの選択)
-- **検証結果**。Corretto 25の `./mvnw -B -ntp -P release-artifacts install` で単体45件と利用側ビルド4件が成功し、sources・Javadocも生成した。PR #7の規約追加では、LinuxとWindowsのビルド、およびLinux・Windows・macOSのSQLランタイム検証が成功した。 [PR #7のCI](https://github.com/netakiryosuke/spring-api-harness/actions/runs/47674116427)・[SQL・OpenAPIの検証方法](resource-checks.md)
+- **規約の実装**。Javaの型検査、レイヤー、DDD、Spring、テスト、SQL、OpenAPI、Maven・Git差分の規約を収録した。SQLファイルとJava内SQLには同じ規約選択を適用する。 [規約表と各規約の詳細](rules.md)
+- **検証結果**。Corretto 25の `./mvnw -B -ntp -P release-artifacts install` で単体82件と利用側ビルド4件が成功し、sources・Javadocも生成した。mainのLinux・Windowsビルドと、Linux・Windows・macOSのSQLランタイム検証が成功した。 [mainのCI](https://github.com/netakiryosuke/spring-api-harness/actions/runs/47803851855)
 - **依存の承認**。SpringのYAML設定の解析に `org.yaml:snakeyaml:2.7` を追加した。Apache-2.0の独立したMaven依存であり、生成した配布JARに含まれないことを確認し、今回の追加の承認を台帳に記録した。 [SnakeYAML 2.7の配布情報](https://central.sonatype.com/artifact/org.yaml/snakeyaml/2.7)・[Apache-2.0の条文](https://www.apache.org/licenses/LICENSE-2.0.txt)
 - **統合テスト用POMの承認**。規約セットの追加、`check-build` の実行、Spring Bootの依存管理の必須化について、PR #7で検出された3件の承認を台帳に記録した。 [統合テスト用POM](../src/it/spring-boot/pom.xml)・[承認台帳](../.harness/exceptions.json)
 - **判定範囲**。Repositoryの派生検索は基本的な名前・型・単一プロパティを検査し、複合条件の解釈はSpring Dataで確認する。型解析に注釈プロセッサーの再実行が必要な構成はERRORになる。DB更新の結果、HTTP契約、トランザクションの実効性は利用側のテストで扱う。 [現在のMaven設定](architecture.md#mavenとの接続)
 - **PR #7の再レビュー**。Mavenの差分検査とプラグイン版の由来、Springのプロキシ・継承呼び出し、DDDのモデルとEnum永続化、Bootの複数文書propertiesを補強した。REST MappingとData JDBCの `@Sql` は実行時保持のメタアノテーションをたどり、`@AliasFor` の指定値と既定値を反映する。 [Maven差分の範囲](ci-governance.md#gitの差分を使う場合)・[プロキシ設定](architecture.md#規約セットの選択)
 - **独立レビュー**。別プラグイン間の実行順とMavenの取得先、直接消費したファイルストリーム、同期のDB書き込み、Controllerのインターフェース、JPAの基底クラス、SQL区切りとJavaの加算を回帰テストに追加した。Application直下を含め、型名の接尾辞から独自DTO・Commandを識別する。 [規約セットの選択](architecture.md#規約セットの選択)
-- **追加レビュー**。JDBC型の契約への漏出、派生削除のEntityコレクション、継承したprivateプロパティ、`BufferedReader.lines()`、Java内SQLの代入変換、クラスレベルの `@Sql` の継承を回帰テストに追加した。単一プロジェクションの扱い、Clockのメソッド参照、二段でラップした例外は保留した。 [SQLの検査範囲](resource-checks.md)
-- **保留項目**。4層の存在確認、`common` の名称制限、UUID型の自動検査、ユースケースとMermaid図の対応検査は、判定条件や必要性が固まってから再検討する。
+- **追加レビュー**。JDBC型の契約への漏出、派生削除のEntityコレクション、継承したprivateプロパティ、`BufferedReader.lines()`、Java内SQLの代入変換、クラスレベルの `@Sql` の継承を回帰テストに追加した。 [SQLの検査範囲](resource-checks.md)
 
 依存追加の承認は台帳で確認できる。承認が該当した違反をWAIVEDとし、マージ制限は利用側リポジトリで設定する。 [承認台帳](../.harness/exceptions.json)・[CIと例外申請の手順](ci-governance.md)
