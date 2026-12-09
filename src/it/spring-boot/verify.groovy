@@ -4,7 +4,9 @@ def report = new JsonSlurper().parse(new File(basedir, "target/spring-api-harnes
 assert report.version == "2.1.0"
 def runs = report.runs.collectEntries { [(it.tool.driver.rules[0].id): it] }
 assert runs.keySet().containsAll(["layered.domain-dependency", "java.no-var"])
-assert ["java.no-var", "layered.domain-dependency"].every { runs[it].properties.status == "PASS" }
+assert ["java.no-var", "java.no-static-import", "java.unnecessary-qualified-type", "layered.domain-dependency"].every {
+    runs[it].properties.status == "PASS"
+}
 assert runs.values().every { it.properties.status in ["PASS", "SKIPPED"] && it.invocations[0].executionSuccessful }
 assert runs.values().every { it.results.isEmpty() }
 new java.util.zip.ZipFile(new File(basedir, "target/spring-boot-1.jar")).withCloseable { jar ->

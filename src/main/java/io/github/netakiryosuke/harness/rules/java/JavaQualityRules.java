@@ -48,8 +48,12 @@ public final class JavaQualityRules {
     /** ハーネスの規約に対する例外を、対象が明確な台帳で扱う。 */
     static final Rule SUPPRESSION = rule("harness-suppression", "SuppressWarningsでハーネスの規約IDを抑止しない",
             "必要な場合はハーネスの例外台帳を使ってください。");
+    /** 型のパッケージ名を省いても参照先が変わらないJavaコードでは、importと短い型名を使う。 */
+    static final Rule QUALIFIED_TYPE = rule("unnecessary-qualified-type", "不要な完全修飾型名を使用しない",
+            "同じ型を指す場合はパッケージ名を省き、必要に応じて型をimportしてください。");
 
-    private static final List<Rule> RULES = List.of(OPTIONAL, EMPTY, COMPARISON, TEXT_BLOCK, CAUSE, CLOSE, MUTABLE, SUPPRESSION);
+    private static final List<Rule> RULES = List.of(OPTIONAL, EMPTY, COMPARISON, TEXT_BLOCK, CAUSE, CLOSE, MUTABLE,
+            SUPPRESSION, QUALIFIED_TYPE);
     private static final Map<Rule, JavaAnalysis.Check> CHECKS = checks();
 
     public static final StaticRuleSet SET = new StaticRuleSet(SET_NAME, RULES, Set.copyOf(RULES), JavaQualityRules::evaluate);
@@ -74,7 +78,8 @@ public final class JavaQualityRules {
     private static Map<Rule, JavaAnalysis.Check> checks() {
         Map<Rule, JavaAnalysis.Check> checks = new LinkedHashMap<>();
         for (Rule rule : RULES) {
-            checks.put(rule, (unit, findings) -> new Inspector(unit, rule, findings).scan(unit.tree(), null));
+            checks.put(rule, rule.equals(QUALIFIED_TYPE) ? UnnecessaryQualifiedTypeCheck::inspect
+                    : (unit, findings) -> new Inspector(unit, rule, findings).scan(unit.tree(), null));
         }
         return Map.copyOf(checks);
     }

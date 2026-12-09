@@ -1,8 +1,10 @@
 package example;
 
+import static java.util.Objects.requireNonNull;
+
 final class OrderFixture {
-    String id() {
+    java.lang.String id() {
         var value = "order";
-        return value;
+        return requireNonNull(value);
     }
 }

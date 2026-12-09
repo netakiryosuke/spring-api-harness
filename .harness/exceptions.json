@@ -121,6 +121,17 @@
       "approvedBy": "リポジトリ利用者（チャットで承認）",
       "approvedAt": "2026-12-07",
       "reason": "統合テスト用POMでSpring Bootの親POMによる依存管理を検証するため。"
+    },
+    {
+      "module": ".",
+      "ruleId": "maven.check-scope-change",
+      "file": "src/it/java17-violations/pom.xml",
+      "target": "build/plugins/@project.groupId@:@project.artifactId@/configuration/ruleSets",
+      "fingerprint": "9eb8dcee8b0d216ee8cad6f5fd85cafef35b9b9cef946c745067a867e96bc942",
+      "disposition": "accepted",
+      "approvedBy": "リポジトリ利用者（チャットで承認）",
+      "approvedAt": "2026-12-10T04:48+09:00",
+      "reason": "Java 17の検証用POMにjava-qualityを追加し、不要な完全修飾型名が利用側のverifyで検出されることを確認するため。"
     }
   ]
 }

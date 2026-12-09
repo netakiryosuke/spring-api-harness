@@ -20,6 +20,7 @@
 | [`maven.plugin-versions`](#mavenplugin-versions) | `dependencies` | 宣言したMavenプラグインのバージョンを明示する | 可 |
 | [`maven.quality-gate-change`](#mavenquality-gate-change) | `dependencies` | ハーネスとCI設定の変更を確認する | 可 |
 | [`maven.version-properties`](#mavenversion-properties) | `dependencies` | 指定した依存の版をMavenプロパティで管理する | 可 |
+| [`java.no-static-import`](#javano-static-import) | `java` | static importを使用しない | 可 |
 | [`java.no-var`](#javano-var) | `java` | Javaの型宣言でvarを使用しない | 可 |
 | [`java.close-resource`](#javaclose-resource) | `java-quality` | 直接取得したI/Oリソースを解放する | 可 |
 | [`java.empty-not-null`](#javaempty-not-null) | `java-quality` | Optionalやコレクションをnullで返さない | 可 |
@@ -28,6 +29,7 @@
 | [`java.mutable-shared-type`](#javamutable-shared-type) | `java-quality` | 既知の非スレッドセーフ型を共有せず、可変キーを避ける | 可 |
 | [`java.optional-usage`](#javaoptional-usage) | `java-quality` | Optionalの直接取得、フィールドと引数への使用を禁止する | 可 |
 | [`java.text-block`](#javatext-block) | `java-quality` | 複数行の文字列リテラルをテキストブロックにする | 可 |
+| [`java.unnecessary-qualified-type`](#javaunnecessary-qualified-type) | `java-quality` | 不要な完全修飾型名を使用しない | 可 |
 | [`java.value-comparison`](#javavalue-comparison) | `java-quality` | 評価対象を左辺に置き、文字列の値をnull安全に比較する | 可 |
 | [`layered.application-contract`](#layeredapplication-contract) | `layered` | ApplicationのHTTP型と独自DTO・Commandを禁止する | 可 |
 | [`layered.controller-repository`](#layeredcontroller-repository) | `layered` | ControllerからRepositoryに直接依存しない | 可 |
@@ -221,6 +223,17 @@ Spring Bootの依存管理と明示版を確認する。
 - 規約版 1
 - 例外申請 可
 
+## java.no-static-import
+
+static importを使用しない。
+
+宣言元の型をimportし、型名を付けてメンバーを参照してください。
+
+- 規約セット `java`
+- 検証ツール javac
+- 規約版 1
+- 例外申請 可
+
 ## java.no-var
 
 Javaの型宣言でvarを使用しない。
@@ -303,6 +316,17 @@ Optionalを戻り値で使い、mapやorElseThrowなどで値を処理してく�
 複数行の文字列リテラルをテキストブロックにする。
 
 複数の行をテキストブロックで記述してください。
+
+- 規約セット `java-quality`
+- 検証ツール javac
+- 規約版 1
+- 例外申請 可
+
+## java.unnecessary-qualified-type
+
+不要な完全修飾型名を使用しない。
+
+同じ型を指す場合はパッケージ名を省き、必要に応じて型をimportしてください。
 
 - 規約セット `java-quality`
 - 検証ツール javac

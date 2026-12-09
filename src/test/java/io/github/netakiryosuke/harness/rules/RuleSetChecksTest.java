@@ -4,6 +4,7 @@ import io.github.netakiryosuke.harness.rules.ddd.DomainRules;
 import io.github.netakiryosuke.harness.rules.java.JavaQualityRules;
 import io.github.netakiryosuke.harness.rules.layered.LayeredRules;
 import io.github.netakiryosuke.harness.rules.spring.SpringRules;
+import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -16,10 +17,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
-
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class RuleSetChecksTest {
     @TempDir Path base;
@@ -53,20 +50,20 @@ class RuleSetChecksTest {
                 }
                 """);
         Map<String, CheckResult> runs = run(JavaQualityRules.SET, List.of(source), Map.of(), List.of("--release", "21"));
-        assertEquals(8, runs.size());
+        Assertions.assertEquals(9, runs.size());
         for (CheckResult result : runs.values()) {
-            assertEquals("FAIL", result.status(), result.toString());
-            assertTrue(result.findings().stream().allMatch(finding -> finding.line() > 0 && finding.fingerprint() != null));
+            Assertions.assertEquals("FAIL", result.status(), result.toString());
+            Assertions.assertTrue(result.findings().stream().allMatch(finding -> finding.line() > 0 && finding.fingerprint() != null));
         }
-        assertEquals(1, runs.get("java.close-resource").findings().size());
+        Assertions.assertEquals(1, runs.get("java.close-resource").findings().size());
     }
 
     @Test
     void textBlockRuleSkipsJava8Source() throws Exception {
         Path source = file("Legacy.java", "class Legacy { String words() { return \"a\\n\" + \"b\"; } }");
         Map<String, CheckResult> runs = run(JavaQualityRules.SET, List.of(source), Map.of(), List.of("--release", "8"));
-        assertEquals("SKIPPED", runs.get("java.text-block").status());
-        assertFalse(runs.values().stream().anyMatch(result -> result.status().equals("ERROR")));
+        Assertions.assertEquals("SKIPPED", runs.get("java.text-block").status());
+        Assertions.assertFalse(runs.values().stream().anyMatch(result -> result.status().equals("ERROR")));
     }
 
     @Test
@@ -104,11 +101,11 @@ class RuleSetChecksTest {
                         """));
         Map<String, CheckResult> runs = run(DomainRules.SET, sources, Map.of("ddd.ports", "example.application.gateway",
                 "ddd.portContracts", "example.application.gateway.contract"), List.of());
-        assertEquals(1, runs.get("ddd.domain-model").findings().size(), runs.toString());
-        assertEquals(1, runs.get("ddd.port-and-repository-placement").findings().size(), runs.toString());
-        assertEquals(2, runs.get("ddd.repository-signature").findings().size(), runs.toString());
-        assertEquals(1, runs.get("ddd.independent-contract").findings().size(), runs.toString());
-        assertEquals(1, runs.get("ddd.clock").findings().size(), runs.toString());
+        Assertions.assertEquals(1, runs.get("ddd.domain-model").findings().size(), runs.toString());
+        Assertions.assertEquals(1, runs.get("ddd.port-and-repository-placement").findings().size(), runs.toString());
+        Assertions.assertEquals(2, runs.get("ddd.repository-signature").findings().size(), runs.toString());
+        Assertions.assertEquals(1, runs.get("ddd.independent-contract").findings().size(), runs.toString());
+        Assertions.assertEquals(1, runs.get("ddd.clock").findings().size(), runs.toString());
     }
 
     @Test
@@ -131,10 +128,10 @@ class RuleSetChecksTest {
                         @interface EntityMarker {}
                         """));
         Map<String, CheckResult> runs = run(DomainRules.SET, sources, Map.of("ddd.enumStorage", "string"), List.of());
-        assertEquals("PASS", runs.get("ddd.domain-model").status());
+        Assertions.assertEquals("PASS", runs.get("ddd.domain-model").status());
         CheckResult result = runs.get("ddd.enum-persistence");
-        assertEquals(1, result.findings().size(), result.toString());
-        assertTrue(result.findings().getFirst().target().contains("getPrevious"), result.toString());
+        Assertions.assertEquals(1, result.findings().size(), result.toString());
+        Assertions.assertTrue(result.findings().getFirst().target().contains("getPrevious"), result.toString());
     }
 
     @Test
@@ -153,12 +150,12 @@ class RuleSetChecksTest {
                         """));
         CheckResult converter = run(DomainRules.SET, sources, Map.of("ddd.enumStorage", "converter"), List.of())
                 .get("ddd.enum-persistence");
-        assertEquals(1, converter.findings().size(), converter.toString());
-        assertEquals(4, converter.findings().getFirst().line(), converter.toString());
+        Assertions.assertEquals(1, converter.findings().size(), converter.toString());
+        Assertions.assertEquals(4, converter.findings().getFirst().line(), converter.toString());
         CheckResult ordinal = run(DomainRules.SET, sources, Map.of("ddd.enumStorage", "ordinal"), List.of())
                 .get("ddd.enum-persistence");
-        assertEquals(1, ordinal.findings().size(), ordinal.toString());
-        assertEquals(5, ordinal.findings().getFirst().line(), ordinal.toString());
+        Assertions.assertEquals(1, ordinal.findings().size(), ordinal.toString());
+        Assertions.assertEquals(5, ordinal.findings().getFirst().line(), ordinal.toString());
     }
 
     @Test
@@ -179,8 +176,8 @@ class RuleSetChecksTest {
                         }
                         """));
         CheckResult result = run(DomainRules.SET, sources, Map.of(), List.of()).get("ddd.independent-contract");
-        assertEquals(3, result.findings().size(), result.toString());
-        assertTrue(result.findings().stream().noneMatch(finding -> finding.target().contains("recordedAt")), result.toString());
+        Assertions.assertEquals(3, result.findings().size(), result.toString());
+        Assertions.assertTrue(result.findings().stream().noneMatch(finding -> finding.target().contains("recordedAt")), result.toString());
     }
 
     @Test
@@ -226,10 +223,10 @@ class RuleSetChecksTest {
                         """));
         CheckResult result = run(DomainRules.SET, sources, Map.of(), List.of()).get("ddd.repository-signature");
         List<String> targets = result.findings().stream().map(CheckResult.Finding::target).toList();
-        assertEquals(3, targets.size(), result.toString());
-        assertTrue(targets.stream().anyMatch(target -> target.contains("SpringUsers#removeByLabel(")), result.toString());
-        assertTrue(targets.stream().anyMatch(target -> target.contains("DefinedUsers#removeByLabel(")), result.toString());
-        assertTrue(targets.stream().anyMatch(target -> target.contains("findByUnknown(")), result.toString());
+        Assertions.assertEquals(3, targets.size(), result.toString());
+        Assertions.assertTrue(targets.stream().anyMatch(target -> target.contains("SpringUsers#removeByLabel(")), result.toString());
+        Assertions.assertTrue(targets.stream().anyMatch(target -> target.contains("DefinedUsers#removeByLabel(")), result.toString());
+        Assertions.assertTrue(targets.stream().anyMatch(target -> target.contains("findByUnknown(")), result.toString());
     }
 
     @Test
@@ -255,10 +252,10 @@ class RuleSetChecksTest {
                         enum State { OPEN }
                         """));
         Map<String, CheckResult> results = run(DomainRules.SET, sources, Map.of("ddd.enumStorage", "string"), List.of());
-        assertEquals("PASS", results.get("ddd.domain-model").status(), results.toString());
+        Assertions.assertEquals("PASS", results.get("ddd.domain-model").status(), results.toString());
         CheckResult persistence = results.get("ddd.enum-persistence");
-        assertEquals(1, persistence.findings().size(), persistence.toString());
-        assertEquals(4, persistence.findings().getFirst().line(), persistence.toString());
+        Assertions.assertEquals(1, persistence.findings().size(), persistence.toString());
+        Assertions.assertEquals(4, persistence.findings().getFirst().line(), persistence.toString());
     }
 
     @Test
@@ -271,20 +268,20 @@ class RuleSetChecksTest {
         List<Path> complete = List.of(domain, application, metadata, controller, adapter);
         List<String> arguments = new ArrayList<>(List.of("-d", base.resolve("classes").toString()));
         complete.stream().map(Path::toString).forEach(arguments::add);
-        assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, null, null, arguments.toArray(String[]::new)));
+        Assertions.assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, null, null, arguments.toArray(String[]::new)));
 
         String ruleId = "layered.four-layers";
         String option = "layered.requireFourLayers";
         List<Path> incomplete = List.of(domain, application, metadata);
-        assertEquals("SKIPPED", run(LayeredRules.SET, incomplete, Map.of(), List.of()).get(ruleId).status());
-        assertEquals("ERROR", run(LayeredRules.SET, complete, Map.of(option, "yes"), List.of()).get(ruleId).status());
-        assertEquals("PASS", run(LayeredRules.SET, complete, Map.of(option, "true"), List.of()).get(ruleId).status());
+        Assertions.assertEquals("SKIPPED", run(LayeredRules.SET, incomplete, Map.of(), List.of()).get(ruleId).status());
+        Assertions.assertEquals("ERROR", run(LayeredRules.SET, complete, Map.of(option, "yes"), List.of()).get(ruleId).status());
+        Assertions.assertEquals("PASS", run(LayeredRules.SET, complete, Map.of(option, "true"), List.of()).get(ruleId).status());
 
         CheckResult missing = run(LayeredRules.SET, incomplete, Map.of(option, "true"), List.of()).get(ruleId);
-        assertEquals("FAIL", missing.status(), missing.toString());
-        assertEquals(Set.of("example.presentation", "example.infrastructure"),
+        Assertions.assertEquals("FAIL", missing.status(), missing.toString());
+        Assertions.assertEquals(Set.of("example.presentation", "example.infrastructure"),
                 missing.findings().stream().map(CheckResult.Finding::target).collect(Collectors.toSet()));
-        assertEquals(2, missing.findings().stream().map(CheckResult.Finding::fingerprint).distinct().count());
+        Assertions.assertEquals(2, missing.findings().stream().map(CheckResult.Finding::fingerprint).distinct().count());
     }
 
     @Test
@@ -302,15 +299,15 @@ class RuleSetChecksTest {
                         """));
         List<String> arguments = new ArrayList<>(List.of("-d", base.resolve("classes").toString()));
         sources.stream().map(Path::toString).forEach(arguments::add);
-        assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, null, null, arguments.toArray(String[]::new)));
+        Assertions.assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, null, null, arguments.toArray(String[]::new)));
         Map<String, CheckResult> runs = run(LayeredRules.SET, sources, Map.of(
                 "ddd.ports", "example.application.gateway",
                 "ddd.portContracts", "example.application.contract",
                 "layered.applicationDtoPackages", "example.application.contract"), List.of());
         CheckResult result = runs.get("layered.direction");
-        assertEquals(1, result.findings().size(), result.toString());
-        assertTrue(result.findings().getFirst().message().contains("example.application.Service"), result.toString());
-        assertEquals("PASS", runs.get("layered.application-contract").status());
+        Assertions.assertEquals(1, result.findings().size(), result.toString());
+        Assertions.assertTrue(result.findings().getFirst().message().contains("example.application.Service"), result.toString());
+        Assertions.assertEquals("PASS", runs.get("layered.application-contract").status());
     }
 
     @Test
@@ -339,17 +336,17 @@ class RuleSetChecksTest {
                 file("example/presentation/ApiDto.java", "package example.presentation; record ApiDto() {}"));
         List<String> arguments = new ArrayList<>(List.of("-d", base.resolve("classes").toString()));
         sources.stream().map(Path::toString).forEach(arguments::add);
-        assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, null, null, arguments.toArray(String[]::new)));
+        Assertions.assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, null, null, arguments.toArray(String[]::new)));
         CheckResult result = run(LayeredRules.SET, sources, Map.of(
                 "ddd.portContracts", "example.application.integration",
                 "layered.applicationDtoPackages", "example.application.payload"), List.of()).get("layered.application-contract");
-        assertEquals("FAIL", result.status(), result.toString());
-        assertEquals(6, result.findings().size(), result.toString());
+        Assertions.assertEquals("FAIL", result.status(), result.toString());
+        Assertions.assertEquals(6, result.findings().size(), result.toString());
         Set<String> names = result.findings().stream().map(CheckResult.Finding::message).collect(Collectors.toSet());
         for (String name : List.of("CreateOrderCommand", "OrderDto", "CustomerDTO", "ShipOrderCommand", "Payload", "PayloadDto")) {
-            assertTrue(names.stream().anyMatch(message -> message.endsWith("." + name)), names.toString());
+            Assertions.assertTrue(names.stream().anyMatch(message -> message.endsWith("." + name)), names.toString());
         }
-        assertTrue(result.rule().waivable());
+        Assertions.assertTrue(result.rule().waivable());
     }
 
     @Test
@@ -388,12 +385,12 @@ class RuleSetChecksTest {
                         """));
         Map<String, CheckResult> runs = run(SpringRules.SET, sources, Map.of(), List.of());
         List<CheckResult.Finding> findings = runs.get("spring.transaction-boundary").findings();
-        assertEquals(1, findings.size(), runs.toString());
-        assertTrue(findings.getFirst().target().contains("unguarded"), findings.toString());
+        Assertions.assertEquals(1, findings.size(), runs.toString());
+        Assertions.assertTrue(findings.getFirst().target().contains("unguarded"), findings.toString());
         CheckResult proxy = runs.get("spring.proxy-boundary");
-        assertEquals(1, proxy.findings().size(), proxy.toString());
-        assertTrue(proxy.findings().getFirst().target().contains("finalUpdate"), proxy.toString());
-        assertEquals("PASS", run(SpringRules.SET, sources, Map.of("spring.adviceMode", "aspectj"), List.of())
+        Assertions.assertEquals(1, proxy.findings().size(), proxy.toString());
+        Assertions.assertTrue(proxy.findings().getFirst().target().contains("finalUpdate"), proxy.toString());
+        Assertions.assertEquals("PASS", run(SpringRules.SET, sources, Map.of("spring.adviceMode", "aspectj"), List.of())
                 .get("spring.proxy-boundary").status());
     }
 
@@ -418,8 +415,8 @@ class RuleSetChecksTest {
                         class Request extends BaseRequest {}
                         """));
         CheckResult result = run(SpringRules.SET, sources, Map.of(), List.of()).get("spring.rest-input");
-        assertEquals(1, result.findings().size(), result.toString());
-        assertTrue(result.findings().getFirst().target().contains("unchecked"), result.toString());
+        Assertions.assertEquals(1, result.findings().size(), result.toString());
+        Assertions.assertTrue(result.findings().getFirst().target().contains("unchecked"), result.toString());
     }
 
     @Test
@@ -480,19 +477,19 @@ class RuleSetChecksTest {
                         """));
         Map<String, CheckResult> results = run(SpringRules.SET, sources, Map.of(), List.of());
         CheckResult bodies = results.get("spring.request-body-constraints");
-        assertEquals("FAIL", bodies.status(), bodies.toString());
-        assertTrue(bodies.rule().waivable());
-        assertEquals(6, bodies.findings().size(), bodies.toString());
+        Assertions.assertEquals("FAIL", bodies.status(), bodies.toString());
+        Assertions.assertTrue(bodies.rule().waivable());
+        Assertions.assertEquals(6, bodies.findings().size(), bodies.toString());
         for (String method : List.of("empty(", "loop(", "notCascaded(", "keyNotCascaded(", "wrapperNotCascaded(", "inherited(")) {
-            assertTrue(bodies.findings().stream().anyMatch(finding -> finding.target().contains(method)
+            Assertions.assertTrue(bodies.findings().stream().anyMatch(finding -> finding.target().contains(method)
                     || finding.message().contains(method)), bodies.toString());
         }
-        assertEquals(6, bodies.findings().stream().map(CheckResult.Finding::fingerprint).distinct().count());
+        Assertions.assertEquals(6, bodies.findings().stream().map(CheckResult.Finding::fingerprint).distinct().count());
 
         CheckResult activation = results.get("spring.rest-input");
-        assertEquals(2, activation.findings().size(), activation.toString());
+        Assertions.assertEquals(2, activation.findings().size(), activation.toString());
         for (String method : List.of("undeclared(", "noActivationForElements(")) {
-            assertTrue(activation.findings().stream().anyMatch(finding -> finding.target().contains(method)), activation.toString());
+            Assertions.assertTrue(activation.findings().stream().anyMatch(finding -> finding.target().contains(method)), activation.toString());
         }
     }
 
@@ -529,17 +526,17 @@ class RuleSetChecksTest {
                         """));
         Map<String, CheckResult> results = run(SpringRules.SET, sources, Map.of(), List.of());
         CheckResult bodies = results.get("spring.request-body-constraints");
-        assertEquals("FAIL", bodies.status(), bodies.toString());
-        assertEquals(2, bodies.findings().size(), bodies.toString());
+        Assertions.assertEquals("FAIL", bodies.status(), bodies.toString());
+        Assertions.assertEquals(2, bodies.findings().size(), bodies.toString());
         for (String method : List.of("recursive(", "expanding(")) {
-            assertTrue(bodies.findings().stream().anyMatch(finding -> finding.target().contains(method)), bodies.toString());
+            Assertions.assertTrue(bodies.findings().stream().anyMatch(finding -> finding.target().contains(method)), bodies.toString());
         }
 
         CheckResult activation = results.get("spring.rest-input");
-        assertEquals("FAIL", activation.status(), activation.toString());
-        assertEquals(2, activation.findings().size(), activation.toString());
+        Assertions.assertEquals("FAIL", activation.status(), activation.toString());
+        Assertions.assertEquals(2, activation.findings().size(), activation.toString());
         for (String method : List.of("nestedHoldersWithoutValid(", "nestedListsWithoutValid(")) {
-            assertTrue(activation.findings().stream().anyMatch(finding -> finding.target().contains(method)), activation.toString());
+            Assertions.assertTrue(activation.findings().stream().anyMatch(finding -> finding.target().contains(method)), activation.toString());
         }
     }
 
@@ -583,12 +580,12 @@ class RuleSetChecksTest {
                         """));
         Map<String, CheckResult> results = run(SpringRules.SET, sources, Map.of(), List.of());
         CheckResult bodies = results.get("spring.request-body-constraints");
-        assertEquals("FAIL", bodies.status(), bodies.toString());
-        assertEquals(2, bodies.findings().size(), bodies.toString());
+        Assertions.assertEquals("FAIL", bodies.status(), bodies.toString());
+        Assertions.assertEquals(2, bodies.findings().size(), bodies.toString());
         for (String method : List.of("classRetention(", "unmarkedComposition(")) {
-            assertTrue(bodies.findings().stream().anyMatch(finding -> finding.target().contains(method)), bodies.toString());
+            Assertions.assertTrue(bodies.findings().stream().anyMatch(finding -> finding.target().contains(method)), bodies.toString());
         }
-        assertEquals("PASS", results.get("spring.rest-input").status(), results.toString());
+        Assertions.assertEquals("PASS", results.get("spring.rest-input").status(), results.toString());
     }
 
     @Test
@@ -619,11 +616,11 @@ class RuleSetChecksTest {
                         """));
         Map<String, CheckResult> runs = run(SpringRules.SET, sources, Map.of(), List.of());
         List<CheckResult.Finding> proxy = runs.get("spring.proxy-boundary").findings();
-        assertEquals(3, proxy.size(), proxy.toString());
-        assertTrue(proxy.stream().noneMatch(finding -> finding.target().contains("other")), proxy.toString());
+        Assertions.assertEquals(3, proxy.size(), proxy.toString());
+        Assertions.assertTrue(proxy.stream().noneMatch(finding -> finding.target().contains("other")), proxy.toString());
         List<CheckResult.Finding> transaction = runs.get("spring.transaction-boundary").findings();
-        assertEquals(1, transaction.size(), transaction.toString());
-        assertTrue(transaction.getFirst().target().contains("unguarded"), transaction.toString());
+        Assertions.assertEquals(1, transaction.size(), transaction.toString());
+        Assertions.assertTrue(transaction.getFirst().target().contains("unguarded"), transaction.toString());
     }
 
     @Test
@@ -648,8 +645,8 @@ class RuleSetChecksTest {
         Map<String, CheckResult> runs = run(SpringRules.SET, sources, Map.of(), List.of());
         for (String rule : List.of("spring.transaction-boundary", "spring.proxy-boundary")) {
             List<CheckResult.Finding> findings = runs.get(rule).findings();
-            assertEquals(1, findings.size(), runs.toString());
-            assertTrue(findings.getFirst().target().contains("invokeAdviceDirectly"), findings.toString());
+            Assertions.assertEquals(1, findings.size(), runs.toString());
+            Assertions.assertTrue(findings.getFirst().target().contains("invokeAdviceDirectly"), findings.toString());
         }
     }
 
@@ -678,9 +675,9 @@ class RuleSetChecksTest {
                         }
                         """));
         CheckResult result = run(SpringRules.SET, sources, Map.of(), List.of()).get("spring.transaction-boundary");
-        assertEquals(4, result.findings().size(), result.toString());
+        Assertions.assertEquals(4, result.findings().size(), result.toString());
         for (String name : List.of("byReference", "byLambda", "byMap", "byHelper")) {
-            assertTrue(result.findings().stream().anyMatch(finding -> finding.target().contains(name)), result.toString());
+            Assertions.assertTrue(result.findings().stream().anyMatch(finding -> finding.target().contains(name)), result.toString());
         }
     }
 
@@ -702,18 +699,18 @@ class RuleSetChecksTest {
                         }
                         """));
         String id = "spring.proxy-boundary";
-        assertEquals(3, run(SpringRules.SET, sources, Map.of(), List.of()).get(id).findings().size());
+        Assertions.assertEquals(3, run(SpringRules.SET, sources, Map.of(), List.of()).get(id).findings().size());
         file("src/main/resources/application.properties", """
                 spring.aop.proxy-target-class=true
                 #---
                 spring.aop.proxy-target-class=false
                 """);
         List<CheckResult.Finding> jdk = run(SpringRules.SET, sources, Map.of(), List.of()).get(id).findings();
-        assertEquals(2, jdk.size(), jdk.toString());
-        assertTrue(jdk.stream().noneMatch(finding -> finding.target().contains("java.lang.String")), jdk.toString());
+        Assertions.assertEquals(2, jdk.size(), jdk.toString());
+        Assertions.assertTrue(jdk.stream().noneMatch(finding -> finding.target().contains("java.lang.String")), jdk.toString());
         file("src/main/resources/application.properties", "spring.aop.proxy-target-class=${CLASS_PROXY:false}");
-        assertEquals(2, run(SpringRules.SET, sources, Map.of(), List.of()).get(id).findings().size());
-        assertEquals("PASS", run(SpringRules.SET, sources, Map.of("spring.adviceMode", "aspectj"), List.of()).get(id).status());
+        Assertions.assertEquals(2, run(SpringRules.SET, sources, Map.of(), List.of()).get(id).findings().size());
+        Assertions.assertEquals("PASS", run(SpringRules.SET, sources, Map.of("spring.adviceMode", "aspectj"), List.of()).get(id).status());
     }
 
     @Test
@@ -739,7 +736,7 @@ class RuleSetChecksTest {
         Map<String, CheckResult> runs = run(SpringRules.SET, sources, Map.of("spring.pathPattern", "/[a-z/]+"), List.of());
         for (String id : List.of("spring.http-method-name", "spring.rest-path", "spring.rest-domain-contract",
                 "spring.structured-properties")) {
-            assertEquals("FAIL", runs.get(id).status(), runs.toString());
+            Assertions.assertEquals("FAIL", runs.get(id).status(), runs.toString());
         }
     }
 
@@ -798,9 +795,9 @@ class RuleSetChecksTest {
         CheckResult result = run(SpringRules.SET, sources, Map.of("spring.pathPattern", "/[a-z/]+"), List.of())
                 .get("spring.rest-path");
         List<String> messages = result.findings().stream().map(CheckResult.Finding::message).toList();
-        assertEquals(2, messages.size(), result.toString());
-        assertTrue(messages.stream().anyMatch(message -> message.endsWith("/Bad/orders")), result.toString());
-        assertTrue(messages.stream().anyMatch(message -> message.endsWith("/clean/BadMethod")), result.toString());
+        Assertions.assertEquals(2, messages.size(), result.toString());
+        Assertions.assertTrue(messages.stream().anyMatch(message -> message.endsWith("/Bad/orders")), result.toString());
+        Assertions.assertTrue(messages.stream().anyMatch(message -> message.endsWith("/clean/BadMethod")), result.toString());
     }
 
     @Test
@@ -832,14 +829,14 @@ class RuleSetChecksTest {
                         """));
         Map<String, CheckResult> results = run(SpringRules.SET, sources, Map.of("spring.pathPattern", "/[a-z/]+"), List.of());
         CheckResult paths = results.get("spring.rest-path");
-        assertEquals(2, paths.findings().size(), paths.toString());
+        Assertions.assertEquals(2, paths.findings().size(), paths.toString());
         for (String path : List.of("/Orders/list", "/Legacy/health")) {
-            assertTrue(paths.findings().stream().anyMatch(finding -> finding.message().endsWith(path)), paths.toString());
+            Assertions.assertTrue(paths.findings().stream().anyMatch(finding -> finding.message().endsWith(path)), paths.toString());
         }
         CheckResult methods = results.get("spring.http-method-name");
-        assertEquals(2, methods.findings().size(), methods.toString());
-        assertTrue(methods.findings().stream().anyMatch(finding -> finding.target().contains("list(java.lang.Integer)")), methods.toString());
-        assertTrue(methods.findings().stream().anyMatch(finding -> finding.message().startsWith("health():")), methods.toString());
+        Assertions.assertEquals(2, methods.findings().size(), methods.toString());
+        Assertions.assertTrue(methods.findings().stream().anyMatch(finding -> finding.target().contains("list(java.lang.Integer)")), methods.toString());
+        Assertions.assertTrue(methods.findings().stream().anyMatch(finding -> finding.message().startsWith("health():")), methods.toString());
     }
 
     @Test
@@ -861,8 +858,8 @@ class RuleSetChecksTest {
                         """));
         CheckResult result = run(SpringRules.SET, sources, Map.of("spring.pathVariablePattern", ".*Id"), List.of())
                 .get("spring.rest-input");
-        assertEquals(2, result.findings().size(), result.toString());
-        assertEquals(2, result.findings().stream().map(CheckResult.Finding::fingerprint).distinct().count());
+        Assertions.assertEquals(2, result.findings().size(), result.toString());
+        Assertions.assertEquals(2, result.findings().stream().map(CheckResult.Finding::fingerprint).distinct().count());
     }
 
     @Test
@@ -870,7 +867,7 @@ class RuleSetChecksTest {
         file("src/main/resources/application.properties", "spring.main.allow-circular-references=true");
         file("src/main/resources/application-dev.yml", "spring: { main: { allow-circular-references: true } }");
         Map<String, CheckResult> runs = run(SpringRules.SET, List.of(), Map.of(), List.of());
-        assertEquals(2, runs.get("spring.no-circular-references").findings().size());
+        Assertions.assertEquals(2, runs.get("spring.no-circular-references").findings().size());
     }
 
     @Test
@@ -900,9 +897,9 @@ class RuleSetChecksTest {
                 spring.main.allow-circular-references=false
                 """);
         CheckResult result = run(SpringRules.SET, List.of(), Map.of(), List.of()).get("spring.no-circular-references");
-        assertEquals(2, result.findings().size(), result.toString());
-        assertTrue(result.findings().stream().allMatch(finding -> finding.file().endsWith("application.properties")), result.toString());
-        assertEquals(2, result.findings().stream().map(CheckResult.Finding::target).distinct().count());
+        Assertions.assertEquals(2, result.findings().size(), result.toString());
+        Assertions.assertTrue(result.findings().stream().allMatch(finding -> finding.file().endsWith("application.properties")), result.toString());
+        Assertions.assertEquals(2, result.findings().stream().map(CheckResult.Finding::target).distinct().count());
     }
 
     @Test
@@ -914,7 +911,7 @@ class RuleSetChecksTest {
                     allow-circular-references: true
                 """);
         CheckResult result = run(SpringRules.SET, List.of(), Map.of(), List.of()).get("spring.no-circular-references");
-        assertEquals("FAIL", result.status(), result.toString());
+        Assertions.assertEquals("FAIL", result.status(), result.toString());
     }
 
     private Path annotation(String type, String methods) throws Exception {

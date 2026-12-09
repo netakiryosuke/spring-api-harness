@@ -10,6 +10,7 @@ assert runs(".").values().every { it.properties.status == "SKIPPED" }
 ["orders", "billing"].each { module ->
     def checks = runs(module)
     assert checks["java.no-var"].properties.status == "PASS"
+    assert checks["java.no-static-import"].properties.status == "PASS"
     def domain = checks["layered.domain-dependency"]
     assert domain.properties.status == "PASS"
     assert domain.properties.approvalModule == module
