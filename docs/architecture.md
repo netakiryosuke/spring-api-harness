@@ -72,7 +72,7 @@ Java規約とレイヤー依存を検査する場合は、[READMEのプラグイ
 
 プロキシ検査は、静的に確認できる `application` の設定と型に付いた `@Proxyable` を読み、Spring Bootの既定はクラスベースとして扱う。外部設定やBeanファクトリーで方式を指定するプロジェクトは、必要に応じて `spring.proxyTargetClass` にその実効値を設定する。プレースホルダーなどで方式を確定できない場合も、自己呼び出しと、どちらの方式でもAdviceを適用できない宣言は検査する。 [Spring Bootのプロキシ方式](https://docs.spring.io/spring-boot/reference/features/aop.html)・[Springのプロキシ機構](https://docs.spring.io/spring-framework/reference/core/aop/proxying.html)
 
-## 個別のJava規約を外す
+## 規約を無効にする
 
 プロジェクトで `var` を使う方針なら、`check` の `disabledRules` に `java.no-var` を追加して `SKIPPED` にできる。この例では `java-quality` の検査も選択しているため、ほかの違反は引き続き報告される。
 
@@ -88,9 +88,11 @@ Java規約とレイヤー依存を検査する場合は、[READMEのプラグイ
 </configuration>
 ```
 
-`disabledRules` には、個別の無効化を許可している規約のIDを指定する。有効な規約を最低1件残す。プロジェクトの検査範囲を変えるときはPOMの差分をレビューする。 [個別の例外申請とGit差分検査](ci-governance.md)
+`disabledRules` は `check`、`check-build`、`check-java-sql`、`check-resources`、`check-diff` に共通する。POMのプラグイン設定または実行設定で、対象の規約IDを列挙する。コマンドラインでは `-Dharness.disabledRules=規約ID,規約ID` を使える。指定した規約は `SKIPPED` となり、全件を指定したGoalではルールの検査を省略する。人間による違反ごとの例外承認は `WAIVED` として記録する。 [個別の例外申請とGit差分検査](ci-governance.md)
 
-## 0.4.0で追加した検査
+SQL・OpenAPIで `resourceRules` を併用する場合は、選択した規約のうち `disabledRules` に指定したものを外す。 [規約表](rules.md)
+
+## JavaとSpringの検査
 
 Javaのimportに関する両方の規約を使うには、`check` の `ruleSets` に `java` と `java-quality` を指定する。`java` は既定のセットで、static importの検査を含む。`java-quality` は型解決を使い、既存の参照先を保ったままパッケージ名を省ける場合を検出する。入れ子の型は `java.util.Map.Entry` から `Map.Entry` にできるかを判定する。同名の型や変数で名前解決が曖昧になる箇所は許容する。両方とも本番・テストソースを検査し、診断単位の例外申請が可能。 [static importの規約](rules.md#javano-static-import)・[完全修飾型名の規約](rules.md#javaunnecessary-qualified-type)
 

@@ -20,7 +20,7 @@
 2. セット内に規約と実装を登録し、準拠例・違反例をテストする。SQLファイルとJava内SQLは同じSQL規約を使う。SQLFluffで実行された規約の選択が登録と一致することも確かめる。
 3. `./mvnw verify` を実行し、カタログの規約ID、SARIFの診断位置、承認指紋、終了コードを確認する。意味を維持した移動では、既存の規約IDと版を維持する。
 
-実装済みの規約一覧は、アプリから `./mvnw io.github.netakiryosuke:spring-api-harness-maven-plugin:0.4.0:catalog` を実行すると確認できる。出力先は `target/spring-api-harness/catalog.md`。 [例外の単位と承認台帳](ci-governance.md)・[規約原案](../PROMPT.md#8-実現したい規約の例)
+実装済みの規約一覧は、アプリから `./mvnw io.github.netakiryosuke:spring-api-harness-maven-plugin:0.5.0:catalog` を実行すると確認できる。出力先は `target/spring-api-harness/catalog.md`。 [例外の単位と承認台帳](ci-governance.md)・[規約原案](../PROMPT.md#8-実現したい規約の例)
 
 リポジトリで公開する規約表も、同じ規約定義から生成する。規約を変更したときは、リポジトリのルートで開発版をローカルにインストールし、次のコマンドで表と詳細を更新する。 [公開用規約一覧](rules.md)
 

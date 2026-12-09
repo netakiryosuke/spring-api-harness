@@ -1,12 +1,13 @@
 # 開発状況
 
-`0.4.0` はPR #8とPR #9を含み、カタログの規約は62件。 [配布物](https://repo.maven.apache.org/maven2/io/github/netakiryosuke/spring-api-harness-maven-plugin/0.4.0/)・[リリースノート](../CHANGELOG.ja.md#040)
+`0.5.0` は全62規約をPOMで個別に無効化できる。 [配布物](https://repo.maven.apache.org/maven2/io/github/netakiryosuke/spring-api-harness-maven-plugin/0.5.0/)・[リリースノート](../CHANGELOG.ja.md#050)
 
 ## レビュー待ちと引き継ぎ
 
-- **`0.4.0` の公開確認**。公開時に使うバンドルはローカルで確認済み。Centralの公開後に、空のMavenキャッシュから取得する3 OSの検証結果を確認する。 [公開手順](releasing.md#版を公開する)
+- **`0.4.0` の公開確認**。Linuxでは空のMavenキャッシュからCentralの公開版を取得し、READMEの導入例とPythonの事前設定なしのSQL検査を確認した。Windows・macOSでの公開版の取得とSQL検査は残作業。 [公開手順](releasing.md#版を公開する)
 - **リリースノート**。`0.3.0` から日英で記録し、今後はタグを付ける前に版ごとの内容を追記する。公開済みのGitHub Releaseへの転記は残作業。 [英語版](../CHANGELOG.md)・[日本語版](../CHANGELOG.ja.md)・[公開手順](releasing.md#版を公開する)
-- **プロジェクト別の規約設定**。POMの `ruleSets`、`disabledRules`、`ruleSettings`、SQL・OpenAPIの `resourceRules` を使う。共通設定は親POMで継承できる。公開版で `java.no-var` を無効にしても `java.optional-usage` が検査されることを確認した。追加する設定はパッケージ、命名パターンなど規約ごとに意味を限定し、設定値を検証する案。 [カスタマイズの設計案](#カスタマイズの設計案)・[検証済みのPOM例](architecture.md#個別のjava規約を外す)
+- **プロジェクト別の規約設定**。POMの `ruleSets`、`disabledRules`、`ruleSettings`、SQL・OpenAPIの `resourceRules` を使う。共通設定は親POMで継承できる。`java.no-var` を無効にしても `java.optional-usage` は検査される。追加する設定はパッケージ、命名パターンなど規約ごとに意味を限定し、設定値を検証する案。 [カスタマイズの設計案](#カスタマイズの設計案)・[POM例](architecture.md#規約を無効にする)
+- **規約の個別選択**。利用側のPOMで全62規約を指定し、各Goalで `SKIPPED` になることを確認した。差分検査用Actionの入力追加はPRのレビュー対象。 [無効化の設定](architecture.md#規約を無効にする)・[規約表](rules.md)
 - **例外申請可否の見直し**。現行の申請可否は規約表に記載している。今後、共通で申請不可にする規約を追加する場合は人間が判断する。利用側は台帳の `nonWaivableRules` で申請不可の規約を追加できる。 [規約表](rules.md)・[例外の扱い](ci-governance.md#承認した一件を再実行でも許可する)
 - **リリース前の規約レビュー**。コードレビューの観点と現行規約を照合した。更新件数の破棄、検証につながらないAssertJの呼び出し、必須のパス変数とMappingの不一致、型付きSpring設定の検査拡張を優先候補とした。対象範囲、例外申請の可否、次版に含める候補は未決定。 [規約候補・レビュー上の根拠・判定条件](review-rule-candidates.md)
 - **追加検査の候補**。単一のSpring Dataプロジェクションの扱い、Clockのメソッド参照、二重にラップした例外、`common` の名称制限、UUID型の自動検査、ユースケースとMermaid図の対応検査。実装する場合は対象や判定条件を決める。
@@ -16,12 +17,12 @@
 
 | やりたいこと | 初回の対応案 |
 | --- | --- |
-| プロジェクトで不要な規約を外す | `check` の `ruleSets` でセットを選び、`disabledRules` に許可済みの規約IDを列挙する。SQL・OpenAPIは既存の `resourceRules` で実行する規約を選ぶ |
+| プロジェクトで不要な規約を外す | `disabledRules` に外す規約IDを列挙する。`check` のセットは `ruleSets`、SQL・OpenAPIで実行する規約は `resourceRules` でも選べる |
 | 判定基準をプロジェクトに合わせる | `ruleSettings` のパッケージ名や命名パターンなどを使う。追加する設定は利用例ごとに決め、使える値と既定値を規約表から確認できるようにする |
 | チーム内で設定を共有する | Mavenの親POMまたはプラグイン設定を共有する。専用設定ファイルは複数のビルドツールで共有する用途などが生じた時点で検討する |
 | 独自の判定を追加する | 利用側で追加したい判定の例を集める。外部規約の読み込みを実装する場合は、規約IDの衝突、プラグインとの互換性、実行環境の扱いを設計する |
 
-`disabledRules` の可否と違反ごとの例外申請可否は、各規約で把握できるようにする。`check-diff` はPOMの `disabledRules`、`resourceRules`、`ruleSets`、`ruleSettings` の変更を検出する。SQLのCP01・AL06は個別の例外申請が不可で、現行の `resourceRules` では選択対象から外せる。SQLを選んだプロジェクトでも常に実行を求めるかはレビュー事項。 [規約セットと設定](architecture.md#規約セットの選択)・[CIと例外承認](ci-governance.md)
+規約の選択設定と違反ごとの例外申請可否は、規約表で確認できる。`check-diff` の `maven.check-scope-change` はPOMの `disabledRules`、`resourceRules`、`ruleSets`、`ruleSettings` の変更を検出する。 [規約セットと設定](architecture.md#規約セットの選択)・[CIと例外承認](ci-governance.md)
 
 ### 四層の検査の残課題
 
@@ -34,7 +35,7 @@
 ## PR #8で完了した内容
 
 - **導入手順**。日英のREADMEと利用側のPOM・CI・SQLの例を `0.3.0` に更新した。READMEに規約セット、パッケージ設定、無効化の案内を追加した。 [利用方法](../README.ja.md#規約を選ぶ調整する)・[利用側CIの例](ci-governance.md#consumer-workflow-example)
-- **追加規約と診断表示**。四層の存在確認は `layered.requireFourLayers` で選択する。`spring` では、`@RequestBody` のクラス・recordのBean Validation制約を確認する。Spring MVCで制約を実行し、制約が不要な一件だけを台帳で承認できることを確認した。コンソールの診断に取得できる行・列番号を表示する。 [設定](architecture.md#040で追加した検査)・[診断表示](ci-governance.md#エージェントが開発中に行うこと)
+- **追加規約と診断表示**。四層の存在確認は `layered.requireFourLayers` で選択する。`spring` では、`@RequestBody` のクラス・recordのBean Validation制約を確認する。Spring MVCで制約を実行し、制約が不要な一件だけを台帳で承認できることを確認した。コンソールの診断に取得できる行・列番号を表示する。 [設定](architecture.md#javaとspringの検査)・[診断表示](ci-governance.md#エージェントが開発中に行うこと)
 - **再レビュー**。型引数が異なる多段の `@Valid` をたどり、再帰で型引数が増え続ける経路は打ち切る。制約の宣言とコンテナの実行時保持を確認し、Hibernate Validatorで有効な制約と無効な注釈を照合した。 [PR #8](https://github.com/netakiryosuke/spring-api-harness/pull/8)
 
 ## 0.3.0までに確認した内容
