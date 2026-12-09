@@ -4,6 +4,16 @@
 
 このリリースノートは0.3.0から記録しています。以前の版は [GitHub Releases](https://github.com/netakiryosuke/spring-api-harness/releases) で確認できます。
 
+## 0.4.0
+
+- 既定の `java` セットに `java.no-static-import` を追加しました。本番・テストソースで個別指定とワイルドカードのstatic importを検出します。通常のワイルドカードimportは引き続き使えます。`java-quality` セットには、安全にパッケージ名を省ける型参照を検出する `java.unnecessary-qualified-type` を追加しました。 [規約一覧](https://github.com/netakiryosuke/spring-api-harness/blob/v0.4.0/docs/rules.md)
+- 四層それぞれのパッケージに本番の型があるかを、`layered.requireFourLayers` で選択して検査できるようにしました。`spring` セットでは、`@RequestBody` 引数に使うアプリケーションの型にBean Validation制約があるかを検査します。 [設定方法](https://github.com/netakiryosuke/spring-api-harness/blob/v0.4.0/docs/architecture.md#040で追加した検査)
+- コンソールの診断で解析器から取得できる行・列番号を表示します。カタログの規約数は62件になりました。 [診断と例外申請](https://github.com/netakiryosuke/spring-api-harness/blob/v0.4.0/docs/ci-governance.md#エージェントが開発中に行うこと)
+
+`0.3.0` から更新するには、POMのプラグインのバージョンを `0.4.0` に変更し、`./mvnw verify` を実行します。既定の `java` セットでは、JUnitのアサーションなどのstatic importも新たに違反になります。たとえば `Assertions` をimportし、`Assertions.assertEquals(...)` と書けます。`java-quality` や `spring` をすでに選択している場合は、それぞれの追加規約も適用されます。
+
+[Maven Central](https://repo.maven.apache.org/maven2/io/github/netakiryosuke/spring-api-harness-maven-plugin/0.4.0/) · [0.3.0からの差分](https://github.com/netakiryosuke/spring-api-harness/compare/v0.3.0...v0.4.0)
+
 ## 0.3.0 (2026-12-07)
 
 - `java-quality`、`ddd`、`spring`、`testing` を選択できるようにしました。`layered` にはレイヤー間の依存方向、循環依存、Application層の契約の検査を追加しました。`catalog` Goalでは、58件の規約の判定内容、修正方法、例外申請の可否を確認できます。 [規約一覧](https://github.com/netakiryosuke/spring-api-harness/blob/v0.3.0/docs/rules.md)

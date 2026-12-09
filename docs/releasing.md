@@ -2,6 +2,8 @@
 
 公開したいコミットにバージョンタグを付けてpushし、GitHub Actionsで `Release` 環境へのデプロイを承認する。承認後、Actionsが先頭の `v` を除いたMaven版でテストし、署名、バンドル作成、Centralへのアップロード、公開完了の確認まで行う。[公開ワークフロー](../.github/workflows/release.yml)・[Central Publishing Plugin](https://central.sonatype.org/publish/publish-portal-maven/)
 
+開発用のルートPOMは `0.1.0-SNAPSHOT` を使う。公開時にワークフローがチェックアウト先で `versions:set` を実行し、たとえばタグ `v0.4.0` から配布物のバージョンを `0.4.0` に設定する。
+
 ## 初回の設定
 
 1. Central Portalで `io.github.netakiryosuke` の公開権限を確認し、公開用のUser Tokenを発行する。発行時に表示されるユーザー名とパスワードの両方を控える。[名前空間](https://central.sonatype.com/publishing/namespaces)・[トークンの発行手順](https://central.sonatype.org/publish/generate-portal-token/)
@@ -23,10 +25,10 @@
 
 タグを付ける前に、英語版と日本語版のリリースノートの先頭に対象版の項目を追加する。規約やGoalの変更、既定値や適用範囲の変更、アップグレード時の操作を記載する。Central公開と公開版の検証を確認したら、対象版の記述をGitHub Releaseの本文に反映する。PR一覧と比較リンクにはGitHubの自動生成を利用できる。 [英語版](../CHANGELOG.md)・[日本語版](../CHANGELOG.ja.md)・[GitHubの自動生成リリースノート](https://docs.github.com/en/repositories/releasing-projects-on-github/automatically-generated-release-notes)
 
-通常版のタグは `vMAJOR.MINOR.PATCH`、プレリリースは `-alpha.N`、`-beta.N`、`-rc.N` を末尾に付ける。CIが通ったリリース対象のコミットで、例の `0.3.0` を公開する版に置き換えて実行する。
+通常版のタグは `vMAJOR.MINOR.PATCH`、プレリリースは `-alpha.N`、`-beta.N`、`-rc.N` を末尾に付ける。CIが通ったリリース対象のコミットで、公開する版を指定して実行する。
 
 ```sh
-version=0.3.0
+version=0.4.0
 git tag -a "v$version" -m "Release $version"
 git push origin "refs/tags/v$version"
 ```
@@ -42,11 +44,11 @@ Linux x86-64、Windows x86-64、macOS ARM64の各ランナーで、利用側ビ�
 ```sh
 ./mvnw -Prelease-artifacts verify \
   org.sonatype.central:central-publishing-maven-plugin:0.12.0:publish -DskipUpload=true
-python3 scripts/sql-runtime/check-release-bundle.py 0.2.1
+python3 scripts/sql-runtime/check-release-bundle.py 0.4.0
 ```
 
 途中で失敗したら、ActionsのログとCentral PortalのDeploymentsを確認する。アップロード前のSecrets設定不備なら、設定を直して同じ実行を再試行できる。アップロード後のタイムアウトなら先にPortalで公開状態を確認する。公開済みの版を修正する場合は、新しいバージョンタグを使う。[Deployments](https://central.sonatype.com/publishing/deployments)・[公開版の不変性](https://central.sonatype.org/publish/requirements/immutability/)
 
-初回公開後は、利用側アプリのPOMに公開版を指定し、空のローカルリポジトリを使って `./mvnw -Dmaven.repo.local=<空のディレクトリ> verify` が成功することを確認する。確認後、英語・日本語READMEの導入例をその版に更新する。
+公開後は、利用側アプリのPOMに公開版を指定し、空のローカルリポジトリを使って `./mvnw -Dmaven.repo.local=<空のディレクトリ> verify` が成功することを確認する。英語・日本語READMEの導入例も公開した版にそろえる。
 
 過去のSQL同梱案とライセンス確認は、[技術調査の記録](research.md#sql同梱版の調査記録)を参照する。

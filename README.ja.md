@@ -12,7 +12,7 @@ Spring BootアプリのJava規約、SQL、依存関係の変更をビルド時�
 <plugin>
   <groupId>io.github.netakiryosuke</groupId>
   <artifactId>spring-api-harness-maven-plugin</artifactId>
-  <version>0.3.0</version>
+  <version>0.4.0</version>
   <executions>
     <execution>
       <goals>
@@ -23,7 +23,7 @@ Spring BootアプリのJava規約、SQL、依存関係の変更をビルド時�
 </plugin>
 ```
 
-既定の `check` は、メイン・テストのJavaソースで型推論の `var` を検査します。 [Maven Centralの公開版](https://central.sonatype.com/artifact/io.github.netakiryosuke/spring-api-harness-maven-plugin/0.3.0)
+既定の `check` は、本番・テストのJavaソースで `var` の宣言とstatic importを検査します。 [Maven Centralの公開版](https://central.sonatype.com/artifact/io.github.netakiryosuke/spring-api-harness-maven-plugin/0.4.0)
 
 ## 規約を選ぶ・調整する
 
@@ -46,7 +46,7 @@ Spring BootアプリのJava規約、SQL、依存関係の変更をビルド時�
 
 対応するパッケージ名や命名パターンは `ruleSettings` で調整できます。無効化を許可している規約は `disabledRules`、SQL・OpenAPIの規約選択は `resourceRules` を使います。 [設定項目の一覧](docs/architecture.md#規約セットの選択)・[varを許可するPOM例](docs/architecture.md#個別のjava規約を外す)・[利用側CIの設定例](docs/ci-governance.md#consumer-workflow-example)
 
-開発版では、四層の存在と、リクエストボディの型にBean Validation制約があることも検査できます。 [開発版の追加規約](docs/architecture.md#開発版で追加した検査)
+`0.4.0` で追加したimport、四層の存在確認、リクエストボディのBean Validation制約の検査は、リリースノートと設定方法を参照してください。 [0.4.0のリリースノート](CHANGELOG.ja.md#040)・[設定方法](docs/architecture.md#040で追加した検査)
 
 ## SQLを検査する
 

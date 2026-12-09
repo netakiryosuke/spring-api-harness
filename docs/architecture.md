@@ -32,7 +32,7 @@ Java規約とレイヤー依存を検査する場合は、[READMEのプラグイ
 
 ## 規約セットの選択
 
-公開版 `0.3.0` では、`java` に加えて `java-quality`、`layered`、`ddd`、`spring`、`testing` を選べる。`check` に `ruleSets` を指定しなければ `java` を使う。`check-build` を `verify` に登録すると、有効なMavenモデルの規約も検査できる。
+`java` に加えて `java-quality`、`layered`、`ddd`、`spring`、`testing` を選べる。`check` に `ruleSets` を指定しなければ `java` を使う。`check-build` を `verify` に登録すると、有効なMavenモデルの規約も検査できる。
 
 ```xml
 <configuration>
@@ -74,7 +74,7 @@ Java規約とレイヤー依存を検査する場合は、[READMEのプラグイ
 
 ## 個別のJava規約を外す
 
-`0.3.0` では、プロジェクトで `var` を使う方針なら、`check` のプラグイン設定に `java.no-var` を追加して `SKIPPED` にできる。この例では `java-quality` の検査も選択しているため、ほかの違反は引き続き報告される。
+プロジェクトで `var` を使う方針なら、`check` の `disabledRules` に `java.no-var` を追加して `SKIPPED` にできる。この例では `java-quality` の検査も選択しているため、ほかの違反は引き続き報告される。
 
 ```xml
 <configuration>
@@ -90,7 +90,7 @@ Java規約とレイヤー依存を検査する場合は、[READMEのプラグイ
 
 `disabledRules` には、個別の無効化を許可している規約のIDを指定する。有効な規約を最低1件残す。プロジェクトの検査範囲を変えるときはPOMの差分をレビューする。 [個別の例外申請とGit差分検査](ci-governance.md)
 
-## 開発版で追加した検査
+## 0.4.0で追加した検査
 
 Javaのimportに関する両方の規約を使うには、`check` の `ruleSets` に `java` と `java-quality` を指定する。`java` は既定のセットで、static importの検査を含む。`java-quality` は型解決を使い、既存の参照先を保ったままパッケージ名を省ける場合を検出する。入れ子の型は `java.util.Map.Entry` から `Map.Entry` にできるかを判定する。同名の型や変数で名前解決が曖昧になる箇所は許容する。両方とも本番・テストソースを検査し、診断単位の例外申請が可能。 [static importの規約](rules.md#javano-static-import)・[完全修飾型名の規約](rules.md#javaunnecessary-qualified-type)
 

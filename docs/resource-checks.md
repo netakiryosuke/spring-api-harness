@@ -51,13 +51,13 @@ SQL検査を有効にした場合、CP01とAL06の違反は例外申請不可。
 
 表名は省略せず、そのまま参照することを推奨する。たとえば `SELECT orders.id FROM orders` と書ける。自己結合では `employees AS employee` と `employees AS manager` のように役割を区別できる別名を使う。AL06が機械的に調べるのは長さで、`orders AS ord` は通る。SQLFluffのAL07を有効にすると `orders AS orders` まで違反になるため、表名との一致は修正指針に置く。[SQLFluffのAL06](https://docs.sqlfluff.com/en/stable/reference/rules/aliasing#al06)・[AL07](https://docs.sqlfluff.com/en/stable/reference/rules/aliasing#al07)
 
-`0.3.0` はSQLファイルとJava内SQLの両方で、別名の `AS`、複数表の列修飾、JOINの種類・条件、カンマ結合とSELECTのワイルドカードも検査する。単一表の `SELECT id FROM orders` と `COUNT(*)` は準拠する。OracleではAL01が適用外となる。両Goalで同じ `resourceRules` を指定でき、選択しなかった規約はSKIPPEDになる。利用している版の規約IDと説明は `catalog` Goalで確認できる。
+SQLファイルとJava内SQLの両方で、別名の `AS`、複数表の列修飾、JOINの種類・条件、カンマ結合とSELECTのワイルドカードも検査する。単一表の `SELECT id FROM orders` と `COUNT(*)` は準拠する。OracleではAL01が適用外となる。両Goalで同じ `resourceRules` を指定でき、選択しなかった規約はSKIPPEDになる。利用している版の規約IDと説明は `catalog` Goalで確認できる。
 
 ## OpenAPIを使う場合
 
 OpenAPIは任意。API仕様書をクライアント生成や利用者向けのドキュメントに使うプロジェクトで、仕様書を検査したいときに有効にする。仕様書を管理していないプロジェクトでは `openapi` のexecutionを省略でき、JavaやSQLの検査にNode.jsは不要。
 
-`0.3.0` は仕様書の構造、各操作の `operationId` の有無と重複を調べる。`operationIdPattern` を指定すると命名形式も検査する。たとえば `<operationIdPattern>^[a-z][a-zA-Z0-9]*$</operationIdPattern>` で先頭を小文字にそろえられる。Controllerの実レスポンスとの一致は利用側の契約テストで確認する。 [OpenAPI 3.1のOperation Object](https://spec.openapis.org/oas/v3.1.1.html#operation-object)
+仕様書の構造、各操作の `operationId` の有無と重複を調べる。`operationIdPattern` を指定すると命名形式も検査する。たとえば `<operationIdPattern>^[a-z][a-zA-Z0-9]*$</operationIdPattern>` で先頭を小文字にそろえられる。Controllerの実レスポンスとの一致は利用側の契約テストで確認する。 [OpenAPI 3.1のOperation Object](https://spec.openapis.org/oas/v3.1.1.html#operation-object)
 
 ## Mavenで有効にする
 
@@ -98,7 +98,7 @@ OpenAPIは任意。API仕様書をクライアント生成や利用者向けの�
 
 ## SQLランタイムの自動取得
 
-`0.3.0` では、SQLを検査する最初のオンライン実行時に、CPython 3.12.16をAstralのGitHub Releasesから、SQLFluff 4.5.0と依存wheelをPyPIから直接取得する。CPythonは展開前にSHA-256を照合する。wheelは固定した版とSHA-256に一致するものをpipで導入する。対応環境はLinux x86-64（glibc）、Windows x86-64、macOS ARM64。展開にはOSの `tar` を使用し、GNU tarでは `gzip` も必要となる。[Astralの固定リリース](https://github.com/astral-sh/python-build-standalone/releases/tag/20261201)・[wheelの固定定義](../src/main/resources/io/github/netakiryosuke/harness/sql-requirements.lock)
+SQLを検査する最初のオンライン実行時に、CPython 3.12.16をAstralのGitHub Releasesから、SQLFluff 4.5.0と依存wheelをPyPIから直接取得する。CPythonは展開前にSHA-256を照合する。wheelは固定した版とSHA-256に一致するものをpipで導入する。対応環境はLinux x86-64（glibc）、Windows x86-64、macOS ARM64。展開にはOSの `tar` を使用し、GNU tarでは `gzip` も必要となる。[Astralの固定リリース](https://github.com/astral-sh/python-build-standalone/releases/tag/20261201)・[wheelの固定定義](../src/main/resources/io/github/netakiryosuke/harness/sql-requirements.lock)
 
 通常はモジュールの `target/spring-api-harness/sql-runtime/` へ配置する。初回取得後は同じビルドディレクトリからオフラインでも検査できる。`clean` や新しいCIランナーでは取得が再度必要になる。未取得のオフライン実行や通信・導入の失敗はERRORになる。自動取得に未対応の環境や取得先に接続できない環境でも、既存のSQLFluff 4.5.0を `harness.python` で指定できる。
 

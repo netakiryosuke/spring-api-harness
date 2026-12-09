@@ -1,10 +1,10 @@
 # 開発状況
 
-公開版は `0.3.0`。PR #7の規約追加を含み、カタログは58件。Central公開後にLinux・Windows・macOSから公開版を取得し、Pythonの事前設定なしでのSQL検査を確認した。 [配布物](https://repo.maven.apache.org/maven2/io/github/netakiryosuke/spring-api-harness-maven-plugin/0.3.0/)・[公開と3 OSの検証](https://github.com/netakiryosuke/spring-api-harness/actions/runs/47803971944)
+`0.4.0` はPR #8とPR #9を含み、カタログの規約は62件。 [配布物](https://repo.maven.apache.org/maven2/io/github/netakiryosuke/spring-api-harness-maven-plugin/0.4.0/)・[リリースノート](../CHANGELOG.ja.md#040)
 
 ## レビュー待ちと引き継ぎ
 
-- **次版の公開**。PR #8を `main` にマージした。Javaのimportに関する2件を追加し、開発版の規約は62件。次版の番号を決め、日英のリリースノートを追記する。`main` のCIを確認してからタグを作り、公開承認と公開後の検証に進む。 [PR #8](https://github.com/netakiryosuke/spring-api-harness/pull/8)・[公開手順](releasing.md#版を公開する)
+- **`0.4.0` の公開確認**。公開時に使うバンドルはローカルで確認済み。Centralの公開後に、空のMavenキャッシュから取得する3 OSの検証結果を確認する。 [公開手順](releasing.md#版を公開する)
 - **リリースノート**。`0.3.0` から日英で記録し、今後はタグを付ける前に版ごとの内容を追記する。公開済みのGitHub Releaseへの転記は残作業。 [英語版](../CHANGELOG.md)・[日本語版](../CHANGELOG.ja.md)・[公開手順](releasing.md#版を公開する)
 - **プロジェクト別の規約設定**。POMの `ruleSets`、`disabledRules`、`ruleSettings`、SQL・OpenAPIの `resourceRules` を使う。共通設定は親POMで継承できる。公開版で `java.no-var` を無効にしても `java.optional-usage` が検査されることを確認した。追加する設定はパッケージ、命名パターンなど規約ごとに意味を限定し、設定値を検証する案。 [カスタマイズの設計案](#カスタマイズの設計案)・[検証済みのPOM例](architecture.md#個別のjava規約を外す)
 - **例外申請可否の見直し**。現行の申請可否は規約表に記載している。今後、共通で申請不可にする規約を追加する場合は人間が判断する。利用側は台帳の `nonWaivableRules` で申請不可の規約を追加できる。 [規約表](rules.md)・[例外の扱い](ci-governance.md#承認した一件を再実行でも許可する)
@@ -34,11 +34,12 @@
 ## PR #8で完了した内容
 
 - **導入手順**。日英のREADMEと利用側のPOM・CI・SQLの例を `0.3.0` に更新した。READMEに規約セット、パッケージ設定、無効化の案内を追加した。 [利用方法](../README.ja.md#規約を選ぶ調整する)・[利用側CIの例](ci-governance.md#consumer-workflow-example)
-- **追加規約と診断表示**。四層の存在確認は `layered.requireFourLayers` で選択する。`spring` では、`@RequestBody` のクラス・recordのBean Validation制約を確認する。Spring MVCで制約を実行し、制約が不要な一件だけを台帳で承認できることを確認した。コンソールの診断に取得できる行・列番号を表示する。 [設定](architecture.md#開発版で追加した検査)・[診断表示](ci-governance.md#エージェントが開発中に行うこと)
+- **追加規約と診断表示**。四層の存在確認は `layered.requireFourLayers` で選択する。`spring` では、`@RequestBody` のクラス・recordのBean Validation制約を確認する。Spring MVCで制約を実行し、制約が不要な一件だけを台帳で承認できることを確認した。コンソールの診断に取得できる行・列番号を表示する。 [設定](architecture.md#040で追加した検査)・[診断表示](ci-governance.md#エージェントが開発中に行うこと)
 - **再レビュー**。型引数が異なる多段の `@Valid` をたどり、再帰で型引数が増え続ける経路は打ち切る。制約の宣言とコンテナの実行時保持を確認し、Hibernate Validatorで有効な制約と無効な注釈を照合した。 [PR #8](https://github.com/netakiryosuke/spring-api-harness/pull/8)
 
 ## 0.3.0までに確認した内容
 
+- **公開後の検証**。`0.3.0` は、CentralからLinux・Windows・macOSで取得し、Pythonの事前設定なしでSQL検査できることを確認した。 [配布物](https://repo.maven.apache.org/maven2/io/github/netakiryosuke/spring-api-harness-maven-plugin/0.3.0/)・[公開と3 OSの検証](https://github.com/netakiryosuke/spring-api-harness/actions/runs/47803971944)
 - **保守性**。既存規約をセット別に配置するPR #6はmainにマージ済み。一時コピーでレイヤー規約を1件追加し、セット定義からカタログと実行に反映されることを確認した。 [パッケージ構成と追加手順](rule-design.md)
 - **規約の実装**。Javaの型検査、レイヤー、DDD、Spring、テスト、SQL、OpenAPI、Maven・Git差分の規約を収録した。SQLファイルとJava内SQLには同じ規約選択を適用する。 [規約表と各規約の詳細](rules.md)
 - **検証結果**。Corretto 25の `./mvnw -B -ntp -P release-artifacts install` で単体82件と利用側ビルド4件が成功し、sources・Javadocも生成した。mainのLinux・Windowsビルドと、Linux・Windows・macOSのSQLランタイム検証が成功した。 [mainのCI](https://github.com/netakiryosuke/spring-api-harness/actions/runs/47803851855)

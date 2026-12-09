@@ -12,7 +12,7 @@ Add the plugin under `build/plugins` in your application's `pom.xml`. Run `./mvn
 <plugin>
   <groupId>io.github.netakiryosuke</groupId>
   <artifactId>spring-api-harness-maven-plugin</artifactId>
-  <version>0.3.0</version>
+  <version>0.4.0</version>
   <executions>
     <execution>
       <goals>
@@ -23,7 +23,7 @@ Add the plugin under `build/plugins` in your application's `pom.xml`. Run `./mvn
 </plugin>
 ```
 
-By default, `check` flags type inference with `var` in main and test sources. [Release on Maven Central](https://central.sonatype.com/artifact/io.github.netakiryosuke/spring-api-harness-maven-plugin/0.3.0)
+By default, `check` flags `var` declarations and static imports in main and test sources. [Release on Maven Central](https://central.sonatype.com/artifact/io.github.netakiryosuke/spring-api-harness-maven-plugin/0.4.0)
 
 ## Selecting and configuring checks
 
@@ -46,7 +46,7 @@ Use `ruleSets` to select `java`, `java-quality`, `layered`, `ddd`, `spring`, or 
 
 Use `ruleSettings` to adjust supported package names and naming patterns, and `disabledRules` to skip rules that permit it. SQL and OpenAPI executions use `resourceRules` to select their checks. [Configuration reference](docs/architecture.md#規約セットの選択) · [Example that allows `var`](docs/architecture.md#個別のjava規約を外す) · [Consumer CI setup](docs/ci-governance.md#consumer-workflow-example)
 
-The development build also checks for all four layers and for Bean Validation constraints on request body types. [Development checks](docs/architecture.md#開発版で追加した検査)
+See the changes in `0.4.0` for import checks, optional four-layer checks, and Bean Validation checks on request body types. [0.4.0 release notes](CHANGELOG.md#040) · [Configuration](docs/architecture.md#040で追加した検査)
 
 ## Checking SQL
 

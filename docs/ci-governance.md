@@ -74,7 +74,7 @@ Actionは自身の固定版のWrapperとPOMでハーネスをビルドし、対�
 
 ## Consumer workflow example
 
-次は**利用するアプリのリポジトリ**に置くGitHub Actionsの例。PRと `main` へのpushでCorretto 25を使う。アプリのPOMでプラグインの公開版 `0.3.0` と検査を指定し、Maven Wrapper 3.10.2をコミットしておく。ランナーはビルド中にプラグインをCentralから取得する。SQL検査を選んだ場合は、対応環境でSQLランタイムも自動取得する。
+次は**利用するアプリのリポジトリ**に置くGitHub Actionsの例。PRと `main` へのpushでCorretto 25を使う。アプリのPOMでプラグインの公開版 `0.4.0` と検査を指定し、Maven Wrapper 3.10.2をコミットしておく。ランナーはビルド中にプラグインをCentralから取得する。SQL検査を選んだ場合は、対応環境でSQLランタイムも自動取得する。
 
 ```yaml
 name: Verify application
