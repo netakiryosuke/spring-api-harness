@@ -1,0 +1,29 @@
+package io.github.netakiryosuke.harness;
+
+import io.github.netakiryosuke.harness.rules.Rule;
+import io.github.netakiryosuke.harness.rules.RuleCatalog;
+import org.apache.maven.plugin.AbstractMojo;
+import org.apache.maven.plugins.annotations.Parameter;
+
+import java.util.List;
+import java.util.Set;
+
+/** すべての検査Goalで同じ規約IDを使って検証対象を設定する。 */
+abstract class RuleMojo extends AbstractMojo {
+    @Parameter(property = "harness.disabledRules")
+    private List<String> disabledRules;
+
+    final Set<String> disabledRuleIds() {
+        Set<String> ids = disabledRules == null ? Set.of() : Set.copyOf(disabledRules);
+        List<String> unknown = ids.stream()
+                .filter(id -> RuleCatalog.byId(id) == null && !RuleCatalog.isRetired(id)).sorted().toList();
+        if (!unknown.isEmpty()) {
+            throw new IllegalArgumentException("disabledRulesに不明な規約IDがあります: " + unknown);
+        }
+        return ids;
+    }
+
+    static List<Rule> enabledRules(List<Rule> rules, Set<String> disabled) {
+        return rules.stream().filter(rule -> !disabled.contains(rule.id())).toList();
+    }
+}

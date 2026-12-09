@@ -5,7 +5,6 @@ import io.github.netakiryosuke.harness.rules.Rule;
 import io.github.netakiryosuke.harness.rules.dependencies.BuildChanges;
 import io.github.netakiryosuke.harness.rules.dependencies.DependencyRules;
 import io.github.netakiryosuke.harness.rules.dependencies.PomDependencies;
-import org.apache.maven.plugin.AbstractMojo;
 import org.apache.maven.plugin.MojoExecutionException;
 import org.apache.maven.plugin.MojoFailureException;
 import org.apache.maven.plugins.annotations.Mojo;
@@ -23,14 +22,15 @@ import java.util.List;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.TreeMap;
 
 /** コミット間の直接依存の変更をリポジトリ単位で検査する。 */
 @Mojo(name = "check-diff", aggregator = true, threadSafe = true)
-public final class DiffMojo extends AbstractMojo {
-    @Parameter(property = "harness.base", required = true)
+public final class DiffMojo extends RuleMojo {
+    @Parameter(property = "harness.base")
     private String base;
-    @Parameter(property = "harness.head", required = true)
+    @Parameter(property = "harness.head")
     private String head;
     @Parameter(property = "harness.repository", defaultValue = "${project.basedir}", required = true)
     private File directory;
@@ -41,13 +41,35 @@ public final class DiffMojo extends AbstractMojo {
     @Override
     public void execute() throws MojoExecutionException, MojoFailureException {
         TreeMap<String, String> inputs = new TreeMap<>();
+        Set<String> disabled;
+        try {
+            disabled = disabledRuleIds();
+        } catch (IllegalArgumentException e) {
+            Reports.report(report.toPath(), errors(e.toString(), Set.of()), inputs, Approvals.EMPTY, getLog());
+            return;
+        }
+        Set<Rule> enabled = Set.copyOf(enabledRules(DependencyRules.DIFF, disabled));
+        if (enabled.isEmpty()) {
+            Reports.finish(report.toPath(), DependencyRules.DIFF.stream()
+                    .map(rule -> CheckResult.skipped(rule, "disabledRules")).toList(), inputs,
+                    () -> new Approvals.Scope(".", Approvals.EMPTY), getLog());
+            return;
+        }
         Map<Rule, List<CheckResult.Finding>> findings = new HashMap<>();
-        DependencyRules.DIFF.forEach(rule -> findings.put(rule, new ArrayList<>()));
-        String directError = null;
+        enabled.forEach(rule -> findings.put(rule, new ArrayList<>()));
+        boolean direct = enabled.contains(DependencyRules.DIRECT_DEPENDENCIES);
+        boolean buildSettings = enabled.contains(DependencyRules.BUILD_CHANGE);
+        boolean pomSettings = buildSettings || enabled.contains(DependencyRules.GATE_CHANGE)
+                || enabled.contains(DependencyRules.CHECK_SCOPE);
+        Rule dependencyErrorRule = direct ? DependencyRules.DIRECT_DEPENDENCIES : DependencyRules.BUILD_CHANGE;
+        String dependencyError = null;
         List<CheckResult> results;
         Approvals approvals = Approvals.EMPTY;
         Path root = directory.toPath();
         try {
+            if (base == null || head == null) {
+                throw new IllegalArgumentException("harness.baseとharness.headに完全なコミットIDを指定してください");
+            }
             root = Path.of(string(git(root, "rev-parse", "--show-toplevel")).stripTrailing());
             for (String sha : List.of(base, head)) {
                 if (!sha.matches("(?:[a-fA-F0-9]{40}|[a-fA-F0-9]{64})")
@@ -74,7 +96,7 @@ public final class DiffMojo extends AbstractMojo {
                 String name = paths[i + 1];
                 boolean pom = name.equals("pom.xml") || name.endsWith("/pom.xml");
                 Rule policy = BuildChanges.forFile(name);
-                if (!pom && policy == null) {
+                if (policy == null ? !pom : !enabled.contains(policy)) {
                     continue;
                 }
                 if (!List.of("A", "M", "D").contains(status)) {
@@ -88,38 +110,52 @@ public final class DiffMojo extends AbstractMojo {
                 }
                 byte[] before = status.equals("A") ? null : blob(root, from, name);
                 byte[] after = status.equals("D") ? null : blob(root, head, name);
-                Map<Rule, List<CheckResult.Finding>> build = BuildChanges.pomChanges(name, before, after);
-                build.forEach((rule, changes) -> findings.get(rule).addAll(changes));
+                if (pomSettings) {
+                    BuildChanges.pomChanges(name, before, after).forEach((rule, changes) -> {
+                        if (enabled.contains(rule)) {
+                            findings.get(rule).addAll(changes);
+                        }
+                    });
+                }
+                if (!direct && !buildSettings) {
+                    continue;
+                }
                 try {
                     PomDependencies oldPom = before == null ? PomDependencies.absent() : PomDependencies.read(before);
                     PomDependencies newPom = after == null ? PomDependencies.absent() : PomDependencies.read(after);
                     Optional<CheckResult.Finding> context = oldPom.contextChange(name, newPom);
-                    context.ifPresent(finding -> findings.get(DependencyRules.BUILD_CHANGE).add(finding));
-                    findings.get(DependencyRules.DIRECT_DEPENDENCIES)
-                            .addAll(oldPom.changesTo(name, newPom, context.isPresent()));
+                    if (buildSettings) {
+                        context.ifPresent(finding -> findings.get(DependencyRules.BUILD_CHANGE).add(finding));
+                    }
+                    if (direct) {
+                        findings.get(DependencyRules.DIRECT_DEPENDENCIES)
+                                .addAll(oldPom.changesTo(name, newPom, context.isPresent()));
+                    }
                 } catch (Exception failure) {
-                    if (directError == null) {
-                        directError = failure.toString();
+                    if (dependencyError == null) {
+                        dependencyError = failure.toString();
                     }
                 }
             }
-            String error = directError;
+            String error = dependencyError;
             results = DependencyRules.DIFF.stream().map(rule ->
-                    error != null && rule.equals(DependencyRules.DIRECT_DEPENDENCIES) ? CheckResult.error(rule, error)
+                    !enabled.contains(rule) ? CheckResult.skipped(rule, "disabledRules")
+                            : error != null && rule.equals(dependencyErrorRule) ? CheckResult.error(rule, error)
                             : CheckResult.completed(rule, findings.get(rule))).toList();
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            results = errors("Gitの実行が中断されました");
+            results = errors("Gitの実行が中断されました", disabled);
         } catch (Exception e) {
-            results = errors(e.toString());
+            results = errors(e.toString(), disabled);
         }
         Approvals.Scope scope = new Approvals.Scope(".", approvals);
         Reports.finish(report.toPath(),
                 results, inputs, () -> scope, getLog());
     }
 
-    private static List<CheckResult> errors(String message) {
-        return DependencyRules.DIFF.stream().map(rule -> CheckResult.error(rule, message)).toList();
+    private static List<CheckResult> errors(String message, Set<String> disabled) {
+        return DependencyRules.DIFF.stream().map(rule -> disabled.contains(rule.id())
+                ? CheckResult.skipped(rule, "disabledRules") : CheckResult.error(rule, message)).toList();
     }
 
     private static Approvals approvalsAt(Path root, String sha) throws IOException, InterruptedException {

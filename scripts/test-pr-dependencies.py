@@ -34,9 +34,9 @@ def write_pom(repo, **deps):
         f'<dependencies>{dependencies}</dependencies></project>', encoding="utf-8")
 
 
-def check(repo, base, head, expected_status, *expected_findings):
-    completed = subprocess.run([CHECK, repo, base, head], capture_output=True, text=True)
-    assert (completed.returncode == 0) == (expected_status in {"PASS", "WAIVED"}), completed.stdout + completed.stderr
+def check(repo, base, head, expected_status, *expected_findings, disabled_rules=""):
+    completed = subprocess.run([CHECK, repo, base, head, disabled_rules], capture_output=True, text=True)
+    assert (completed.returncode == 0) == (expected_status in {"PASS", "WAIVED", "SKIPPED"}), completed.stdout + completed.stderr
     runs = json.loads((repo / REPORT).read_text(encoding="utf-8"))["runs"]
     run, = (entry for entry in runs if entry["tool"]["driver"]["rules"][0]["id"] == RULE)
     assert run["properties"]["status"] == expected_status, run
@@ -57,6 +57,7 @@ def exercise(root):
     write_pom(repo, a=2)
     head = commit(repo, "Update A")
     run = check(repo, base, head, "FAIL", "FAIL")
+    assert check(repo, base, head, "SKIPPED", disabled_rules=RULE)["properties"]["reason"] == "disabledRules"
     finding, = run["results"]
     record = dict(module=run["properties"]["approvalModule"], ruleId=finding["ruleId"],
                   file=finding["properties"]["file"], target=finding["properties"]["target"],
@@ -97,6 +98,18 @@ def exercise(root):
     for rule, path in (("maven.quality-gate-change", workflow), ("maven.check-scope-change", "pom.xml")):
         finding, = changes[rule]["results"]
         assert finding["properties"]["file"] == path and finding["properties"]["waivable"], finding
+
+    action_pom = repo / ".github/actions/example/pom.xml"
+    action_pom.parent.mkdir(parents=True)
+    action_pom.write_text(canonical, encoding="utf-8")
+    git(repo, "add", "--", str(action_pom.relative_to(repo)))
+    protected_pom = commit(repo, "Add fixture action POM")
+    completed = subprocess.run([CHECK, repo, base, protected_pom, "maven.quality-gate-change"],
+                               capture_output=True, text=True)
+    assert completed.returncode != 0, completed.stdout + completed.stderr
+    runs = json.loads((repo / REPORT).read_text(encoding="utf-8"))["runs"]
+    statuses = {entry["tool"]["driver"]["rules"][0]["id"]: entry["properties"]["status"] for entry in runs}
+    assert statuses["maven.quality-gate-change"] == "SKIPPED" and statuses["maven.check-scope-change"] == "FAIL", statuses
 
     shallow = root / "shallow"
     git(root, "clone", "-q", "--depth", "1", repo.as_uri(), str(shallow))

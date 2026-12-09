@@ -67,7 +67,7 @@ public final class SpringRules {
 
     private static final List<Rule> RULES = List.of(INJECTION, LOCATOR, QUALIFIER, PROPERTIES, TRANSACTION, PROXY,
             METHODS, DTO, SQL, VALIDATION, BODY_CONSTRAINTS, PATH, ERRORS, CIRCULAR);
-    public static final StaticRuleSet SET = new StaticRuleSet(NAME, RULES, Set.copyOf(RULES), SpringRules::evaluate);
+    public static final StaticRuleSet SET = new StaticRuleSet(NAME, RULES, SpringRules::evaluate);
 
     private static final Set<String> AUTOWIRED = Set.of("org.springframework.beans.factory.annotation.Autowired");
     private static final Set<String> INJECT = Set.of(AUTOWIRED.iterator().next(), "jakarta.inject.Inject", "javax.inject.Inject",

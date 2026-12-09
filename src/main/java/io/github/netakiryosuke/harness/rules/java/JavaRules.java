@@ -33,12 +33,11 @@ public final class JavaRules {
     private static final List<SyntaxCheck> CHECKS = List.of(
             new SyntaxCheck(new Rule(NAME, "java.no-var", "javac", 1, "Javaの型宣言でvarを使用しない",
                     "変数やパターンには型を明示してください。ラムダ引数はvarを外して型を省略することもできます。"),
-                    true, ExplicitTypeCheck::inspect),
-            new SyntaxCheck(STATIC_IMPORT, true, JavaRules::inspectStaticImports));
+                    ExplicitTypeCheck::inspect),
+            new SyntaxCheck(STATIC_IMPORT, JavaRules::inspectStaticImports));
 
     public static final StaticRuleSet SET = new StaticRuleSet(NAME,
             CHECKS.stream().map(SyntaxCheck::rule).toList(),
-            Set.copyOf(CHECKS.stream().filter(SyntaxCheck::disableable).map(SyntaxCheck::rule).toList()),
             (inputs, enabled) -> evaluate(inputs.base(), inputs.javaInput().call(), enabled));
 
     @FunctionalInterface
@@ -47,7 +46,7 @@ public final class JavaRules {
                      List<CheckResult.Finding> findings) throws IOException;
     }
 
-    private record SyntaxCheck(Rule rule, boolean disableable, Inspector inspector) {}
+    private record SyntaxCheck(Rule rule, Inspector inspector) {}
 
     public static List<CheckResult> evaluate(Path base, StaticRuleSet.JavaInput input, List<Rule> enabled) throws IOException {
         JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();

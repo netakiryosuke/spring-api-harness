@@ -9,7 +9,6 @@ import org.apache.maven.model.DependencyManagement;
 import org.apache.maven.model.InputLocation;
 import org.apache.maven.model.Model;
 import org.apache.maven.model.Plugin;
-import org.apache.maven.plugin.AbstractMojo;
 import org.apache.maven.plugin.MojoExecutionException;
 import org.apache.maven.plugin.MojoFailureException;
 import org.apache.maven.plugins.annotations.LifecyclePhase;
@@ -25,12 +24,13 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.Supplier;
 import java.util.regex.Pattern;
 
 /** 有効なMavenモデルと元のPOMを照合し、利用側が採用するビルド規約を確認する。 */
 @Mojo(name = "check-build", defaultPhase = LifecyclePhase.VERIFY, threadSafe = true)
 @SuppressWarnings("deprecation")
-public final class MavenPolicyMojo extends AbstractMojo {
+public final class MavenPolicyMojo extends RuleMojo {
     private static final Pattern PROPERTY = Pattern.compile("\\$\\{[^{}]+}");
     private static final String BOOT_GROUP = "org.springframework.boot";
     @Parameter(defaultValue = "${project}", readonly = true, required = true)
@@ -44,9 +44,28 @@ public final class MavenPolicyMojo extends AbstractMojo {
 
     @Override
     public void execute() throws MojoExecutionException, MojoFailureException {
-        List<CheckResult> checks = List.of(managedVersions(), pluginVersions(), versionProperties());
+        List<CheckResult> checks;
+        try {
+            Set<String> disabled = disabledRuleIds();
+            checks = List.of(evaluate(DependencyRules.MANAGED_VERSIONS, disabled, this::managedVersions),
+                    evaluate(DependencyRules.PLUGIN_VERSIONS, disabled, this::pluginVersions),
+                    evaluate(DependencyRules.VERSION_PROPERTIES, disabled, this::versionProperties));
+        } catch (IllegalArgumentException e) {
+            checks = DependencyRules.POM.stream().map(rule -> CheckResult.error(rule, e.toString())).toList();
+        }
         Reports.finish(Path.of(buildDirectory).resolve(Reports.DIRECTORY).resolve("maven.sarif"), checks,
                 Map.of("module", project.getArtifactId()), () -> Approvals.workingTree(project.getBasedir().toPath()), getLog());
+    }
+
+    private static CheckResult evaluate(Rule rule, Set<String> disabled, Supplier<CheckResult> check) {
+        if (disabled.contains(rule.id())) {
+            return CheckResult.skipped(rule, "disabledRules");
+        }
+        try {
+            return check.get();
+        } catch (IllegalArgumentException e) {
+            return CheckResult.error(rule, e.toString());
+        }
     }
 
     private CheckResult managedVersions() {

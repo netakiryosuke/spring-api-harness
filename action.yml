@@ -7,6 +7,9 @@ inputs:
   head:
     description: Full pull request head commit SHA
     required: true
+  disabled-rules:
+    description: Comma-separated rule IDs to skip in the diff check
+    required: false
 runs:
   using: composite
   steps:
@@ -20,5 +23,6 @@ runs:
       env:
         BASE_SHA: ${{ inputs.base }}
         HEAD_SHA: ${{ inputs.head }}
+        DISABLED_RULES: ${{ inputs['disabled-rules'] }}
       run: |
-        "$GITHUB_ACTION_PATH/scripts/check-pr-dependencies.sh" "$GITHUB_WORKSPACE" "$BASE_SHA" "$HEAD_SHA"
+        "$GITHUB_ACTION_PATH/scripts/check-pr-dependencies.sh" "$GITHUB_WORKSPACE" "$BASE_SHA" "$HEAD_SHA" "$DISABLED_RULES"

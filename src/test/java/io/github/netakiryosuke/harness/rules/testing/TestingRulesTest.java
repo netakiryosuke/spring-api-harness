@@ -425,6 +425,28 @@ class TestingRulesTest {
     }
 
     @Test
+    void skipsStructureCommentsWithoutDisablingOtherTestingRules() throws IOException {
+        testSource("org/junit/jupiter/api/Test.java", "package org.junit.jupiter.api; public @interface Test {}\n");
+        testSource("org/mockito/InjectMocks.java", "package org.mockito; public @interface InjectMocks {}\n");
+        testSource("example/UnitTests.java", """
+                package example;
+                import org.junit.jupiter.api.Test;
+                import org.mockito.InjectMocks;
+                class UnitTests {
+                    @InjectMocks Object collaborator;
+                    @Test void checksTheResult() {}
+                }
+                """);
+        Assertions.assertEquals("FAIL", result(GIVEN_WHEN_THEN).status());
+
+        List<CheckResult> checks = results(Map.of(), Set.of(GIVEN_WHEN_THEN));
+        Assertions.assertTrue(checks.stream().anyMatch(result -> result.rule().id().equals(GIVEN_WHEN_THEN)
+                && result.status().equals("SKIPPED") && result.reason().equals("disabledRules")));
+        Assertions.assertTrue(checks.stream().anyMatch(result -> result.rule().id().equals(NO_INJECT_MOCKS)
+                && result.status().equals("FAIL")));
+    }
+
+    @Test
     void distinguishesNoTargetsFromBrokenTypeResolution() throws IOException {
         Assertions.assertTrue(results(Map.of()).stream().allMatch(result -> result.status().equals("SKIPPED")));
 
@@ -510,10 +532,14 @@ class TestingRulesTest {
     }
 
     private List<CheckResult> results(Map<String, String> settings) {
+        return results(settings, Set.of());
+    }
+
+    private List<CheckResult> results(Map<String, String> settings, Set<String> disabled) {
         StaticRuleSet.JavaInput javaInput = new StaticRuleSet.JavaInput(StandardCharsets.UTF_8, List.of(
                 new StaticRuleSet.SourceSet(mainSources, List.of()), new StaticRuleSet.SourceSet(testSources, List.of())));
         return TestingRules.SET.evaluate(new StaticRuleSet.Inputs(base, base.resolve("target/classes"), List.of(),
-                List.of(), "example", () -> javaInput, settings), Set.of());
+                List.of(), "example", () -> javaInput, settings), disabled);
     }
 
     private void testSource(String name, String body) throws IOException {
