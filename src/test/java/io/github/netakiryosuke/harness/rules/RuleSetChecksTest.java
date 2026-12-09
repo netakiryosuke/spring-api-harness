@@ -53,7 +53,7 @@ class RuleSetChecksTest {
                 }
                 """);
         Map<String, CheckResult> runs = run(JavaQualityRules.SET, List.of(source), Map.of(), List.of("--release", "21"));
-        assertEquals(8, runs.size());
+        assertEquals(9, runs.size());
         for (CheckResult result : runs.values()) {
             assertEquals("FAIL", result.status(), result.toString());
             assertTrue(result.findings().stream().allMatch(finding -> finding.line() > 0 && finding.fingerprint() != null));

@@ -4,7 +4,7 @@
 
 ## レビュー待ちと引き継ぎ
 
-- **次版の公開**。PR #8を `main` にマージし、開発版の規約は60件。次版の番号を決め、日英のリリースノートを追記する。`main` のCIを確認してからタグを作り、公開承認と公開後の検証に進む。 [PR #8](https://github.com/netakiryosuke/spring-api-harness/pull/8)・[公開手順](releasing.md#版を公開する)
+- **次版の公開**。PR #8を `main` にマージした。Javaのimportに関する2件を追加し、開発版の規約は62件。次版の番号を決め、日英のリリースノートを追記する。`main` のCIを確認してからタグを作り、公開承認と公開後の検証に進む。 [PR #8](https://github.com/netakiryosuke/spring-api-harness/pull/8)・[公開手順](releasing.md#版を公開する)
 - **リリースノート**。`0.3.0` から日英で記録し、今後はタグを付ける前に版ごとの内容を追記する。公開済みのGitHub Releaseへの転記は残作業。 [英語版](../CHANGELOG.md)・[日本語版](../CHANGELOG.ja.md)・[公開手順](releasing.md#版を公開する)
 - **プロジェクト別の規約設定**。POMの `ruleSets`、`disabledRules`、`ruleSettings`、SQL・OpenAPIの `resourceRules` を使う。共通設定は親POMで継承できる。公開版で `java.no-var` を無効にしても `java.optional-usage` が検査されることを確認した。追加する設定はパッケージ、命名パターンなど規約ごとに意味を限定し、設定値を検証する案。 [カスタマイズの設計案](#カスタマイズの設計案)・[検証済みのPOM例](architecture.md#個別のjava規約を外す)
 - **例外申請可否の見直し**。現行の申請可否は規約表に記載している。今後、共通で申請不可にする規約を追加する場合は人間が判断する。利用側は台帳の `nonWaivableRules` で申請不可の規約を追加できる。 [規約表](rules.md)・[例外の扱い](ci-governance.md#承認した一件を再実行でも許可する)

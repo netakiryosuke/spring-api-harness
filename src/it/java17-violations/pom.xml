@@ -23,6 +23,7 @@
           <ruleSets>
             <ruleSet>java</ruleSet>
             <ruleSet>layered</ruleSet>
+            <ruleSet>java-quality</ruleSet>
           </ruleSets>
           <basePackage>example</basePackage>
         </configuration>

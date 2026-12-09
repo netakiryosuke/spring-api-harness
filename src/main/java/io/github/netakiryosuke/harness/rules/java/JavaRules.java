@@ -1,6 +1,7 @@
 package io.github.netakiryosuke.harness.rules.java;
 
 import com.sun.source.tree.CompilationUnitTree;
+import com.sun.source.tree.ImportTree;
 import com.sun.source.util.JavacTask;
 import com.sun.source.util.SourcePositions;
 import com.sun.source.util.Trees;
@@ -26,10 +27,14 @@ import java.util.Set;
 /** Javaソースの構文木を解析し、同じ入力を使う規約に渡す。 */
 public final class JavaRules {
     private static final String NAME = "java";
+    /** メンバーの定義元を呼び出しから追えるよう、個別・ワイルドカードのstatic importを禁止する。 */
+    private static final Rule STATIC_IMPORT = new Rule(NAME, "java.no-static-import", "javac", 1,
+            "static importを使用しない", "宣言元の型をimportし、型名を付けてメンバーを参照してください。");
     private static final List<SyntaxCheck> CHECKS = List.of(
             new SyntaxCheck(new Rule(NAME, "java.no-var", "javac", 1, "Javaの型宣言でvarを使用しない",
                     "変数やパターンには型を明示してください。ラムダ引数はvarを外して型を省略することもできます。"),
-                    true, ExplicitTypeCheck::inspect));
+                    true, ExplicitTypeCheck::inspect),
+            new SyntaxCheck(STATIC_IMPORT, true, JavaRules::inspectStaticImports));
 
     public static final StaticRuleSet SET = new StaticRuleSet(NAME,
             CHECKS.stream().map(SyntaxCheck::rule).toList(),
@@ -47,7 +52,7 @@ public final class JavaRules {
     public static List<CheckResult> evaluate(Path base, StaticRuleSet.JavaInput input, List<Rule> enabled) throws IOException {
         JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
         if (compiler == null) {
-            throw new IOException("varの検査にはJDKが必要です");
+            throw new IOException("Javaの構文検査にはJDKが必要です");
         }
         Set<Rule> active = Set.copyOf(enabled);
         List<SyntaxCheck> checks = CHECKS.stream().filter(check -> active.contains(check.rule())).toList();
@@ -79,6 +84,22 @@ public final class JavaRules {
         }
         return hasSources ? enabled.stream().map(rule -> CheckResult.completed(rule, findings.get(rule))).toList()
                 : enabled.stream().map(rule -> CheckResult.skipped(rule, "main・testのJavaソースがありません")).toList();
+    }
+
+    private static void inspectStaticImports(Rule rule, CompilationUnitTree unit, SourcePositions positions,
+                                             Path base, List<CheckResult.Finding> findings) {
+        String file = base.relativize(Path.of(unit.getSourceFile().toUri())).toString().replace('\\', '/');
+        Map<String, Integer> occurrences = new HashMap<>();
+        for (ImportTree declaration : unit.getImports()) {
+            if (declaration.isStatic()) {
+                String member = declaration.getQualifiedIdentifier().toString();
+                int ordinal = occurrences.merge(member, 1, Integer::sum);
+                long start = positions.getStartPosition(unit, declaration);
+                findings.add(new CheckResult.Finding(file, (int) unit.getLineMap().getLineNumber(start),
+                        (int) unit.getLineMap().getColumnNumber(start), member + " のstatic import。" + rule.guidance())
+                        .identifiedBy(member, rule.fingerprint(file, member, Integer.toString(ordinal))));
+            }
+        }
     }
 
     private JavaRules() {}

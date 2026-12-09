@@ -92,6 +92,8 @@ Java規約とレイヤー依存を検査する場合は、[READMEのプラグイ
 
 ## 開発版で追加した検査
 
+Javaのimportに関する両方の規約を使うには、`check` の `ruleSets` に `java` と `java-quality` を指定する。`java` は既定のセットで、static importの検査を含む。`java-quality` は型解決を使い、既存の参照先を保ったままパッケージ名を省ける場合を検出する。入れ子の型は `java.util.Map.Entry` から `Map.Entry` にできるかを判定する。同名の型や変数で名前解決が曖昧になる箇所は許容する。両方とも本番・テストソースを検査し、診断単位の例外申請が可能。 [static importの規約](rules.md#javano-static-import)・[完全修飾型名の規約](rules.md#javaunnecessary-qualified-type)
+
 四層を同じモジュールで構成する場合は、`layered` を選んだ上で `ruleSettings` に `<layered.requireFourLayers>true</layered.requireFourLayers>` を指定する。`basePackage` 直下の `presentation`、`application`、`domain`、`infrastructure` とその配下に、本番ソースからコンパイルされた型が一件以上ずつ必要。指定しない場合はSKIPPED。不足する層ごとに診断を出す。 [四層の存在を確認する規約](rules.md#layeredfour-layers)
 
 `spring` は、Controllerの `@RequestBody` が使うアプリケーションのクラス・recordを検査する。型、フィールド、getter、コンテナ要素、または `@Valid` でたどれるプロパティにBean Validationの制約が必要。制約が不要なボディは診断単位で例外申請できる。制約を実行するための引数の `@Valid`・`@Validated` は `spring.rest-input` が検査する。制約のグループや実行時のValidator設定はアプリ側のテストで確認する。 [ボディ型の制約規約](rules.md#springrequest-body-constraints)・[Spring MVCの検証](https://docs.spring.io/spring-framework/reference/web/webmvc/mvc-controller/ann-validation.html)
