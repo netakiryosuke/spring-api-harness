@@ -1,5 +1,6 @@
 package io.github.netakiryosuke.harness.rules.sql;
 
+import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -8,8 +9,6 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
-
-import static org.junit.jupiter.api.Assertions.assertEquals;
 
 class JavaSqlScannerTest {
     @TempDir Path directory;
@@ -29,9 +28,9 @@ class JavaSqlScannerTest {
                     }
                 }
                 """);
-        assertEquals(List.of("SELECT 21", "SELECT -2147483648", "SELECT 2147483648", "SELECT 66", "SELECT 3.5"),
+        Assertions.assertEquals(List.of("SELECT 21", "SELECT -2147483648", "SELECT 2147483648", "SELECT 66", "SELECT 3.5"),
                 result.statements().stream().map(JavaSqlScanner.Statement::sql).toList());
-        assertEquals(1, result.errors().size(), result.toString());
+        Assertions.assertEquals(1, result.errors().size(), result.toString());
     }
 
     @Test
@@ -58,9 +57,9 @@ class JavaSqlScannerTest {
                 }
                 """);
 
-        assertEquals(List.of("SELECT 2147483648", "SELECT 1.6777216E7", "SELECT 'AB'", "SELECT 2147483648"),
+        Assertions.assertEquals(List.of("SELECT 2147483648", "SELECT 1.6777216E7", "SELECT 'AB'", "SELECT 2147483648"),
                 result.statements().stream().map(JavaSqlScanner.Statement::sql).toList());
-        assertEquals(1, result.errors().size(), result.toString());
+        Assertions.assertEquals(1, result.errors().size(), result.toString());
     }
 
     private JavaSqlScanner.Scan scan(String source) throws IOException {

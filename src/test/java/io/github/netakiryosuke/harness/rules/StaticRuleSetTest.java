@@ -1,12 +1,10 @@
 package io.github.netakiryosuke.harness.rules;
 
+import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
 import java.util.Set;
-
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class StaticRuleSetTest {
     private static final Rule FIRST = rule("test.first");
@@ -18,8 +16,8 @@ class StaticRuleSetTest {
                 (inputs, enabled) -> enabled.reversed().stream().map(rule -> CheckResult.completed(rule, List.of())).toList());
 
         List<CheckResult> results = set.evaluate(null, Set.of(SECOND.id()));
-        assertEquals(List.of(FIRST, SECOND), results.stream().map(CheckResult::rule).toList());
-        assertEquals(List.of("PASS", "SKIPPED"), results.stream().map(CheckResult::status).toList());
+        Assertions.assertEquals(List.of(FIRST, SECOND), results.stream().map(CheckResult::rule).toList());
+        Assertions.assertEquals(List.of("PASS", "SKIPPED"), results.stream().map(CheckResult::status).toList());
     }
 
     @Test
@@ -42,8 +40,8 @@ class StaticRuleSetTest {
     private static void assertInvalid(List<CheckResult> reported, String id) {
         StaticRuleSet set = new StaticRuleSet("test", List.of(FIRST, SECOND), Set.of(), (inputs, enabled) -> reported);
         List<CheckResult> results = set.evaluate(null, Set.of());
-        assertEquals(List.of(FIRST, SECOND), results.stream().map(CheckResult::rule).toList());
-        assertTrue(results.stream().allMatch(result -> "ERROR".equals(result.status()) && result.reason().contains(id)));
+        Assertions.assertEquals(List.of(FIRST, SECOND), results.stream().map(CheckResult::rule).toList());
+        Assertions.assertTrue(results.stream().allMatch(result -> "ERROR".equals(result.status()) && result.reason().contains(id)));
     }
 
     private static Rule rule(String id) {

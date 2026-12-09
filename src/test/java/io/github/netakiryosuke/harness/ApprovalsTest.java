@@ -10,6 +10,7 @@ import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
 import org.apache.maven.plugin.MojoFailureException;
 import org.apache.maven.plugin.logging.SystemStreamLog;
+import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -21,8 +22,6 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 
-import static org.junit.jupiter.api.Assertions.*;
-
 class ApprovalsTest {
     @TempDir Path directory;
 
@@ -33,7 +32,7 @@ class ApprovalsTest {
 
     private Approvals approvals(Rule rule, CheckResult.Finding finding) throws Exception {
         String id = finding.fingerprint();
-        assertNotNull(id);
+        Assertions.assertNotNull(id);
         Approvals.Entry entry = new Approvals.Entry(PROJECT, rule.id(), finding.file(), finding.target(), id,
                 "accepted", "reviewer", APPROVED_AT, "互換性試験済み");
         byte[] data = JSON.writeValueAsBytes(new Approvals.Ledger(List.of(), List.of(entry)));
@@ -48,12 +47,12 @@ class ApprovalsTest {
         Approvals store = approvals(DependencyRules.DIRECT_DEPENDENCIES, findings.getFirst());
         CheckResult mixed = store.apply(PROJECT, CheckResult.completed(DependencyRules.DIRECT_DEPENDENCIES, findings));
         Path report = directory.resolve("mixed.sarif");
-        assertThrows(MojoFailureException.class,
+        Assertions.assertThrows(MojoFailureException.class,
                 () -> Reports.report(report, List.of(mixed), Map.of(), store, new SystemStreamLog()));
         JsonNode results = JSON.readTree(report.toFile()).at("/runs/0/results");
-        assertEquals("accepted", results.get(0).at("/suppressions/0/status").asString());
-        assertEquals(APPROVED_AT, results.get(0).at("/suppressions/0/properties/approvedAt").asString());
-        assertEquals("FAIL", results.get(1).at("/properties/status").asString());
+        Assertions.assertEquals("accepted", results.get(0).at("/suppressions/0/status").asString());
+        Assertions.assertEquals(APPROVED_AT, results.get(0).at("/suppressions/0/properties/approvedAt").asString());
+        Assertions.assertEquals("FAIL", results.get(1).at("/properties/status").asString());
     }
 
     @Test
@@ -62,26 +61,26 @@ class ApprovalsTest {
         Approvals store = approvals(DependencyRules.DIRECT_DEPENDENCIES, finding);
         CheckResult duplicated = CheckResult.completed(DependencyRules.DIRECT_DEPENDENCIES, List.of(finding, finding));
         CheckResult result = store.apply(PROJECT, duplicated);
-        assertEquals("FAIL", result.status());
-        assertTrue(result.findings().stream().allMatch(f -> f.fingerprint() == null));
+        Assertions.assertEquals("FAIL", result.status());
+        Assertions.assertTrue(result.findings().stream().allMatch(f -> f.fingerprint() == null));
     }
 
     @Test
     void neverWaivesHardRuleOrExecutionErrorEvenWithMatchingRecord() throws Exception {
         for (Rule rule : List.of(RuleCatalog.byId("layered.domain-dependency"), RuleCatalog.byId("sqlfluff.CP01"), RuleCatalog.byId("sqlfluff.AL06"))) {
-            assertFalse(Approvals.EMPTY.waivable(rule));
+            Assertions.assertFalse(Approvals.EMPTY.waivable(rule));
             CheckResult.Finding diagnostic = new CheckResult.Finding("fixture", 1, 1, rule.description())
                     .identifiedBy("target", rule.fingerprint("fixture", "target"));
-            assertThrows(IOException.class, () -> approvals(rule, diagnostic));
+            Assertions.assertThrows(IOException.class, () -> approvals(rule, diagnostic));
         }
         Approvals store = Approvals.read(bytes("""
                 {"nonWaivableRules":["spectral.operation-operationId"],"exceptions":[]}
                 """));
-        assertTrue(Approvals.EMPTY.waivable(RuleCatalog.byId("spectral.operation-operationId")));
-        assertFalse(store.waivable(RuleCatalog.byId("spectral.operation-operationId")));
-        assertFalse(store.waivable(RuleCatalog.byId("layered.domain-dependency")));
-        assertTrue(store.waivable(DependencyRules.DIRECT_DEPENDENCIES));
-        assertEquals("ERROR", store.apply(PROJECT, CheckResult.error(RuleCatalog.byId("sqlfluff.CP01"), "解析不能")).status());
+        Assertions.assertTrue(Approvals.EMPTY.waivable(RuleCatalog.byId("spectral.operation-operationId")));
+        Assertions.assertFalse(store.waivable(RuleCatalog.byId("spectral.operation-operationId")));
+        Assertions.assertFalse(store.waivable(RuleCatalog.byId("layered.domain-dependency")));
+        Assertions.assertTrue(store.waivable(DependencyRules.DIRECT_DEPENDENCIES));
+        Assertions.assertEquals("ERROR", store.apply(PROJECT, CheckResult.error(RuleCatalog.byId("sqlfluff.CP01"), "解析不能")).status());
     }
 
     @Test
@@ -90,10 +89,10 @@ class ApprovalsTest {
         PomDependencies after = pom("<scope>runtime</scope>", "2");
         List<CheckResult.Finding> change = before.changesTo("pom.xml", after);
         Approvals approvals = approvals(DependencyRules.DIRECT_DEPENDENCIES, change.getFirst());
-        assertEquals("WAIVED", approvals.apply(PROJECT, CheckResult.completed(DependencyRules.DIRECT_DEPENDENCIES, change)).status());
+        Assertions.assertEquals("WAIVED", approvals.apply(PROJECT, CheckResult.completed(DependencyRules.DIRECT_DEPENDENCIES, change)).status());
         for (PomDependencies other : List.of(pom("<scope>test</scope>", "2"), pom("<scope>runtime</scope>", "3"))) {
             CheckResult changed = CheckResult.completed(DependencyRules.DIRECT_DEPENDENCIES, before.changesTo("pom.xml", other));
-            assertEquals("FAIL", approvals.apply(PROJECT, changed).status());
+            Assertions.assertEquals("FAIL", approvals.apply(PROJECT, changed).status());
         }
     }
 
@@ -119,7 +118,7 @@ class ApprovalsTest {
                 """
                 {"exceptions":[]} {}
                 """)) {
-            assertThrows(IOException.class, () -> Approvals.read(bytes(data)));
+            Assertions.assertThrows(IOException.class, () -> Approvals.read(bytes(data)));
         }
     }
 
@@ -133,14 +132,14 @@ class ApprovalsTest {
             record.put("approvedAt", date);
             CheckResult result = Approvals.read(bytes(ledger.toString()))
                     .apply(PROJECT, CheckResult.completed(DependencyRules.DIRECT_DEPENDENCIES, List.of(finding)));
-            assertEquals(date, result.findings().getFirst().approval().approvedAt());
+            Assertions.assertEquals(date, result.findings().getFirst().approval().approvedAt());
         }
         for (String invalid : List.of("", "2026-02-30", "2026-01-15T09:30", "yesterday")) {
             record.put("approvedAt", invalid);
-            assertThrows(IOException.class, () -> Approvals.read(bytes(ledger.toString())));
+            Assertions.assertThrows(IOException.class, () -> Approvals.read(bytes(ledger.toString())));
         }
         record.remove("approvedAt");
-        assertThrows(IOException.class, () -> Approvals.read(bytes(ledger.toString())));
+        Assertions.assertThrows(IOException.class, () -> Approvals.read(bytes(ledger.toString())));
     }
 
     @Test
@@ -150,11 +149,11 @@ class ApprovalsTest {
             ObjectNode ledger = JSON.createObjectNode();
             ledger.putArray("exceptions");
             ledger.putArray("nonWaivableRules").add(id);
-            assertTrue(assertThrows(IOException.class, () -> Approvals.read(bytes(ledger.toString()))).getMessage().contains(id));
+            Assertions.assertTrue(Assertions.assertThrows(IOException.class, () -> Approvals.read(bytes(ledger.toString()))).getMessage().contains(id));
 
             ledger.remove("nonWaivableRules");
             ledger.putArray("exceptions").add(approvalRecord(finding).put("ruleId", id).put("approvedAt", APPROVED_AT));
-            assertTrue(assertThrows(IOException.class, () -> Approvals.read(bytes(ledger.toString()))).getMessage().contains(id));
+            Assertions.assertTrue(Assertions.assertThrows(IOException.class, () -> Approvals.read(bytes(ledger.toString()))).getMessage().contains(id));
         }
     }
 
@@ -171,18 +170,18 @@ class ApprovalsTest {
         CheckResult.Finding finding = new CheckResult.Finding("pom.xml", 0, 0, "lib 1 → 2")
                 .identifiedBy("lib 1 → 2", DependencyRules.DIRECT_DEPENDENCIES.fingerprint("pom.xml", "lib", "1", "2"));
         CheckResult check = CheckResult.completed(DependencyRules.DIRECT_DEPENDENCIES, List.of(finding));
-        assertEquals("FAIL", Approvals.workingTree(module).approvals().apply(PROJECT, check).status());
+        Assertions.assertEquals("FAIL", Approvals.workingTree(module).approvals().apply(PROJECT, check).status());
         Path file = directory.resolve(Approvals.FILE);
         Files.createDirectories(file.getParent());
         Approvals.Entry entry = new Approvals.Entry(PROJECT, DependencyRules.DIRECT_DEPENDENCIES.id(), finding.file(), finding.target(),
                 finding.fingerprint(), "false-positive", "reviewer", "2026-01-15", "確認済み");
         Files.write(file, JSON.writeValueAsBytes(new Approvals.Ledger(List.of(), List.of(entry))));
         Approvals.Scope scope = Approvals.workingTree(module);
-        assertEquals(PROJECT, scope.module());
-        assertEquals("WAIVED", scope.approvals().apply(scope.module(), check).status());
-        assertEquals("FAIL", scope.approvals().apply(".", check).status());
+        Assertions.assertEquals(PROJECT, scope.module());
+        Assertions.assertEquals("WAIVED", scope.approvals().apply(scope.module(), check).status());
+        Assertions.assertEquals("FAIL", scope.approvals().apply(".", check).status());
         Files.write(file, JSON.writeValueAsBytes(new Approvals.Ledger(List.of(), List.of(entry, entry))));
-        assertThrows(IOException.class, () -> Approvals.workingTree(module));
+        Assertions.assertThrows(IOException.class, () -> Approvals.workingTree(module));
     }
 
     private static ByteArrayInputStream bytes(String text) {

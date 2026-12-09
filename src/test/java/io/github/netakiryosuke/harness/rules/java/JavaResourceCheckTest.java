@@ -2,20 +2,17 @@ package io.github.netakiryosuke.harness.rules.java;
 
 import io.github.netakiryosuke.harness.rules.CheckResult;
 import io.github.netakiryosuke.harness.rules.StaticRuleSet;
+import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
-
-import static java.nio.charset.StandardCharsets.UTF_8;
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class JavaResourceCheckTest {
     @TempDir Path base;
@@ -148,7 +145,7 @@ class JavaResourceCheckTest {
                 }
                 """);
 
-        assertEquals("PASS", result.status(), result.toString());
+        Assertions.assertEquals("PASS", result.status(), result.toString());
     }
 
     private CheckResult check(String body) throws IOException {
@@ -160,7 +157,7 @@ class JavaResourceCheckTest {
                 import java.util.stream.Stream;
                 class Sample {
                 """ + body + "}\n");
-        StaticRuleSet.JavaInput java = new StaticRuleSet.JavaInput(UTF_8,
+        StaticRuleSet.JavaInput java = new StaticRuleSet.JavaInput(StandardCharsets.UTF_8,
                 List.of(new StaticRuleSet.SourceSet(List.of(source), List.of("--release", "17"))));
         StaticRuleSet.Inputs inputs = new StaticRuleSet.Inputs(base, base.resolve("classes"), List.of(base), List.of(source),
                 null, () -> java);
@@ -169,14 +166,14 @@ class JavaResourceCheckTest {
     }
 
     private static void assertFindings(CheckResult result, Set<String> methods) {
-        assertEquals("FAIL", result.status(), result.toString());
-        assertEquals(methods.size(), result.findings().size(), result.toString());
-        assertEquals(methods, result.findings().stream().map(CheckResult.Finding::target)
+        Assertions.assertEquals("FAIL", result.status(), result.toString());
+        Assertions.assertEquals(methods.size(), result.findings().size(), result.toString());
+        Assertions.assertEquals(methods, result.findings().stream().map(CheckResult.Finding::target)
                 .map(target -> target.substring(target.indexOf('#') + 1, target.indexOf('(')))
                 .collect(Collectors.toSet()), result.toString());
         for (CheckResult.Finding finding : result.findings()) {
-            assertTrue(finding.line() > 0);
-            assertNotNull(finding.fingerprint());
+            Assertions.assertTrue(finding.line() > 0);
+            Assertions.assertNotNull(finding.fingerprint());
         }
     }
 }

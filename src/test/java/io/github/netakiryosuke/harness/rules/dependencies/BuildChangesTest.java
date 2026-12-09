@@ -2,6 +2,7 @@ package io.github.netakiryosuke.harness.rules.dependencies;
 
 import io.github.netakiryosuke.harness.rules.CheckResult;
 import io.github.netakiryosuke.harness.rules.Rule;
+import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
 import java.nio.charset.StandardCharsets;
@@ -10,22 +11,17 @@ import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotEquals;
-import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-
 class BuildChangesTest {
     @Test
     void buildPolicyDetectsPluginAndScopeChangesWithoutDependingOnWhitespace() throws Exception {
         String before = pom("<version>1</version><configuration><skipTests>false</skipTests></configuration>");
         String after = pom("<version>2</version><configuration><skipTests>true</skipTests></configuration>");
         Map<Rule, List<CheckResult.Finding>> delta = BuildChanges.pomChanges("pom.xml", bytes(before), bytes(after));
-        assertEquals(1, delta.get(DependencyRules.BUILD_CHANGE).size());
-        assertEquals(1, delta.get(DependencyRules.CHECK_SCOPE).size());
-        assertTrue(BuildChanges.pomChanges("pom.xml", bytes(before), bytes(before.replace("><", ">\n<"))).isEmpty());
-        assertEquals(DependencyRules.GATE_CHANGE, BuildChanges.forFile(".github/workflows/verify.yml"));
-        assertNull(BuildChanges.forFile(".harness/exceptions.json"));
+        Assertions.assertEquals(1, delta.get(DependencyRules.BUILD_CHANGE).size());
+        Assertions.assertEquals(1, delta.get(DependencyRules.CHECK_SCOPE).size());
+        Assertions.assertTrue(BuildChanges.pomChanges("pom.xml", bytes(before), bytes(before.replace("><", ">\n<"))).isEmpty());
+        Assertions.assertEquals(DependencyRules.GATE_CHANGE, BuildChanges.forFile(".github/workflows/verify.yml"));
+        Assertions.assertNull(BuildChanges.forFile(".harness/exceptions.json"));
     }
 
     @Test
@@ -41,12 +37,12 @@ class BuildChangesTest {
                         </properties><build>""");
         String after = before.replace("3.5.4", "3.6.1").replace(">false<", ">true<");
         Map<Rule, List<CheckResult.Finding>> delta = BuildChanges.pomChanges("pom.xml", bytes(before), bytes(after));
-        assertTrue(delta.get(DependencyRules.BUILD_CHANGE).getFirst().target().endsWith("/version"));
+        Assertions.assertTrue(delta.get(DependencyRules.BUILD_CHANGE).getFirst().target().endsWith("/version"));
         CheckResult.Finding skip = delta.get(DependencyRules.CHECK_SCOPE).getFirst();
-        assertTrue(skip.target().endsWith("/configuration/skipTests"));
-        assertNotEquals(skip.fingerprint(), BuildChanges.pomChanges("pom.xml", bytes(before),
+        Assertions.assertTrue(skip.target().endsWith("/configuration/skipTests"));
+        Assertions.assertNotEquals(skip.fingerprint(), BuildChanges.pomChanges("pom.xml", bytes(before),
                 bytes(after.replace(">true<", ">${other.disabled}<"))).get(DependencyRules.CHECK_SCOPE).getFirst().fingerprint());
-        assertTrue(BuildChanges.pomChanges("pom.xml", bytes(before), bytes(before.replace(">1<", ">2<"))).isEmpty());
+        Assertions.assertTrue(BuildChanges.pomChanges("pom.xml", bytes(before), bytes(before.replace(">1<", ">2<"))).isEmpty());
     }
 
     @Test
@@ -61,7 +57,7 @@ class BuildChangesTest {
                 .replace("assets</", "resources</").replace("fixtures</", "test-resources</");
         List<CheckResult.Finding> findings = BuildChanges.pomChanges("pom.xml", bytes(before), bytes(after))
                 .get(DependencyRules.CHECK_SCOPE);
-        assertEquals(Set.of("build/sourceDirectory", "build/testSourceDirectory", "build/resources", "build/testResources"),
+        Assertions.assertEquals(Set.of("build/sourceDirectory", "build/testSourceDirectory", "build/resources", "build/testResources"),
                 findings.stream().map(CheckResult.Finding::target).collect(Collectors.toSet()));
     }
 
@@ -74,7 +70,7 @@ class BuildChangesTest {
                 .replace("<configuration>", "<configuration combine.self=\"override\" combine.children=\"append\">");
         List<CheckResult.Finding> findings = BuildChanges.pomChanges("pom.xml", bytes(before), bytes(after))
                 .get(DependencyRules.CHECK_SCOPE);
-        assertEquals(Set.of("packaging", "modules",
+        Assertions.assertEquals(Set.of("packaging", "modules",
                 "build/plugins/org.apache.maven.plugins:maven-surefire-plugin/configuration/@combine.self",
                 "build/plugins/org.apache.maven.plugins:maven-surefire-plugin/configuration/@combine.children"),
                 findings.stream().map(CheckResult.Finding::target).collect(Collectors.toSet()));
@@ -92,9 +88,9 @@ class BuildChangesTest {
         List<CheckResult.Finding> findings = BuildChanges.pomChanges("pom.xml", bytes(before), bytes(after))
                 .get(DependencyRules.BUILD_CHANGE);
         String plugin = "build/plugins/${group}:maven-surefire-plugin";
-        assertEquals(Set.of(plugin, plugin + "/executions/order"),
+        Assertions.assertEquals(Set.of(plugin, plugin + "/executions/order"),
                 findings.stream().map(CheckResult.Finding::target).collect(Collectors.toSet()));
-        assertTrue(BuildChanges.pomChanges("pom.xml", bytes(before),
+        Assertions.assertTrue(BuildChanges.pomChanges("pom.xml", bytes(before),
                 bytes(before.replace(first + separate, separate + first))).isEmpty());
     }
 
@@ -106,8 +102,8 @@ class BuildChangesTest {
         String after = before.replace(implicit + explicit, explicit + implicit);
         List<CheckResult.Finding> findings = BuildChanges.pomChanges("pom.xml", bytes(before), bytes(after))
                 .get(DependencyRules.BUILD_CHANGE);
-        assertEquals(1, findings.size(), findings.toString());
-        assertTrue(findings.getFirst().target().endsWith("/executions/order"));
+        Assertions.assertEquals(1, findings.size(), findings.toString());
+        Assertions.assertTrue(findings.getFirst().target().endsWith("/executions/order"));
     }
 
     @Test
@@ -119,13 +115,13 @@ class BuildChangesTest {
         String after = model.formatted(resources + help);
         List<CheckResult.Finding> findings = BuildChanges.pomChanges("pom.xml", bytes(before), bytes(after))
                 .get(DependencyRules.BUILD_CHANGE);
-        assertEquals(List.of("build/plugins/order"), findings.stream().map(CheckResult.Finding::target).toList());
+        Assertions.assertEquals(List.of("build/plugins/order"), findings.stream().map(CheckResult.Finding::target).toList());
         String differentPhase = plugin("maven-resources-plugin", "process-resources");
-        assertTrue(BuildChanges.pomChanges("pom.xml", bytes(model.formatted(help + differentPhase)),
+        Assertions.assertTrue(BuildChanges.pomChanges("pom.xml", bytes(model.formatted(help + differentPhase)),
                 bytes(model.formatted(differentPhase + help))).isEmpty());
         String compiler = "<plugin><artifactId>maven-compiler-plugin</artifactId></plugin>";
         String surefire = "<plugin><artifactId>maven-surefire-plugin</artifactId></plugin>";
-        assertTrue(BuildChanges.pomChanges("pom.xml", bytes(model.formatted(compiler + surefire)),
+        Assertions.assertTrue(BuildChanges.pomChanges("pom.xml", bytes(model.formatted(compiler + surefire)),
                 bytes(model.formatted(surefire + compiler))).isEmpty());
     }
 
@@ -139,7 +135,7 @@ class BuildChangesTest {
         String after = before.replace("/one", "/two");
         List<CheckResult.Finding> findings = BuildChanges.pomChanges("pom.xml", bytes(before), bytes(after))
                 .get(DependencyRules.BUILD_CHANGE);
-        assertEquals(Set.of("repositories", "pluginRepositories"),
+        Assertions.assertEquals(Set.of("repositories", "pluginRepositories"),
                 findings.stream().map(CheckResult.Finding::target).collect(Collectors.toSet()));
     }
 
@@ -154,7 +150,7 @@ class BuildChangesTest {
         List<CheckResult.Finding> findings = BuildChanges.pomChanges("pom.xml",
                 bytes(model.formatted(compiler + surefire)), bytes(model.formatted(surefire + compiler)))
                 .get(DependencyRules.BUILD_CHANGE);
-        assertEquals(List.of("build/plugins/order"), findings.stream().map(CheckResult.Finding::target).toList());
+        Assertions.assertEquals(List.of("build/plugins/order"), findings.stream().map(CheckResult.Finding::target).toList());
     }
 
     private static String plugin(String artifact, String phase) {

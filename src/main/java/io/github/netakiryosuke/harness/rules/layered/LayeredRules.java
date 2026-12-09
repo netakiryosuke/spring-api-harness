@@ -11,6 +11,8 @@ import com.tngtech.archunit.core.domain.SourceCodeLocation;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.lang.ArchRule;
 import com.tngtech.archunit.lang.EvaluationResult;
+import com.tngtech.archunit.lang.syntax.ArchRuleDefinition;
+import com.tngtech.archunit.library.dependencies.SlicesRuleDefinition;
 
 import javax.lang.model.SourceVersion;
 import java.io.IOException;
@@ -25,9 +27,6 @@ import java.util.function.Predicate;
 import java.util.Set;
 import java.util.function.BiFunction;
 import java.util.stream.Stream;
-
-import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
-import static com.tngtech.archunit.library.dependencies.SlicesRuleDefinition.slices;
 
 /** レイヤー間の静的依存に関する規約を、同じクラス集合に適用する。 */
 public final class LayeredRules {
@@ -182,7 +181,7 @@ public final class LayeredRules {
         }
         String[] targets = FORBIDDEN_TARGET_LAYERS.stream()
                 .map(layer -> input.basePackage() + "." + layer + "..").toArray(String[]::new);
-        ArchRule rule = noClasses().that().resideInAPackage(domain + "..").should()
+        ArchRule rule = ArchRuleDefinition.noClasses().that().resideInAPackage(domain + "..").should()
                 .dependOnClassesThat().resideInAnyPackage(targets)
                 .as(definition.description());
         return evaluateDependencyRule(definition, rule, input);
@@ -208,7 +207,7 @@ public final class LayeredRules {
     /** モジュール内のスライスと依存辺をArchUnitで比較する。 */
     private static CheckResult checkCycles(Rule rule, CompiledSources input) {
         String pattern = input.settings().getOrDefault("layered.slicePattern", input.basePackage() + ".(*)..");
-        return evaluateDependencyRule(rule, slices().matching(pattern).should().beFreeOfCycles()
+        return evaluateDependencyRule(rule, SlicesRuleDefinition.slices().matching(pattern).should().beFreeOfCycles()
                 .allowEmptyShould(true), input);
     }
 

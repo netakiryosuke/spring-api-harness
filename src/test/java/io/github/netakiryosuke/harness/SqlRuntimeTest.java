@@ -2,6 +2,7 @@ package io.github.netakiryosuke.harness;
 
 import com.sun.net.httpserver.HttpHandler;
 import com.sun.net.httpserver.HttpServer;
+import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -18,8 +19,6 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 
-import static org.junit.jupiter.api.Assertions.*;
-
 class SqlRuntimeTest {
     private static final String CHECKSUM_OF_ABC = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
 
@@ -28,10 +27,10 @@ class SqlRuntimeTest {
 
     @Test
     void matchesTheUpstreamPlatforms() throws Exception {
-        assertEquals("x86_64-unknown-linux-gnu", SqlRuntime.platform("Linux", "amd64"));
-        assertEquals("aarch64-apple-darwin", SqlRuntime.platform("Mac OS X", "aarch64"));
-        assertEquals("x86_64-pc-windows-msvc", SqlRuntime.platform("Windows 11", "AMD64"));
-        assertThrows(IOException.class, () -> SqlRuntime.platform("Linux", "riscv64"));
+        Assertions.assertEquals("x86_64-unknown-linux-gnu", SqlRuntime.platform("Linux", "amd64"));
+        Assertions.assertEquals("aarch64-apple-darwin", SqlRuntime.platform("Mac OS X", "aarch64"));
+        Assertions.assertEquals("x86_64-pc-windows-msvc", SqlRuntime.platform("Windows 11", "AMD64"));
+        Assertions.assertThrows(IOException.class, () -> SqlRuntime.platform("Linux", "riscv64"));
     }
 
     @Test
@@ -39,7 +38,7 @@ class SqlRuntimeTest {
         Path archive = Files.writeString(temporary.resolve("python.tar.gz"), "abc");
         SqlRuntime.verifyArchive(archive, CHECKSUM_OF_ABC);
         Files.writeString(archive, "altered");
-        assertThrows(IOException.class, () -> SqlRuntime.verifyArchive(archive, CHECKSUM_OF_ABC));
+        Assertions.assertThrows(IOException.class, () -> SqlRuntime.verifyArchive(archive, CHECKSUM_OF_ABC));
     }
 
     @Test
@@ -59,8 +58,8 @@ class SqlRuntimeTest {
             }
         });
         try {
-            assertThrows(HttpTimeoutException.class, () -> SqlRuntime.download(origin(server), archive, Duration.ofSeconds(2)));
-            assertEquals("a", Files.readString(archive));
+            Assertions.assertThrows(HttpTimeoutException.class, () -> SqlRuntime.download(origin(server), archive, Duration.ofSeconds(2)));
+            Assertions.assertEquals("a", Files.readString(archive));
             // After cancellation, Windows must allow the partially written file to be removed.
             Files.delete(archive);
         } finally {
@@ -85,17 +84,17 @@ class SqlRuntimeTest {
             }
         });
         try {
-            IOException failure = assertThrows(IOException.class,
+            IOException failure = Assertions.assertThrows(IOException.class,
                     () -> SqlRuntime.install(cached, cached.resolve("python"), origin(server), CHECKSUM_OF_ABC, new byte[0], false));
-            assertTrue(failure.getMessage().contains("SHA-256"));
+            Assertions.assertTrue(failure.getMessage().contains("SHA-256"));
         } finally {
             server.stop(0);
         }
-        assertEquals("previous result", Files.readString(report));
-        assertEquals("previous runtime", Files.readString(marker));
-        assertTrue(Files.isRegularFile(previousPython));
+        Assertions.assertEquals("previous result", Files.readString(report));
+        Assertions.assertEquals("previous runtime", Files.readString(marker));
+        Assertions.assertTrue(Files.isRegularFile(previousPython));
         try (Stream<Path> entries = Files.list(runtimes)) {
-            assertEquals(List.of(completed), entries.toList());
+            Assertions.assertEquals(List.of(completed), entries.toList());
         }
     }
 
@@ -108,14 +107,14 @@ class SqlRuntimeTest {
         Files.createFile(first.resolve(".ready"));
         Files.writeString(first.resolve("python"), "first installation");
         SqlRuntime.publish(first, cached, python);
-        assertEquals("first installation", Files.readString(python));
+        Assertions.assertEquals("first installation", Files.readString(python));
 
         Path second = Files.createDirectory(temporary.resolve("setup-second"));
         Files.createFile(second.resolve(".ready"));
         Files.writeString(second.resolve("python"), "second installation");
         SqlRuntime.publish(second, cached, python);
-        assertEquals("first installation", Files.readString(python));
-        assertTrue(Files.isRegularFile(cached.resolve(".ready")));
+        Assertions.assertEquals("first installation", Files.readString(python));
+        Assertions.assertTrue(Files.isRegularFile(cached.resolve(".ready")));
     }
 
     private static HttpServer serve(HttpHandler handler) throws IOException {
