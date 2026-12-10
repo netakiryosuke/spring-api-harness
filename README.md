@@ -12,7 +12,7 @@ Add the plugin under `build/plugins` in your application's `pom.xml`. Run `./mvn
 <plugin>
   <groupId>io.github.netakiryosuke</groupId>
   <artifactId>spring-api-harness-maven-plugin</artifactId>
-  <version>0.4.0</version>
+  <version>0.5.0</version>
   <executions>
     <execution>
       <goals>
@@ -23,7 +23,7 @@ Add the plugin under `build/plugins` in your application's `pom.xml`. Run `./mvn
 </plugin>
 ```
 
-By default, `check` flags `var` declarations and static imports in main and test sources. [Release on Maven Central](https://central.sonatype.com/artifact/io.github.netakiryosuke/spring-api-harness-maven-plugin/0.4.0)
+By default, `check` flags `var` declarations and static imports in main and test sources. [Release on Maven Central](https://central.sonatype.com/artifact/io.github.netakiryosuke/spring-api-harness-maven-plugin/0.5.0)
 
 ## Selecting and configuring checks
 
@@ -44,9 +44,25 @@ Use `ruleSets` to select `java`, `java-quality`, `layered`, `ddd`, `spring`, or 
 </configuration>
 ```
 
-Use `ruleSettings` to adjust supported package names and naming patterns, and `disabledRules` to skip rules that permit it. SQL and OpenAPI executions use `resourceRules` to select their checks. [Configuration reference](docs/architecture.md#規約セットの選択) · [Example that allows `var`](docs/architecture.md#個別のjava規約を外す) · [Consumer CI setup](docs/ci-governance.md#consumer-workflow-example)
+Use `ruleSettings` to adjust supported package names and naming patterns. [Configuration reference](docs/architecture.md#規約セットの選択) · [Consumer CI setup](docs/ci-governance.md#consumer-workflow-example)
 
-See the changes in `0.4.0` for import checks, optional four-layer checks, and Bean Validation checks on request body types. [0.4.0 release notes](CHANGELOG.md#040) · [Configuration](docs/architecture.md#040で追加した検査)
+Configure checks for imports, the presence of all four layers, and Bean Validation constraints on request body types. [Java and Spring configuration](docs/architecture.md#javaとspringの検査)
+
+### Disabling rules
+
+Add `disabledRules` to the plugin configuration in your POM to disable rules project-wide. For example, this configuration allows static imports.
+
+```xml
+<configuration>
+  <disabledRules>
+    <disabledRule>java.no-static-import</disabledRule>
+  </disabledRules>
+</configuration>
+```
+
+`disabledRules` works for every Java, test, architecture, SQL, OpenAPI, Maven, and Git-diff rule. Add one `<disabledRule>` per ID. Disabled rules report `SKIPPED`, including when you disable every rule. Put the configuration inside an `<execution>` to apply it to that execution only. [Rule IDs](docs/rules.md) · [Configuration](docs/architecture.md#規約を無効にする)
+
+For a human-approved exception to a specific finding, use `.harness/exceptions.json`. To select the SQL or OpenAPI rules to run, use `resourceRules`. [Finding waivers](docs/ci-governance.md#承認した一件を再実行でも許可する) · [SQL and OpenAPI configuration](docs/resource-checks.md#mavenで有効にする)
 
 ## Checking SQL
 
@@ -75,7 +91,9 @@ The check flags lowercase SQL keywords (CP01), one-character aliases (AL06), and
 | `check-java-sql` | SQL embedded in Java | `java-sql.sarif` |
 | `check-resources` | Selected SQL files or OpenAPI documents | `sql.sarif` or `openapi.sarif` |
 | `check-diff` | Maven dependency, build, and CI configuration changes between two Git commits | `diff.sarif` |
-| `catalog` | Rule IDs, descriptions, remediation, and waiver policy | `catalog.md` |
+| `catalog` | Rule IDs, descriptions, remediation, selection settings, and waiver policy | `catalog.md` |
+
+To check pull request diffs, call the `.github/actions/check-diff` Action from your workflow. It runs `check-diff` with the PR's base and head commits. [PR diff workflow example](docs/ci-governance.md#prの差分検査)
 
 Unresolved violations (`FAIL`) and analysis errors (`ERROR`) fail the build. For rules that allow exceptions, record a human-approved finding in `.harness/exceptions.json`. Matching findings appear as `WAIVED` in later runs. [Consumer CI and waivers](docs/ci-governance.md)
 

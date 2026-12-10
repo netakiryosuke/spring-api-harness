@@ -22,6 +22,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeSet;
 import java.util.stream.Stream;
 
@@ -49,9 +50,11 @@ public final class JavaSqlMojo extends SqlMojo {
         SqlRules.RULES.forEach(rule -> findings.put(rule, new ArrayList<>()));
         List<String> errors = new ArrayList<>();
         List<Rule> enabled = SqlRules.RULES;
+        Set<String> disabled = Set.of();
         int count = 0;
         try {
-            enabled = SqlRules.selected(resourceRules, sqlDialect);
+            disabled = disabledRuleIds();
+            enabled = enabledRules(SqlRules.selected(resourceRules, sqlDialect), disabled);
             if (!"pom".equals(project.getPackaging()) && !enabled.isEmpty()) {
                 if (sqlDialect == null || sqlDialect.isBlank()) {
                     throw new IOException("SQLFluffのsqlDialectを明示してください");
@@ -77,7 +80,9 @@ public final class JavaSqlMojo extends SqlMojo {
         List<CheckResult> checks = new ArrayList<>();
         for (Rule rule : SqlRules.RULES) {
             CheckResult result = CheckResult.completed(rule, findings.get(rule));
-            if (!enabled.contains(rule)) {
+            if (disabled.contains(rule.id())) {
+                result = CheckResult.skipped(rule, "disabledRules");
+            } else if (!enabled.contains(rule)) {
                 result = CheckResult.skipped(rule, "設定またはSQL方言で適用対象外");
             } else if (!errors.isEmpty()) {
                 result = new CheckResult(rule, "ERROR", result.findings(), String.join("\n", errors));

@@ -17,8 +17,8 @@ def git(repo, *args):
     return subprocess.check_output(["git", "-C", repo, *args], text=True).strip()
 
 
-def commit(repo, name):
-    git(repo, "add", "--", "pom.xml", ".harness")
+def commit(repo, name, *paths):
+    git(repo, "add", "--", *(paths or ("pom.xml", ".harness")))
     git(repo, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
         "-c", "commit.gpgsign=false", "commit", "-qm", name)
     return git(repo, "rev-parse", "HEAD")
@@ -34,9 +34,9 @@ def write_pom(repo, **deps):
         f'<dependencies>{dependencies}</dependencies></project>', encoding="utf-8")
 
 
-def check(repo, base, head, expected_status, *expected_findings):
-    completed = subprocess.run([CHECK, repo, base, head], capture_output=True, text=True)
-    assert (completed.returncode == 0) == (expected_status in {"PASS", "WAIVED"}), completed.stdout + completed.stderr
+def check(repo, base, head, expected_status, *expected_findings, disabled_rules=""):
+    completed = subprocess.run([CHECK, repo, base, head, disabled_rules], capture_output=True, text=True)
+    assert (completed.returncode == 0) == (expected_status in {"PASS", "WAIVED", "SKIPPED"}), completed.stdout + completed.stderr
     runs = json.loads((repo / REPORT).read_text(encoding="utf-8"))["runs"]
     run, = (entry for entry in runs if entry["tool"]["driver"]["rules"][0]["id"] == RULE)
     assert run["properties"]["status"] == expected_status, run
@@ -57,6 +57,7 @@ def exercise(root):
     write_pom(repo, a=2)
     head = commit(repo, "Update A")
     run = check(repo, base, head, "FAIL", "FAIL")
+    assert check(repo, base, head, "SKIPPED", disabled_rules=RULE)["properties"]["reason"] == "disabledRules"
     finding, = run["results"]
     record = dict(module=run["properties"]["approvalModule"], ruleId=finding["ruleId"],
                   file=finding["properties"]["file"], target=finding["properties"]["target"],
@@ -105,6 +106,92 @@ def exercise(root):
     assert "完全な履歴" in shallow_run["properties"]["reason"]
 
 
+def exercise_rule_selection(root):
+    repo = root / "rule-selection"
+    repo.mkdir()
+    git(repo, "init", "-q")
+    build = "maven.build-change"
+    gate = "maven.quality-gate-change"
+    scope = "maven.check-scope-change"
+
+    def verify(label, base, head, disabled, expected):
+        completed = subprocess.run([CHECK, repo, base, head, disabled], capture_output=True, text=True)
+        runs = json.loads((repo / REPORT).read_text(encoding="utf-8"))["runs"]
+        by_rule = {run["tool"]["driver"]["rules"][0]["id"]: run for run in runs}
+        statuses = {rule: run["properties"]["status"] for rule, run in by_rule.items()}
+        assert statuses == expected, (label, statuses, completed.stdout, completed.stderr)
+        assert (completed.returncode == 0) == all(status in {"PASS", "SKIPPED"} for status in expected.values())
+        print(f"{label}: {statuses}", flush=True)
+        return by_rule
+
+    pom = repo / "pom.xml"
+    action_path = ".github/actions/example/pom.xml"
+    action_pom = repo / action_path
+    action_pom.parent.mkdir(parents=True)
+    write_pom(repo, a=1)
+    simple = pom.read_text(encoding="utf-8")
+    action_pom.write_text(simple, encoding="utf-8")
+    base = commit(repo, "Add fixture action POM", "pom.xml", action_path)
+    build_properties = """<properties><maven.compiler.release>25</maven.compiler.release>
+        <harness.node>node</harness.node></properties>"""
+    scope_config = """<build><plugins><plugin><artifactId>maven-surefire-plugin</artifactId>
+        <configuration><skipTests>true</skipTests></configuration></plugin></plugins></build>"""
+    action_pom.write_text(simple.replace("<version>1</version></dependency>", "<version>2</version></dependency>")
+                          .replace("</project>", build_properties + scope_config + "</project>"), encoding="utf-8")
+    head = commit(repo, "Change fixture action POM", action_path)
+    verify("Protected POM with gate disabled", base, head, gate,
+           {RULE: "FAIL", build: "FAIL", gate: "SKIPPED", scope: "FAIL"})
+    rules = verify("Protected POM with gate enabled", base, head, "",
+                   {RULE: "FAIL", build: "FAIL", gate: "FAIL", scope: "FAIL"})
+    assert [finding["properties"]["target"] for finding in rules[gate]["results"]] == [action_path]
+
+    bom = """<dependencyManagement><dependencies><dependency><groupId>example</groupId>
+        <artifactId>catalog</artifactId><version>1</version><type>pom</type><scope>import</scope>
+        </dependency></dependencies></dependencyManagement>"""
+    managed = simple.replace("<version>1</version></dependency>", "</dependency>")
+    pom.write_text(managed.replace("</project>", bom + "</project>"), encoding="utf-8")
+    base = commit(repo, "Add fixture BOM", "pom.xml")
+    pom.write_text(managed.replace("</project>", bom.replace(">1<", ">2<") + "</project>"), encoding="utf-8")
+    head = commit(repo, "Update fixture BOM", "pom.xml")
+    verify("BOM with build check disabled", base, head, build,
+           {RULE: "ERROR", build: "SKIPPED", gate: "PASS", scope: "PASS"})
+    verify("BOM with build check enabled", base, head, "",
+           {RULE: "PASS", build: "FAIL", gate: "PASS", scope: "PASS"})
+
+    property_value = "<properties><harness.disabledRules>java.no-var</harness.disabledRules></properties>"
+    pom.write_text(simple.replace("</project>", property_value + "</project>"), encoding="utf-8")
+    base = commit(repo, "Set rule selection property", "pom.xml")
+    pom.write_text(simple.replace("</project>", property_value.replace("java.no-var", "java.no-static-import")
+                                  + "</project>"), encoding="utf-8")
+    head = commit(repo, "Change rule selection property", "pom.xml")
+    rules = verify("Scope property with gate disabled", base, head, gate,
+                   {RULE: "PASS", build: "PASS", gate: "SKIPPED", scope: "FAIL"})
+    assert rules[scope]["results"][0]["properties"]["target"] == "properties/harness.disabledRules"
+
+    parent_id = "<groupId>example</groupId><artifactId>consumer</artifactId><version>1</version>"
+    opening = simple.split(parent_id)[0]
+    parent = opening + parent_id + "<packaging>pom</packaging><properties><lib.version>1</lib.version></properties></project>"
+    child_path = "child/pom.xml"
+    child_pom = repo / child_path
+    child_pom.parent.mkdir()
+    child = (simple.replace(parent_id, f"<parent>{parent_id}</parent><artifactId>child</artifactId>")
+             .replace("<version>1</version></dependency>", "<version>${lib.version}</version></dependency>"))
+    pom.write_text(parent, encoding="utf-8")
+    child_pom.write_text(child, encoding="utf-8")
+    base = commit(repo, "Add fixture POM with inherited dependency version", "pom.xml", child_path)
+    child_pom.write_text(child.replace("</project>", "<description>Updated description</description></project>"), encoding="utf-8")
+    head = commit(repo, "Update description", child_path)
+    verify("Inherited version with direct check disabled", base, head, RULE,
+           {RULE: "SKIPPED", build: "PASS", gate: "PASS", scope: "PASS"})
+    verify("Inherited version with direct check enabled", base, head, "",
+           {RULE: "ERROR", build: "PASS", gate: "PASS", scope: "PASS"})
+    pom.write_text(parent.replace(parent_id, parent_id.replace(">1<", ">2<")), encoding="utf-8")
+    child_pom.write_text(child.replace(parent_id, parent_id.replace(">1<", ">2<")), encoding="utf-8")
+    new_parent = commit(repo, "Change fixture parent version", "pom.xml", child_path)
+    verify("Parent change with direct check disabled", base, new_parent, RULE,
+           {RULE: "SKIPPED", build: "FAIL", gate: "PASS", scope: "PASS"})
+
+
 def exercise_plugin_versions(root):
     project = '<project xmlns="http://maven.apache.org/POM/4.0.0"><modelVersion>4.0.0</modelVersion>'
     parent = '<groupId>example</groupId><artifactId>parent</artifactId><version>1</version>'
@@ -137,4 +224,5 @@ if __name__ == "__main__":
     with TemporaryDirectory() as work:
         root = Path(work)
         exercise(root)
+        exercise_rule_selection(root)
         exercise_plugin_versions(root)

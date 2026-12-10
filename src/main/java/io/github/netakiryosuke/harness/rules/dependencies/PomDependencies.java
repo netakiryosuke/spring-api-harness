@@ -37,44 +37,16 @@ public final class PomDependencies {
         return new PomDependencies();
     }
 
-    private PomDependencies(Document doc) {
+    private PomDependencies(Document doc, boolean resolveDirect) {
         Element project = doc.getDocumentElement();
         if (!MAVEN.equals(project.getNamespaceURI()) || !"project".equals(project.getLocalName())) {
             throw new IllegalArgumentException("Maven POM 4.0.0の名前空間が必要です");
         }
-        Element dependencies = child(project, "dependencies");
         TreeSet<String> versionProperties = new TreeSet<>();
-        if (dependencies != null) {
-            for (Element dependency : children(dependencies)) {
-                if (!named(dependency, "dependency")) {
-                    throw new IllegalArgumentException("未知のdependencies子要素");
-                }
-                String version = value(dependency, "version", "(managed)");
-                Matcher match = PROPERTY.matcher(version);
-                if (match.matches()) {
-                    String key = match.group(1);
-                    versionProperties.add(key);
-                    version = scalar(propertyField(project, key), key);
-                }
-                String coordinate = String.join(":", value(dependency, "groupId", null),
-                        value(dependency, "artifactId", null), value(dependency, "type", "jar"),
-                        value(dependency, "classifier", ""));
-                if (coordinate.contains("${") || version.contains("${") || versions.put(coordinate, version) != null) {
-                    throw new IllegalArgumentException("重複または解決不能な直接依存: " + coordinate);
-                }
-                for (String key : COORDINATES) {
-                    Element field = child(dependency, key);
-                    if (field != null) {
-                        dependency.removeChild(field);
-                    }
-                }
-                options.put(coordinate, canonical(dependency, true));
-            }
-            project.removeChild(dependencies);
-        }
+        TreeSet<String> dependencyProperties = new TreeSet<>();
+        readDependencies(project, resolveDirect, versionProperties, dependencyProperties);
         // 親・BOM・プロファイルが変わったときは、未解決の版を同一だと判定できない。
         StringBuilder context = new StringBuilder();
-        TreeSet<String> dependencyProperties = new TreeSet<>();
         for (String name : List.of("parent", "dependencyManagement", "profiles")) {
             Element element = child(project, name);
             if (element != null) {
@@ -101,9 +73,8 @@ public final class PomDependencies {
             }
         }
         hasProfileDependencies = profileDependencies;
-        options.values().forEach(value -> collectProperties(value, dependencyProperties));
         TreeMap<String, String> shared = new TreeMap<>();
-        trackProperties(project, dependencyProperties, shared, true);
+        trackProperties(project, dependencyProperties, shared, resolveDirect);
 
         // ビルド専用のプロファイルにも式は現れる。依存に使う値だけを上で必須とする。
         TreeSet<String> referencedProperties = new TreeSet<>();
@@ -113,6 +84,53 @@ public final class PomDependencies {
         trackProperties(project, referencedProperties, shared, false);
         shared.forEach((key, value) -> { token(context, key); token(context, value); });
         dependencyContext = context.toString();
+    }
+
+    private void readDependencies(Element project, boolean resolveDirect, Set<String> versionProperties,
+                                  Set<String> dependencyProperties) {
+        Element dependencies = child(project, "dependencies");
+        if (dependencies == null) {
+            return;
+        }
+        for (Element dependency : children(dependencies)) {
+            String coordinate = resolveDirect ? readDirectVersion(project, dependency) : null;
+            for (Element field : children(dependency)) {
+                if (named(field, "version")) {
+                    Matcher property = PROPERTY.matcher(field.getTextContent().strip());
+                    if (property.matches()) {
+                        versionProperties.add(property.group(1));
+                    }
+                }
+                if (MAVEN.equals(field.getNamespaceURI()) && COORDINATES.contains(field.getLocalName())) {
+                    dependency.removeChild(field);
+                }
+            }
+            String dependencyOptions = canonical(dependency, true);
+            collectProperties(dependencyOptions, dependencyProperties);
+            if (coordinate != null) {
+                options.put(coordinate, dependencyOptions);
+            }
+        }
+        project.removeChild(dependencies);
+    }
+
+    private String readDirectVersion(Element project, Element dependency) {
+        if (!named(dependency, "dependency")) {
+            throw new IllegalArgumentException("未知のdependencies子要素");
+        }
+        String version = value(dependency, "version", "(managed)");
+        Matcher property = PROPERTY.matcher(version);
+        if (property.matches()) {
+            String key = property.group(1);
+            version = scalar(propertyField(project, key), key);
+        }
+        String coordinate = String.join(":", value(dependency, "groupId", null),
+                value(dependency, "artifactId", null), value(dependency, "type", "jar"),
+                value(dependency, "classifier", ""));
+        if (coordinate.contains("${") || version.contains("${") || versions.put(coordinate, version) != null) {
+            throw new IllegalArgumentException("重複または解決不能な直接依存: " + coordinate);
+        }
+        return coordinate;
     }
 
     private static void trackProperties(Element project, TreeSet<String> pending, Map<String, String> shared,
@@ -155,7 +173,12 @@ public final class PomDependencies {
     }
 
     public static PomDependencies read(byte[] bytes) throws Exception {
-        return new PomDependencies(readXml(bytes));
+        return read(bytes, true);
+    }
+
+    /** ビルド変更だけを比較するときは、直接依存の宣言を解決せずに参照先の設定を取得する。 */
+    public static PomDependencies read(byte[] bytes, boolean resolveDirect) throws Exception {
+        return new PomDependencies(readXml(bytes), resolveDirect);
     }
 
     static Document readXml(byte[] bytes) throws Exception {

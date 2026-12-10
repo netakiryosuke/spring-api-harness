@@ -7,7 +7,7 @@
 3. 診断が例外申請可で、外部仕様、互換性、誤検知などにより準拠する修正が適切でない場合に限り、エージェントが人間にチャットで判断を求める。申請は「どの違反を」「なぜ残すか」「ほかに試した案」「リスクと補完テスト」が分かる長さにする。PR上でレビューしてもよい。
 4. 人間が判断した対象と理由を残す。ほかの違反は通常どおり検査する。コード・依存変更の内容や規約が変われば、その承認を自動で引き継がない。
 
-開発版のコンソールでは、位置情報のある診断を `ファイル:行:列` で表示する。列が不明なら `ファイル:行`、行も不明ならファイル名を表示する。
+コンソールでは、位置情報のある診断を `ファイル:行:列` で表示する。列が不明なら `ファイル:行`、行も不明ならファイル名を表示する。
 
 たとえば依存AとBの更新が検出され、Aだけに互換性上の理由がある場合、申請にはAの座標、旧版・新版、互換性試験を示す。Aへの同意でBを許可したり、Mavenの検査全体をスキップしたりはできない。
 
@@ -54,6 +54,8 @@ Domainの依存方向、SQLのCP01・AL06は申請不可。直接依存変更と
 
 ビルド差分では、ソースとリソースのルート、`packaging`、モジュール構成、プラグイン設定のマージ属性、`repositories` と `pluginRepositories` を比較する。プラグイン座標や保護された設定が参照するプロパティは、同じPOMの定義とプロファイルをたどって承認指紋に含める。POMで宣言した実行について、同じフェーズで動く可能性がある場合は同一プラグイン内とプラグイン間の相対順序を比較する。親POMなど別ファイルから継承した任意のプロパティや、実行時に渡す値の解決はEffective POMを使う検証の課題として残る。
 
+POMの `harness.disabledRules` プロパティは、プラグイン設定の `disabledRules` と同様に検査範囲の変更として扱う。ビルド変更規約を無効にしていても、親POMやBOMなどの変更により有効な直接依存規約の判定に必要な情報を確定できなければ `ERROR` になる。
+
 | 手法 | 得られる範囲 | 採用判断 |
 | --- | --- | --- |
 | 行の差分 | 各種ファイルの変更 | POMの書式差も拾うため、対象パスの列挙までに使う |
@@ -66,15 +68,41 @@ Domainの依存方向、SQLのCP01・AL06は申請不可。直接依存変更と
 ハーネスが提供するのは診断、レポート、終了コードである。組織・リポジトリでチェックを必須にするか、誰にマージを許すかは利用プロジェクトが決める。Required Status Checks、Rulesets、CODEOWNERSはそのための選択肢で、ハーネス導入の前提やMVPの受け入れ条件には含めない。CIを採用する場合はサンプルworkflowで始められ、複数リポジトリで共有する場合はReusable Workflowが候補になる。[GitHub Rulesets](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets)・[Workflowの再利用](https://docs.github.com/en/actions/concepts/workflows-and-actions/reusing-workflow-configurations)
 
 
-## PRの依存差分ワークフロー
+## PRの差分検査
 
-[このリポジトリの実行例](../.github/workflows/verify.yml) の `dependency-diff` ジョブを利用できる。Git履歴全体を取得し、JDK 25を用意してから、利用側では `uses: ./` を `uses: netakiryosuke/spring-api-harness@<公開済みの完全なコミットSHA>` に置き換える。Actionに渡す入力は `base: ${{ github.event.pull_request.base.sha }}` と `head: ${{ github.event.pull_request.head.sha }}`。このActionはLinuxのBashで試験する。読み取り権限だけで動作する。[GitHub Actionsのコンテキスト](https://docs.github.com/en/actions/reference/workflows-and-actions/contexts)
+利用側リポジトリの `.github/workflows/check-diff.yml` に以下を置く。`HARNESS_COMMIT_SHA` は利用するハーネスの完全なコミットSHAで置き換える。LinuxランナーでGit履歴を取得し、JDK 25をセットアップして、PRのbaseとheadを渡す。差分検査に必要な設定はこのワークフローで完結し、利用側のPOMにプラグインを追加する必要はない。 [Actionの定義](../.github/actions/check-diff/action.yml)・[外部Actionの呼び出し方](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#example-using-a-public-action-in-a-subdirectory)
+
+```yaml
+name: Check Maven pull request diffs
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  check-diff:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: corretto
+          java-version: '25'
+      - uses: netakiryosuke/spring-api-harness/.github/actions/check-diff@HARNESS_COMMIT_SHA
+        with:
+          base: ${{ github.event.pull_request.base.sha }}
+          head: ${{ github.event.pull_request.head.sha }}
+```
 
 Actionは自身の固定版のWrapperとPOMでハーネスをビルドし、対象プロジェクトのGitオブジェクトとheadの台帳を読む。対象のMavenビルドは起動しない。`check-diff` は、直接依存に加えて、POMの依存解決条件、ビルド設定、Wrapper、ハーネス設定、GitHub Actionsのワークフローと検証対象の変更を別の規約で報告する。結果は対象リポジトリの `target/spring-api-harness/diff.sarif` に保存する。直接依存をPOMから確定できない場合はERRORとなる。静的検査は通常の `verify` で実行する。
 
+Actionの呼び出し側で `with.disabled-rules` にカンマ区切りの規約IDを指定すると、その差分規約が `SKIPPED` になる。Mavenから直接実行するときは、プラグイン設定の `disabledRules` または `-Dharness.disabledRules=規約ID,規約ID` を使う。 [規約IDの一覧](rules.md)
+
 ## Consumer workflow example
 
-次は**利用するアプリのリポジトリ**に置くGitHub Actionsの例。PRと `main` へのpushでCorretto 25を使う。アプリのPOMでプラグインの公開版 `0.4.0` と検査を指定し、Maven Wrapper 3.10.2をコミットしておく。ランナーはビルド中にプラグインをCentralから取得する。SQL検査を選んだ場合は、対応環境でSQLランタイムも自動取得する。
+次は**利用するアプリのリポジトリ**に置くGitHub Actionsの例。PRと `main` へのpushでCorretto 25を使う。アプリのPOMでプラグインの `0.5.0` と検査を指定し、Maven Wrapper 3.10.2をコミットしておく。ランナーはビルド中にプラグインをCentralから取得する。SQL検査を選んだ場合は、対応環境でSQLランタイムも自動取得する。
 
 ```yaml
 name: Verify application
@@ -99,4 +127,4 @@ jobs:
         run: ./mvnw -B -ntp verify
 ```
 
-PRの依存差分も検査する場合は、上の「PRの依存差分ワークフロー」にある専用ジョブを追加する。
+PRの依存関係や設定の変更も検査する場合は、[PRの差分検査](#prの差分検査)を追加する。

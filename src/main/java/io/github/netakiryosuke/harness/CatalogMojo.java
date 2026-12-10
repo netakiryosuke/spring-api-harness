@@ -54,15 +54,16 @@ public final class CatalogMojo extends AbstractMojo {
                 <!-- catalog Goalで規約定義から生成 -->
 
                 規約IDから判定内容、修正方法、検証ツール、規約版を確認できます。
+                `disabledRules` は除外する規約、`resourceRules` は実行する規約をPOMで指定します。例外申請は違反ごとの承認に適用されます。
 
-                | 規約ID | 規約セット | 判定内容 | 例外申請 |
-                | --- | --- | --- | --- |
+                | 規約ID | 規約セット | 判定内容 | 規約単位の選択 | 例外申請 |
+                | --- | --- | --- | --- | --- |
                 """);
         for (Rule rule : rules) {
             String anchor = rule.id().toLowerCase(Locale.ROOT).replace(".", "");
             text.append("| [`").append(rule.id()).append("`](#").append(anchor).append(") | `")
                     .append(rule.set()).append("` | ").append(escapeCell(rule.description()))
-                    .append(" | ").append(waivable(policy, rule)).append(" |\n");
+                    .append(" | ").append(selection(rule)).append(" | ").append(waivable(policy, rule)).append(" |\n");
         }
         for (Rule rule : rules) {
             text.append("\n## ").append(rule.id()).append("\n\n")
@@ -71,6 +72,7 @@ public final class CatalogMojo extends AbstractMojo {
                     .append("- 規約セット `").append(rule.set()).append("`\n")
                     .append("- 検証ツール ").append(rule.tool()).append('\n')
                     .append("- 規約版 ").append(rule.revision()).append('\n')
+                    .append("- 規約単位の選択 ").append(selection(rule)).append('\n')
                     .append("- 例外申請 ").append(waivable(policy, rule)).append('\n');
         }
         return text.toString();
@@ -78,6 +80,13 @@ public final class CatalogMojo extends AbstractMojo {
 
     private static String escapeCell(String value) {
         return value.replace("\\", "\\\\").replace("|", "\\|").replace('\n', ' ');
+    }
+
+    private static String selection(Rule rule) {
+        return switch (rule.set()) {
+            case "sql", "openapi" -> "`disabledRules` / `resourceRules`";
+            default -> "`disabledRules`";
+        };
     }
 
     private static String waivable(Approvals policy, Rule rule) {

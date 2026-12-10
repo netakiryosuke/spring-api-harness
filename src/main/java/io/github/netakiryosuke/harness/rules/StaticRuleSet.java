@@ -12,11 +12,10 @@ import java.util.Set;
 import java.util.concurrent.Callable;
 
 /** Javaの静的検査で、選択された規約と解析結果を一対一に対応付ける。 */
-public record StaticRuleSet(String name, List<Rule> rules, Set<Rule> disableable, Evaluator evaluator) {
+public record StaticRuleSet(String name, List<Rule> rules, Evaluator evaluator) {
     public StaticRuleSet {
         rules = List.copyOf(rules);
-        disableable = Set.copyOf(disableable);
-        if (rules.isEmpty() || rules.stream().anyMatch(rule -> !name.equals(rule.set())) || !rules.containsAll(disableable)) {
+        if (rules.isEmpty() || rules.stream().anyMatch(rule -> !name.equals(rule.set()))) {
             throw new IllegalArgumentException("規約セットの定義が不正です: " + name);
         }
     }

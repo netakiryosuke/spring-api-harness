@@ -33,7 +33,7 @@ public final class ResourceMojo extends SqlMojo {
     private File buildDirectory;
     @Parameter(property = "harness.resourceSet", required = true)
     private String resourceSet;
-    @Parameter(required = true)
+    @Parameter
     private List<File> files;
     @Parameter
     private List<String> resourceRules;
@@ -58,22 +58,24 @@ public final class ResourceMojo extends SqlMojo {
         Map<Rule, List<CheckResult.Finding>> findings = new HashMap<>();
         rules.forEach(r -> findings.put(r, new ArrayList<>()));
         Path base = directory.toPath();
+        Set<String> disabled = Set.of();
         try {
+            disabled = disabledRuleIds();
             List<String> known = rules.stream().map(Rule::id).toList();
             if (resourceRules != null && (resourceRules.isEmpty() || !known.containsAll(resourceRules))) {
                 throw new IOException("resourceRulesの対象を確認してください: " + resourceRules);
             }
-            if (files.isEmpty() || Set.copyOf(files).size() != files.size()) {
-                throw new IOException("filesには対象ファイルを重複せず指定してください");
-            }
-            if (resourceSet.equals("sql") && (sqlDialect == null || sqlDialect.isBlank())) {
-                throw new IOException("SQLFluffのsqlDialectを明示してください");
-            }
-            if (resourceSet.equals("openapi") && (spectralPackage == null || !spectralPackage.isFile())) {
-                throw new IOException("Spectral CLIのspectralPackageを指定してください");
-            }
-            List<Rule> enabled = selected(rules);
+            List<Rule> enabled = selected(rules, disabled);
             if (!enabled.isEmpty()) {
+                if (files == null || files.isEmpty() || Set.copyOf(files).size() != files.size()) {
+                    throw new IOException("filesには対象ファイルを重複せず指定してください");
+                }
+                if (resourceSet.equals("sql") && (sqlDialect == null || sqlDialect.isBlank())) {
+                    throw new IOException("SQLFluffのsqlDialectを明示してください");
+                }
+                if (resourceSet.equals("openapi") && (spectralPackage == null || !spectralPackage.isFile())) {
+                    throw new IOException("Spectral CLIのspectralPackageを指定してください");
+                }
                 SqlRuntime runtime = resourceSet.equals("sql") ? openRuntime(buildDirectory.toPath()) : null;
                 for (File input : files) {
                     inspect(base.toRealPath(), input.toPath(), runtime, enabled, findings);
@@ -81,14 +83,15 @@ public final class ResourceMojo extends SqlMojo {
             }
             for (Rule rule : rules) {
                 checks.add(enabled.contains(rule) ? CheckResult.completed(rule, findings.get(rule))
-                        : CheckResult.skipped(rule, "設定またはSQL方言で適用対象外"));
+                        : CheckResult.skipped(rule, disabled.contains(rule.id()) ? "disabledRules" : "設定またはSQL方言で適用対象外"));
             }
         } catch (Exception e) {
             if (e instanceof InterruptedException) {
                 Thread.currentThread().interrupt();
             }
             for (Rule rule : rules) {
-                checks.add(new CheckResult(rule, "ERROR", findings.get(rule), e.toString()));
+                checks.add(disabled.contains(rule.id()) ? CheckResult.skipped(rule, "disabledRules")
+                        : new CheckResult(rule, "ERROR", findings.get(rule), e.toString()));
             }
         }
         Map<String, String> inputs = Map.of("resourceSet", resourceSet, "configuration", resourceSet.equals("sql")
@@ -97,15 +100,16 @@ public final class ResourceMojo extends SqlMojo {
                 checks, inputs, () -> Approvals.workingTree(base), getLog());
     }
 
-    private List<Rule> selected(List<Rule> rules) throws IOException {
+    private List<Rule> selected(List<Rule> rules, Set<String> disabled) throws IOException {
         if (resourceSet.equals("sql")) {
-            return SqlRules.selected(resourceRules, sqlDialect);
+            return enabledRules(SqlRules.selected(resourceRules, sqlDialect), disabled);
         }
         Rule patternRule = OpenApiRules.patternRule();
-        if (operationIdPattern == null && resourceRules != null && resourceRules.contains(patternRule.id())) {
+        if (!disabled.contains(patternRule.id()) && operationIdPattern == null
+                && resourceRules != null && resourceRules.contains(patternRule.id())) {
             throw new IOException("harness.operationIdPatternを指定してください");
         }
-        return rules.stream().filter(rule -> (operationIdPattern != null || !rule.equals(patternRule))
+        return enabledRules(rules, disabled).stream().filter(rule -> (operationIdPattern != null || !rule.equals(patternRule))
                 && (resourceRules == null || resourceRules.contains(rule.id()))).toList();
     }
 

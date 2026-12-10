@@ -12,7 +12,7 @@ class StaticRuleSetTest {
 
     @Test
     void reportsEveryDeclaredRuleEvenWhenNothingIsFound() {
-        StaticRuleSet set = new StaticRuleSet("test", List.of(FIRST, SECOND), Set.of(SECOND),
+        StaticRuleSet set = new StaticRuleSet("test", List.of(FIRST, SECOND),
                 (inputs, enabled) -> enabled.reversed().stream().map(rule -> CheckResult.completed(rule, List.of())).toList());
 
         List<CheckResult> results = set.evaluate(null, Set.of(SECOND.id()));
@@ -38,7 +38,7 @@ class StaticRuleSetTest {
     }
 
     private static void assertInvalid(List<CheckResult> reported, String id) {
-        StaticRuleSet set = new StaticRuleSet("test", List.of(FIRST, SECOND), Set.of(), (inputs, enabled) -> reported);
+        StaticRuleSet set = new StaticRuleSet("test", List.of(FIRST, SECOND), (inputs, enabled) -> reported);
         List<CheckResult> results = set.evaluate(null, Set.of());
         Assertions.assertEquals(List.of(FIRST, SECOND), results.stream().map(CheckResult::rule).toList());
         Assertions.assertTrue(results.stream().allMatch(result -> "ERROR".equals(result.status()) && result.reason().contains(id)));

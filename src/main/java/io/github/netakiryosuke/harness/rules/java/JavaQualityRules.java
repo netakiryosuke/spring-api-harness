@@ -56,7 +56,7 @@ public final class JavaQualityRules {
             SUPPRESSION, QUALIFIED_TYPE);
     private static final Map<Rule, JavaAnalysis.Check> CHECKS = checks();
 
-    public static final StaticRuleSet SET = new StaticRuleSet(SET_NAME, RULES, Set.copyOf(RULES), JavaQualityRules::evaluate);
+    public static final StaticRuleSet SET = new StaticRuleSet(SET_NAME, RULES, JavaQualityRules::evaluate);
 
     private static final Set<String> OPTIONAL_TYPES = Set.of("java.util.Optional", "java.util.OptionalInt",
             "java.util.OptionalLong", "java.util.OptionalDouble");

@@ -12,7 +12,7 @@ Spring BootアプリのJava規約、SQL、依存関係の変更をビルド時�
 <plugin>
   <groupId>io.github.netakiryosuke</groupId>
   <artifactId>spring-api-harness-maven-plugin</artifactId>
-  <version>0.4.0</version>
+  <version>0.5.0</version>
   <executions>
     <execution>
       <goals>
@@ -23,7 +23,7 @@ Spring BootアプリのJava規約、SQL、依存関係の変更をビルド時�
 </plugin>
 ```
 
-既定の `check` は、本番・テストのJavaソースで `var` の宣言とstatic importを検査します。 [Maven Centralの公開版](https://central.sonatype.com/artifact/io.github.netakiryosuke/spring-api-harness-maven-plugin/0.4.0)
+既定の `check` は、本番・テストのJavaソースで `var` の宣言とstatic importを検査します。 [Maven Central](https://central.sonatype.com/artifact/io.github.netakiryosuke/spring-api-harness-maven-plugin/0.5.0)
 
 ## 規約を選ぶ・調整する
 
@@ -44,9 +44,25 @@ Spring BootアプリのJava規約、SQL、依存関係の変更をビルド時�
 </configuration>
 ```
 
-対応するパッケージ名や命名パターンは `ruleSettings` で調整できます。無効化を許可している規約は `disabledRules`、SQL・OpenAPIの規約選択は `resourceRules` を使います。 [設定項目の一覧](docs/architecture.md#規約セットの選択)・[varを許可するPOM例](docs/architecture.md#個別のjava規約を外す)・[利用側CIの設定例](docs/ci-governance.md#consumer-workflow-example)
+対応するパッケージ名や命名パターンは `ruleSettings` で調整できます。 [設定項目の一覧](docs/architecture.md#規約セットの選択)・[利用側CIの設定例](docs/ci-governance.md#consumer-workflow-example)
 
-`0.4.0` で追加したimport、四層の存在確認、リクエストボディのBean Validation制約の検査は、リリースノートと設定方法を参照してください。 [0.4.0のリリースノート](CHANGELOG.ja.md#040)・[設定方法](docs/architecture.md#040で追加した検査)
+import、四層の存在確認、リクエストボディのBean Validation制約の検査を設定できます。 [JavaとSpringの検査の設定](docs/architecture.md#javaとspringの検査)
+
+### 規約を無効にする
+
+プロジェクトの方針として規約を外すには、POMのプラグイン設定に `disabledRules` を追加します。たとえばstatic importを許可するには、次のように指定します。
+
+```xml
+<configuration>
+  <disabledRules>
+    <disabledRule>java.no-static-import</disabledRule>
+  </disabledRules>
+</configuration>
+```
+
+Java・テスト・レイヤー・SQL・OpenAPI・Maven・Git差分の全規約を `disabledRules` で外せます。`<disabledRule>` をIDごとに追加し、無効化する規約を列挙してください。全件を指定した場合も `SKIPPED` になります。特定の `<execution>` の設定に置くと、その実行にだけ適用されます。 [規約IDの一覧](docs/rules.md)・[設定方法](docs/architecture.md#規約を無効にする)
+
+特定の違反だけを人間の承認で許可する場合は、`.harness/exceptions.json` に記録します。SQL・OpenAPIで実行する規約は `resourceRules` を使って選べます。 [違反ごとの例外承認](docs/ci-governance.md#承認した一件を再実行でも許可する)・[SQL・OpenAPIの設定](docs/resource-checks.md#mavenで有効にする)
 
 ## SQLを検査する
 
@@ -75,7 +91,9 @@ SQLキーワードの小文字（CP01）、1文字の表別名（AL06）など�
 | `check-java-sql` | Javaに書いたSQL | `java-sql.sarif` |
 | `check-resources` | 指定したSQLファイル・OpenAPI文書 | `sql.sarif` または `openapi.sarif` |
 | `check-diff` | Gitの2コミット間のMaven依存・ビルド・CI設定の変更 | `diff.sarif` |
-| `catalog` | 規約ID、説明、修正指針、例外申請の可否 | `catalog.md` |
+| `catalog` | 規約ID、説明、修正指針、規約単位の選択設定、例外申請の可否 | `catalog.md` |
+
+PRの差分検査は、利用側のワークフローから `.github/actions/check-diff` のActionを呼び出します。PRのbaseとheadを渡して `check-diff` を実行します。 [差分検査のワークフロー例](docs/ci-governance.md#prの差分検査)
 
 未解決の違反（`FAIL`）や検証エラー（`ERROR`）があるとビルドが失敗します。個別申請が可能な規約では、人間が承認した違反だけを `.harness/exceptions.json` に記録し、以後の検査で `WAIVED` として扱えます。 [例外の登録と利用側CI](docs/ci-governance.md)
 

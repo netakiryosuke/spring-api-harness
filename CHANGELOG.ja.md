@@ -4,6 +4,14 @@
 
 このリリースノートは0.3.0から記録しています。以前の版は [GitHub Releases](https://github.com/netakiryosuke/spring-api-harness/releases) で確認できます。
 
+## 0.5.0
+
+- Java、SQL、OpenAPI、Mavenビルド、Git差分の全62規約を `disabledRules` で無効化できるようにしました。指定した規約は `SKIPPED` になり、全件を指定したGoalは検査を省略します。 [設定方法](https://github.com/netakiryosuke/spring-api-harness/blob/v0.5.0/docs/architecture.md#規約を無効にする)
+- PRの差分検査用Actionを `.github/actions/check-diff` へ移し、`disabled-rules` 入力を追加しました。アップグレード時は利用側の `uses:` にこのディレクトリを含めてください。 [ワークフロー例](https://github.com/netakiryosuke/spring-api-harness/blob/v0.5.0/docs/ci-governance.md#prの差分検査)
+- 自動生成する規約表に、規約の選択設定と違反ごとの例外申請の可否を掲載します。 [規約表](https://github.com/netakiryosuke/spring-api-harness/blob/v0.5.0/docs/rules.md)
+
+[Maven Central](https://repo.maven.apache.org/maven2/io/github/netakiryosuke/spring-api-harness-maven-plugin/0.5.0/) · [0.4.0からの差分](https://github.com/netakiryosuke/spring-api-harness/compare/v0.4.0...v0.5.0)
+
 ## 0.4.0
 
 - 既定の `java` セットに `java.no-static-import` を追加しました。本番・テストソースで個別指定とワイルドカードのstatic importを検出します。通常のワイルドカードimportは引き続き使えます。`java-quality` セットには、安全にパッケージ名を省ける型参照を検出する `java.unnecessary-qualified-type` を追加しました。 [規約一覧](https://github.com/netakiryosuke/spring-api-harness/blob/v0.4.0/docs/rules.md)

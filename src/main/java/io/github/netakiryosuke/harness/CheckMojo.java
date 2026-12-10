@@ -1,13 +1,11 @@
 package io.github.netakiryosuke.harness;
 
 import io.github.netakiryosuke.harness.rules.CheckResult;
-import io.github.netakiryosuke.harness.rules.Rule;
 import io.github.netakiryosuke.harness.rules.RuleCatalog;
 import io.github.netakiryosuke.harness.rules.StaticRuleSet;
 import io.github.netakiryosuke.harness.rules.java.JavaAnalysis;
 import org.apache.maven.artifact.DependencyResolutionRequiredException;
 import org.apache.maven.execution.MavenSession;
-import org.apache.maven.plugin.AbstractMojo;
 import org.apache.maven.plugin.MojoExecutionException;
 import org.apache.maven.plugin.MojoFailureException;
 import org.apache.maven.plugins.annotations.LifecyclePhase;
@@ -31,7 +29,7 @@ import java.util.stream.Stream;
 /** 選択した規約セットをJavaソースとコンパイル出力に対して実行する。 */
 @Mojo(name = "check", defaultPhase = LifecyclePhase.VERIFY, requiresDependencyResolution = ResolutionScope.TEST,
         threadSafe = true)
-public final class CheckMojo extends AbstractMojo {
+public final class CheckMojo extends RuleMojo {
     @Parameter(defaultValue = "${project}", readonly = true, required = true)
     private MavenProject project;
 
@@ -45,10 +43,6 @@ public final class CheckMojo extends AbstractMojo {
     /** レイヤーパッケージが属する親パッケージ。 */
     @Parameter
     private String basePackage;
-
-    /** 有効なセットに含まれる規約の無効化。 */
-    @Parameter
-    private List<String> disabledRules;
 
     /** プロジェクト固有の命名や型の識別条件。キーは規約セット単位で定義する。 */
     @Parameter
@@ -80,20 +74,15 @@ public final class CheckMojo extends AbstractMojo {
         if (selected.isEmpty() || !known.containsAll(selected)) {
             throw new IllegalArgumentException("未対応または空の規約セット: " + selected);
         }
-        Set<String> disabled = disabledRules == null ? Set.of() : Set.copyOf(disabledRules);
-        Set<String> disableable = configured.stream().flatMap(set -> set.disableable().stream()).map(Rule::id)
-                .collect(Collectors.toSet());
-        boolean allDisabled = configured.stream().filter(set -> selected.contains(set.name())).flatMap(set -> set.rules().stream())
-                .allMatch(rule -> disabled.contains(rule.id()));
-        if (disabled.stream().anyMatch(id -> !RuleCatalog.isRetired(id) && !disableable.contains(id)) || allDisabled) {
-            throw new IllegalArgumentException("静的検査の規約が不明、またはすべて無効です: " + disabled);
-        }
+        Set<String> disabled = disabledRuleIds();
         if (project.getPackaging().equals("pom")) {
             return configured.stream().flatMap(set -> set.rules().stream())
                     .map(rule -> CheckResult.skipped(rule, "POM module")).toList();
         }
-        List<Path> roots = roots(base, build, project.getCompileSourceRoots());
-        List<Path> sources = sources(roots);
+        boolean enabled = configured.stream().filter(set -> selected.contains(set.name())).flatMap(set -> set.rules().stream())
+                .anyMatch(rule -> !disabled.contains(rule.id()));
+        List<Path> roots = enabled ? roots(base, build, project.getCompileSourceRoots()) : List.of();
+        List<Path> sources = enabled ? sources(roots) : List.of();
         try (JavaAnalysis analysis = new JavaAnalysis()) {
             StaticRuleSet.Inputs inputs = new StaticRuleSet.Inputs(base,
                     base.resolve(project.getBuild().getOutputDirectory()).normalize(), roots, sources, basePackage,
