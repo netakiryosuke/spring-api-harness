@@ -132,6 +132,39 @@
       "approvedBy": "リポジトリ利用者（チャットで承認）",
       "approvedAt": "2026-12-10T04:48+09:00",
       "reason": "Java 17の検証用POMにjava-qualityを追加し、不要な完全修飾型名が利用側のverifyで検出されることを確認するため。"
+    },
+    {
+      "module": ".",
+      "ruleId": "maven.quality-gate-change",
+      "file": ".github/actions/check-diff/action.yml",
+      "target": ".github/actions/check-diff/action.yml",
+      "fingerprint": "c71c60243d3f886015a0f46597ea899b88e756c731585ab8996fff46573f4508",
+      "disposition": "accepted",
+      "approvedBy": "リポジトリ利用者（チャットで承認）",
+      "approvedAt": "2026-12-11T02:19+09:00",
+      "reason": "利用側の呼び出しパスからPRの差分検査専用であることが分かるよう、Actionの定義を専用ディレクトリに置くため。"
+    },
+    {
+      "module": ".",
+      "ruleId": "maven.quality-gate-change",
+      "file": ".github/workflows/verify.yml",
+      "target": ".github/workflows/verify.yml",
+      "fingerprint": "b1113381eb48b62777f8923533a03677885cc756b1f207b2bcaf951588922973",
+      "disposition": "accepted",
+      "approvedBy": "リポジトリ利用者（チャットで承認）",
+      "approvedAt": "2026-12-11T02:19+09:00",
+      "reason": "ハーネス自身のPR差分検査を移動先のActionから実行するため。"
+    },
+    {
+      "module": ".",
+      "ruleId": "maven.quality-gate-change",
+      "file": "action.yml",
+      "target": "action.yml",
+      "fingerprint": "41e9f93f0243f9a3c5497022b4bf011df10157f3381d367c2fae190eed45a13b",
+      "disposition": "accepted",
+      "approvedBy": "リポジトリ利用者（チャットで承認）",
+      "approvedAt": "2026-12-11T02:19+09:00",
+      "reason": "PR差分検査用Actionの定義を専用ディレクトリに移すため。"
     }
   ]
 }
