@@ -59,8 +59,8 @@ public final class DiffMojo extends RuleMojo {
         enabled.forEach(rule -> findings.put(rule, new ArrayList<>()));
         boolean direct = enabled.contains(DependencyRules.DIRECT_DEPENDENCIES);
         boolean buildSettings = enabled.contains(DependencyRules.BUILD_CHANGE);
-        boolean pomSettings = buildSettings || enabled.contains(DependencyRules.GATE_CHANGE)
-                || enabled.contains(DependencyRules.CHECK_SCOPE);
+        boolean gateSettings = enabled.contains(DependencyRules.GATE_CHANGE);
+        boolean scopeSettings = enabled.contains(DependencyRules.CHECK_SCOPE);
         Rule dependencyErrorRule = direct ? DependencyRules.DIRECT_DEPENDENCIES : DependencyRules.BUILD_CHANGE;
         String dependencyError = null;
         List<CheckResult> results;
@@ -96,23 +96,29 @@ public final class DiffMojo extends RuleMojo {
                 String name = paths[i + 1];
                 boolean pom = name.equals("pom.xml") || name.endsWith("/pom.xml");
                 Rule policy = BuildChanges.forFile(name);
-                if (policy == null ? !pom : !enabled.contains(policy)) {
+                boolean checkFile = policy != null && enabled.contains(policy);
+                boolean pomSettings = buildSettings || scopeSettings
+                        || (gateSettings && !DependencyRules.GATE_CHANGE.equals(policy));
+                boolean checkPom = pom && (direct || pomSettings);
+                if (!checkFile && !checkPom) {
                     continue;
                 }
                 if (!List.of("A", "M", "D").contains(status)) {
                     throw new IOException("POMの変更種別を比較できません: " + status + " " + name);
                 }
-                if (policy != null) {
+                if (checkFile) {
                     String before = status.equals("A") ? null : treeFile(root, from, name);
                     String after = status.equals("D") ? null : treeFile(root, head, name);
                     findings.get(policy).add(BuildChanges.fileChange(policy, name, before, after));
+                }
+                if (!checkPom) {
                     continue;
                 }
                 byte[] before = status.equals("A") ? null : blob(root, from, name);
                 byte[] after = status.equals("D") ? null : blob(root, head, name);
                 if (pomSettings) {
                     BuildChanges.pomChanges(name, before, after).forEach((rule, changes) -> {
-                        if (enabled.contains(rule)) {
+                        if (enabled.contains(rule) && !rule.equals(policy)) {
                             findings.get(rule).addAll(changes);
                         }
                     });
@@ -121,12 +127,10 @@ public final class DiffMojo extends RuleMojo {
                     continue;
                 }
                 try {
-                    PomDependencies oldPom = before == null ? PomDependencies.absent() : PomDependencies.read(before);
-                    PomDependencies newPom = after == null ? PomDependencies.absent() : PomDependencies.read(after);
-                    Optional<CheckResult.Finding> context = oldPom.contextChange(name, newPom);
-                    if (buildSettings) {
-                        context.ifPresent(finding -> findings.get(DependencyRules.BUILD_CHANGE).add(finding));
-                    }
+                    PomDependencies oldPom = before == null ? PomDependencies.absent() : PomDependencies.read(before, direct);
+                    PomDependencies newPom = after == null ? PomDependencies.absent() : PomDependencies.read(after, direct);
+                    Optional<CheckResult.Finding> context = buildSettings ? oldPom.contextChange(name, newPom) : Optional.empty();
+                    context.ifPresent(finding -> findings.get(DependencyRules.BUILD_CHANGE).add(finding));
                     if (direct) {
                         findings.get(DependencyRules.DIRECT_DEPENDENCIES)
                                 .addAll(oldPom.changesTo(name, newPom, context.isPresent()));

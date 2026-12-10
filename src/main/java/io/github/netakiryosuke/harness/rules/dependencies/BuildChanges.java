@@ -20,8 +20,8 @@ public final class BuildChanges {
     private static final Set<String> FILTERS = Set.of("skip", "skipTests", "skipITs", "testFailureIgnore", "includes",
             "excludes", "test", "groups", "excludedGroups", "disabledRules", "resourceRules", "ruleSets", "files",
             "basePackage", "ruleSettings", "sqlDialect");
-    private static final Set<String> TEST_PROPERTIES = Set.of("maven.test.skip", "skipTests", "skipITs",
-            "maven.test.failure.ignore", "surefire.skip", "failsafe.skip");
+    private static final Set<String> CHECK_SCOPE_PROPERTIES = Set.of("maven.test.skip", "skipTests", "skipITs",
+            "maven.test.failure.ignore", "surefire.skip", "failsafe.skip", "harness.disabledRules");
 
     private record Key(Rule rule, String subject) {}
 
@@ -190,7 +190,7 @@ public final class BuildChanges {
         if (properties != null) {
             for (Element property : PomDependencies.children(properties)) {
                 String key = property.getLocalName();
-                if (TEST_PROPERTIES.contains(key) || key.startsWith("harness.skip")) {
+                if (CHECK_SCOPE_PROPERTIES.contains(key) || key.startsWith("harness.skip")) {
                     values.put(new Key(DependencyRules.CHECK_SCOPE, prefix + "properties/" + key), PomDependencies.canonical(property));
                 } else if (key.equals("java.version") || key.startsWith("maven.compiler.")
                         || key.equals("spring-boot.version")) {
