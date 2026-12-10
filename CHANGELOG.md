@@ -7,7 +7,8 @@ This changelog starts with 0.3.0. See [GitHub Releases](https://github.com/netak
 ## 0.5.0
 
 - Extended `disabledRules` to all 62 rules across the Java, SQL, OpenAPI, Maven build, and Git diff checks. Each disabled rule reports `SKIPPED`. Selecting every rule for exclusion skips the goal's checks. [Configuration](https://github.com/netakiryosuke/spring-api-harness/blob/v0.5.0/docs/architecture.md#規約を無効にする)
-- Added the `disabled-rules` input to the GitHub Action and documented rule selection and finding waivers separately in the generated catalog. [Rule catalog](https://github.com/netakiryosuke/spring-api-harness/blob/v0.5.0/docs/rules.md)
+- Moved the PR diff Action to `.github/actions/check-diff` and added its `disabled-rules` input. When upgrading, update the `uses:` path to include that directory. [PR diff workflow example](https://github.com/netakiryosuke/spring-api-harness/blob/v0.5.0/docs/ci-governance.md#prの差分検査)
+- Documented rule selection and finding waivers in the generated catalog. [Rule catalog](https://github.com/netakiryosuke/spring-api-harness/blob/v0.5.0/docs/rules.md)
 
 [Maven Central](https://repo.maven.apache.org/maven2/io/github/netakiryosuke/spring-api-harness-maven-plugin/0.5.0/) · [Full diff from 0.4.0](https://github.com/netakiryosuke/spring-api-harness/compare/v0.4.0...v0.5.0)
 

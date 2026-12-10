@@ -66,9 +66,33 @@ Domainの依存方向、SQLのCP01・AL06は申請不可。直接依存変更と
 ハーネスが提供するのは診断、レポート、終了コードである。組織・リポジトリでチェックを必須にするか、誰にマージを許すかは利用プロジェクトが決める。Required Status Checks、Rulesets、CODEOWNERSはそのための選択肢で、ハーネス導入の前提やMVPの受け入れ条件には含めない。CIを採用する場合はサンプルworkflowで始められ、複数リポジトリで共有する場合はReusable Workflowが候補になる。[GitHub Rulesets](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets)・[Workflowの再利用](https://docs.github.com/en/actions/concepts/workflows-and-actions/reusing-workflow-configurations)
 
 
-## PRの依存差分ワークフロー
+## PRの差分検査
 
-[このリポジトリの実行例](../.github/workflows/verify.yml) の `dependency-diff` ジョブを利用できる。Git履歴全体を取得し、JDK 25を用意してから、利用側では `uses: ./` を `uses: netakiryosuke/spring-api-harness@<公開済みの完全なコミットSHA>` に置き換える。Actionに渡す入力は `base: ${{ github.event.pull_request.base.sha }}` と `head: ${{ github.event.pull_request.head.sha }}`。このActionはLinuxのBashで試験する。読み取り権限だけで動作する。[GitHub Actionsのコンテキスト](https://docs.github.com/en/actions/reference/workflows-and-actions/contexts)
+利用側リポジトリの `.github/workflows/check-diff.yml` に以下を置く。`HARNESS_COMMIT_SHA` は利用するハーネスの完全なコミットSHAで置き換える。LinuxランナーでGit履歴を取得し、JDK 25をセットアップして、PRのbaseとheadを渡す。差分検査に必要な設定はこのワークフローで完結し、利用側のPOMにプラグインを追加する必要はない。 [Actionの定義](../.github/actions/check-diff/action.yml)・[外部Actionの呼び出し方](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#example-using-a-public-action-in-a-subdirectory)
+
+```yaml
+name: Check Maven pull request diffs
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  check-diff:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: corretto
+          java-version: '25'
+      - uses: netakiryosuke/spring-api-harness/.github/actions/check-diff@HARNESS_COMMIT_SHA
+        with:
+          base: ${{ github.event.pull_request.base.sha }}
+          head: ${{ github.event.pull_request.head.sha }}
+```
 
 Actionは自身の固定版のWrapperとPOMでハーネスをビルドし、対象プロジェクトのGitオブジェクトとheadの台帳を読む。対象のMavenビルドは起動しない。`check-diff` は、直接依存に加えて、POMの依存解決条件、ビルド設定、Wrapper、ハーネス設定、GitHub Actionsのワークフローと検証対象の変更を別の規約で報告する。結果は対象リポジトリの `target/spring-api-harness/diff.sarif` に保存する。直接依存をPOMから確定できない場合はERRORとなる。静的検査は通常の `verify` で実行する。
 
@@ -101,4 +125,4 @@ jobs:
         run: ./mvnw -B -ntp verify
 ```
 
-PRの依存差分も検査する場合は、上の「PRの依存差分ワークフロー」にある専用ジョブを追加する。
+PRの依存関係や設定の変更も検査する場合は、[PRの差分検査](#prの差分検査)を追加する。

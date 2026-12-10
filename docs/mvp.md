@@ -7,7 +7,7 @@
 - **`0.4.0` の公開確認**。Linuxでは空のMavenキャッシュからCentralの公開版を取得し、READMEの導入例とPythonの事前設定なしのSQL検査を確認した。Windows・macOSでの公開版の取得とSQL検査は残作業。 [公開手順](releasing.md#版を公開する)
 - **リリースノート**。`0.3.0` から日英で記録し、今後はタグを付ける前に版ごとの内容を追記する。公開済みのGitHub Releaseへの転記は残作業。 [英語版](../CHANGELOG.md)・[日本語版](../CHANGELOG.ja.md)・[公開手順](releasing.md#版を公開する)
 - **プロジェクト別の規約設定**。POMの `ruleSets`、`disabledRules`、`ruleSettings`、SQL・OpenAPIの `resourceRules` を使う。共通設定は親POMで継承できる。`java.no-var` を無効にしても `java.optional-usage` は検査される。追加する設定はパッケージ、命名パターンなど規約ごとに意味を限定し、設定値を検証する案。 [カスタマイズの設計案](#カスタマイズの設計案)・[POM例](architecture.md#規約を無効にする)
-- **規約の個別選択**。利用側のPOMで全62規約を指定し、各Goalで `SKIPPED` になることを確認した。差分検査用Actionの入力追加はPRのレビュー対象。 [無効化の設定](architecture.md#規約を無効にする)・[規約表](rules.md)
+- **規約の個別選択**。利用側のPOMで全62規約を指定し、各Goalで `SKIPPED` になることを確認した。差分検査用Actionの入力追加・移動と `verify.yml` の呼び出し先の変更はPRのレビュー対象。 [無効化の設定](architecture.md#規約を無効にする)・[規約表](rules.md)・[差分検査のワークフロー例](ci-governance.md#prの差分検査)
 - **例外申請可否の見直し**。現行の申請可否は規約表に記載している。今後、共通で申請不可にする規約を追加する場合は人間が判断する。利用側は台帳の `nonWaivableRules` で申請不可の規約を追加できる。 [規約表](rules.md)・[例外の扱い](ci-governance.md#承認した一件を再実行でも許可する)
 - **リリース前の規約レビュー**。コードレビューの観点と現行規約を照合した。更新件数の破棄、検証につながらないAssertJの呼び出し、必須のパス変数とMappingの不一致、型付きSpring設定の検査拡張を優先候補とした。対象範囲、例外申請の可否、次版に含める候補は未決定。 [規約候補・レビュー上の根拠・判定条件](review-rule-candidates.md)
 - **追加検査の候補**。単一のSpring Dataプロジェクションの扱い、Clockのメソッド参照、二重にラップした例外、`common` の名称制限、UUID型の自動検査、ユースケースとMermaid図の対応検査。実装する場合は対象や判定条件を決める。

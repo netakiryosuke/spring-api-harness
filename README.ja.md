@@ -93,6 +93,8 @@ SQLキーワードの小文字（CP01）、1文字の表別名（AL06）など�
 | `check-diff` | Gitの2コミット間のMaven依存・ビルド・CI設定の変更 | `diff.sarif` |
 | `catalog` | 規約ID、説明、修正指針、規約単位の選択設定、例外申請の可否 | `catalog.md` |
 
+PRの差分検査は、利用側のワークフローから `.github/actions/check-diff` のActionを呼び出します。PRのbaseとheadを渡して `check-diff` を実行します。 [差分検査のワークフロー例](docs/ci-governance.md#prの差分検査)
+
 未解決の違反（`FAIL`）や検証エラー（`ERROR`）があるとビルドが失敗します。個別申請が可能な規約では、人間が承認した違反だけを `.harness/exceptions.json` に記録し、以後の検査で `WAIVED` として扱えます。 [例外の登録と利用側CI](docs/ci-governance.md)
 
 ## 開発・公開

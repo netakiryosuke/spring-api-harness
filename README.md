@@ -93,6 +93,8 @@ The check flags lowercase SQL keywords (CP01), one-character aliases (AL06), and
 | `check-diff` | Maven dependency, build, and CI configuration changes between two Git commits | `diff.sarif` |
 | `catalog` | Rule IDs, descriptions, remediation, selection settings, and waiver policy | `catalog.md` |
 
+To check pull request diffs, call the `.github/actions/check-diff` Action from your workflow. It runs `check-diff` with the PR's base and head commits. [PR diff workflow example](docs/ci-governance.md#prの差分検査)
+
 Unresolved violations (`FAIL`) and analysis errors (`ERROR`) fail the build. For rules that allow exceptions, record a human-approved finding in `.harness/exceptions.json`. Matching findings appear as `WAIVED` in later runs. [Consumer CI and waivers](docs/ci-governance.md)
 
 ## Development and release
