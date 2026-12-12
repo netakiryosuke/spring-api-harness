@@ -31,9 +31,10 @@ public final class SpringRules {
     /** 文字列への結合を減らすため、注入箇所で直接指定したQualifierを検出する。 */
     static final Rule QUALIFIER = rule("typed-qualifier", "注入箇所のQualifierを型付き注釈にする",
             "Qualifierをメタアノテーションとする型付き注釈を定義してください。");
-    /** 設定の所在と型を明示するため、直接取得と設定record・prefix・指定フィールドの形式を調べる。 */
-    static final Rule PROPERTIES = rule("structured-properties", "設定をConfigurationPropertiesで型付きに管理する",
-            "設定をrecordにまとめ、prefixをkebab-caseにしてください。");
+    /** 設定の所在と型を明示するため、直接取得と利用側が型を指定した設定フィールドを調べる。 */
+    static final Rule PROPERTIES = new Rule(NAME, "spring.structured-properties", "javac / Spring", 2,
+            "設定をConfigurationPropertiesで型付きに管理する",
+            "設定はConfigurationPropertiesにまとめ、利用側が指定した設定項目の型に合わせてください。");
     /** 循環したBean構成を隠さないため、application設定の循環参照許可を検出する。 */
     static final Rule CIRCULAR = rule("no-circular-references", "アプリケーション設定で循環参照を許可しない",
             "循環依存を解消し、spring.main.allow-circular-references=trueを取り除いてください。");
@@ -163,30 +164,17 @@ public final class SpringRules {
         }
 
         private void checkProperties(ClassTree node, TypeElement type) {
-            for (AnnotationMirror annotation : type.getAnnotationMirrors()) {
-                if (!CONFIG_PROPERTIES.contains(annotationName(annotation))) {
-                    continue;
-                }
-                if (type.getKind() != ElementKind.RECORD) {
-                    report(node, "ConfigurationPropertiesをrecordで定義してください");
-                }
-                for (String key : List.of("prefix", "value")) {
-                    for (Object value : annotationValues(annotation, key)) {
-                        if (value instanceof String prefix && !prefix.isEmpty()
-                                && !prefix.matches("[a-z][a-z0-9]*(?:-[a-z0-9]+)*(?:\\.[a-z][a-z0-9]*(?:-[a-z0-9]+)*)*")) {
-                            report(node, "設定prefixをkebab-caseにしてください: " + prefix);
-                        }
-                    }
-                }
-                for (String setting : List.of("durationProperties", "sizeProperties")) {
-                    Set<String> fields = new HashSet<>(List.of(unit.inputs().settings()
-                            .getOrDefault("spring." + setting, "").split(",")));
-                    String expected = setting.equals("durationProperties") ? "java.time.Duration"
-                            : "org.springframework.util.unit.DataSize";
-                    node.getMembers().stream().filter(VariableTree.class::isInstance).map(VariableTree.class::cast)
-                            .filter(field -> fields.contains(field.getName().toString()) && !subtype(unit.trees().getTypeMirror(TreePath.getPath(unit.tree(), field.getType())), expected))
-                            .forEach(field -> report(field, "設定値の型を " + expected + " にしてください"));
-                }
+            if (type.getAnnotationMirrors().stream().noneMatch(annotation -> CONFIG_PROPERTIES.contains(annotationName(annotation)))) {
+                return;
+            }
+            for (String setting : List.of("durationProperties", "sizeProperties")) {
+                List<String> fields = Arrays.stream(unit.inputs().settings().getOrDefault("spring." + setting, "").split(","))
+                        .map(String::strip).filter(field -> !field.isEmpty()).toList();
+                String expected = setting.equals("durationProperties") ? "java.time.Duration"
+                        : "org.springframework.util.unit.DataSize";
+                node.getMembers().stream().filter(VariableTree.class::isInstance).map(VariableTree.class::cast)
+                        .filter(field -> fields.contains(field.getName().toString()) && !subtype(unit.trees().getTypeMirror(TreePath.getPath(unit.tree(), field.getType())), expected))
+                        .forEach(field -> report(field, "設定値の型を " + expected + " にしてください"));
             }
         }
 
