@@ -29,10 +29,12 @@ public final class JavaRules {
     private static final String NAME = "java";
     /** メンバーの定義元を呼び出しから追えるよう、個別・ワイルドカードのstatic importを禁止する。 */
     private static final Rule STATIC_IMPORT = new Rule(NAME, "java.no-static-import", "javac", 1,
-            "static importを使用しない", "宣言元の型をimportし、型名を付けてメンバーを参照してください。");
+            "static importを使用しない", "宣言元の型をimportし、型名を付けてメンバーを参照してください。",
+            "java", "import static java.util.Objects.requireNonNull;", "import java.util.Objects;");
     private static final List<SyntaxCheck> CHECKS = List.of(
             new SyntaxCheck(new Rule(NAME, "java.no-var", "javac", 1, "Javaの型宣言でvarを使用しない",
-                    "変数やパターンには型を明示してください。ラムダ引数はvarを外して型を省略することもできます。"),
+                    "変数やパターンには型を明示してください。ラムダ引数はvarを外して型を省略することもできます。",
+                    "java", "var name = \"Ada\";", "String name = \"Ada\";"),
                     ExplicitTypeCheck::inspect),
             new SyntaxCheck(STATIC_IMPORT, JavaRules::inspectStaticImports));
 

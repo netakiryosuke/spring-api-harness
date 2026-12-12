@@ -15,25 +15,51 @@ public final class DomainRules {
     private static final String NAME = "ddd";
     /** 識別したDomain型の配置と、書き換えの少ないEntity・Value Objectの表現を揃える。 */
     static final Rule MODELS = rule("domain-model", "Domainの役割を配置で識別し、EntityとValue Objectにrecordを使う",
-            "Domainに配置してrecordを使用してください。JPA Entityは通常classで構いません。");
+            "Domainに配置してrecordを使用してください。JPA Entityは通常classで構いません。",
+            "package example.domain.valueobject;\n\nfinal class OrderId { private final String value = \"A1\"; }",
+            "package example.domain.valueobject;\n\nrecord OrderId(String value) {}");
     /** 依存が内側の契約を向くよう、PortとRepositoryの実装をInfrastructureに置く。 */
     static final Rule PORTS = rule("port-and-repository-placement", "PortとRepositoryの契約と実装を所定の層に置く",
-            "契約をインターフェースとし、実装はInfrastructureへ配置してください。");
+            "契約をインターフェースとし、実装はInfrastructureへ配置してください。",
+            """
+            package example.application;
+
+            import example.domain.repository.OrderRepository;
+
+            class JdbcOrderRepository implements OrderRepository { /* ... */ }
+            """,
+            """
+            package example.infrastructure;
+
+            import example.domain.repository.OrderRepository;
+
+            class JdbcOrderRepository implements OrderRepository { /* ... */ }
+            """);
     /** 技術の変更を契約に波及させないよう、HTTPや永続化APIの型を公開しない。 */
     static final Rule CONTRACTS = rule("independent-contract", "PortとDomain Repositoryに技術固有の型を公開しない",
-            "Domain型または独立した契約型へ変換してください。");
+            "Domain型または独立した契約型へ変換してください。",
+            "package example.application.port;\n\ninterface OrderLookup { ResponseEntity<Order> fetch(OrderId id); }",
+            "package example.application.port;\n\ninterface OrderLookup { Order fetch(OrderId id); }");
     /** DomainとSpring DataでRepositoryのコレクション操作の語彙と型を揃える。 */
     static final Rule CRUD = rule("repository-signature", "Repositoryの操作をSpring Dataの命名と型に合わせる",
-            "Spring DataのCRUDまたは派生クエリで表せる名前、引数、戻り値にしてください。");
+            "Spring DataのCRUDまたは派生クエリで表せる名前、引数、戻り値にしてください。",
+            "package example.domain.repository;\n\ninterface OrderRepository { void approveOrders(); }",
+            "package example.domain.repository;\n\ninterface OrderRepository { Optional<Order> findById(OrderId id); }");
     /** 時計を注入してテストで固定できるよう、業務コードでJDKの現在時刻を直接読まない。 */
     static final Rule CLOCK = rule("clock", "業務コードでClockを経由する",
-            "Clockを注入し、now(clock)またはclock.instant()を使用してください。");
+            "Clockを注入し、now(clock)またはclock.instant()を使用してください。",
+            "// Applicationの処理\nInstant placedAt = Instant.now();",
+            "// コンストラクタから受け取った clock を使う\nInstant placedAt = Instant.now(clock);");
     /** 外部通信と永続化処理の詳細を内側の層に漏らさない。 */
     static final Rule ADAPTERS = rule("infrastructure-access", "永続化・外部HTTPクライアントをInfrastructureに置く",
-            "DomainのRepositoryまたはApplicationのPortを介してください。");
+            "DomainのRepositoryまたはApplicationのPortを介してください。",
+            "package example.application;\n\nclass PlaceOrder { private JdbcClient jdbcClient; }",
+            "package example.application;\n\nclass PlaceOrder { private OrderRepository repository; }");
     /** 列挙の並び替えや命名変更による永続データの破損を、利用側の保存形式に合わせて防ぐ。 */
     static final Rule ENUMS = rule("enum-persistence", "Enumの永続化を選択した保存形式に揃える",
-            "指定したEnumerated形式またはConvertを使用してください。");
+            "指定したEnumerated形式またはConvertを使用してください。",
+            "// ddd.enumStorage=string を指定したフィールドアクセスのJPA Entity\nOrderStatus status;",
+            "// 同じEntityのフィールド\n@Enumerated(EnumType.STRING)\nOrderStatus status;");
 
     private static final List<Rule> RULES = List.of(MODELS, PORTS, CONTRACTS, CRUD, CLOCK, ADAPTERS, ENUMS);
     public static final StaticRuleSet SET = new StaticRuleSet(NAME, RULES, DomainRules::evaluate);
@@ -52,8 +78,8 @@ public final class DomainRules {
     private static final List<String> CLIENT_TYPES = List.of("java.net.http.HttpClient", "org.springframework.web.client.RestOperations",
             "org.springframework.web.client.RestClient", "org.springframework.web.reactive.function.client.WebClient");
 
-    private static Rule rule(String id, String description, String guidance) {
-        return new Rule(NAME, "ddd." + id, "javac", 1, description, guidance);
+    private static Rule rule(String id, String description, String guidance, String detectionExample, String complianceExample) {
+        return new Rule(NAME, "ddd." + id, "javac", 1, description, guidance, "java", detectionExample, complianceExample);
     }
 
     private static List<CheckResult> evaluate(StaticRuleSet.Inputs inputs, List<Rule> enabled) {

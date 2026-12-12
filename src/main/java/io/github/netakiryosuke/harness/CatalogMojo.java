@@ -45,7 +45,7 @@ public final class CatalogMojo extends AbstractMojo {
         }
     }
 
-    private static String render(Approvals policy) {
+    static String render(Approvals policy) {
         List<Rule> rules = RuleCatalog.rules().stream()
                 .sorted(Comparator.comparing(Rule::set).thenComparing(Rule::id)).toList();
         StringBuilder text = new StringBuilder("""
@@ -53,7 +53,8 @@ public final class CatalogMojo extends AbstractMojo {
 
                 <!-- catalog Goalで規約定義から生成 -->
 
-                規約IDから判定内容、修正方法、検証ツール、規約版を確認できます。
+                規約IDから判定内容、検出例と準拠例、修正方法、検証ツール、規約版を確認できます。
+                例は、その規約が有効なときに判定する箇所を抜粋しています。Git差分の検出例では該当する承認がない場合を示します。
                 `disabledRules` は除外する規約、`resourceRules` は実行する規約をPOMで指定します。例外申請は違反ごとの承認に適用されます。
 
                 | 規約ID | 規約セット | 判定内容 | 規約単位の選択 | 例外申請 |
@@ -68,14 +69,22 @@ public final class CatalogMojo extends AbstractMojo {
         for (Rule rule : rules) {
             text.append("\n## ").append(rule.id()).append("\n\n")
                     .append(rule.description()).append("。\n\n")
-                    .append(rule.guidance()).append("\n\n")
-                    .append("- 規約セット `").append(rule.set()).append("`\n")
+                    .append(rule.guidance()).append("\n\n");
+            appendExample(text, "検出例", rule.exampleLanguage(), rule.detectionExample());
+            appendExample(text, "準拠例", rule.exampleLanguage(), rule.complianceExample());
+            text.append("- 規約セット `").append(rule.set()).append("`\n")
                     .append("- 検証ツール ").append(rule.tool()).append('\n')
                     .append("- 規約版 ").append(rule.revision()).append('\n')
                     .append("- 規約単位の選択 ").append(selection(rule)).append('\n')
                     .append("- 例外申請 ").append(waivable(policy, rule)).append('\n');
         }
         return text.toString();
+    }
+
+    private static void appendExample(StringBuilder text, String label, String language, String example) {
+        text.append("**").append(label).append("**\n\n")
+                .append("```").append(language).append('\n')
+                .append(example.stripTrailing()).append("\n```\n\n");
     }
 
     private static String escapeCell(String value) {

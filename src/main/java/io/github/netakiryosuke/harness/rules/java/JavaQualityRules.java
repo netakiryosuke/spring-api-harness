@@ -26,31 +26,48 @@ public final class JavaQualityRules {
     private static final String SET_NAME = "java-quality";
     /** Optionalの欠落を明示的に扱うため、直接抽出やフィールド・引数への格納を禁止する。 */
     static final Rule OPTIONAL = rule("optional-usage", "Optionalの直接取得、フィールドと引数への使用を禁止する",
-            "Optionalを戻り値で使い、mapやorElseThrowなどで値を処理してください。");
+            "Optionalを戻り値で使い、mapやorElseThrowなどで値を処理してください。",
+            "Order order = repository.findById(id).get();",
+            "Order order = repository.findById(id).orElseThrow(OrderNotFoundException::new);");
     /** Optionalやコレクションからnullを返す二重の欠落表現を防ぐ。 */
     static final Rule EMPTY = rule("empty-not-null", "Optionalやコレクションをnullで返さない",
-            "Optional.empty()または空コレクションを使ってください。");
+            "Optional.empty()または空コレクションを使ってください。",
+            "List<Order> findAll() { return null; }",
+            "List<Order> findAll() { return List.of(); }");
     /** 等価比較で値と比較対象を区別し、Stringの参照同一性に依存しない。 */
     static final Rule COMPARISON = rule("value-comparison", "評価対象を左辺に置き、文字列の値をnull安全に比較する",
-            "値を左辺に置き、文字列同士はObjects.equalsで比較してください。");
+            "値を左辺に置き、文字列同士はObjects.equalsで比較してください。",
+            "boolean matches = name == \"Ada\";", "boolean matches = Objects.equals(name, \"Ada\");");
     /** 複数行の本文をそのまま読めるよう、文字列の改行と連結に代えてテキストブロックを使う。 */
     static final Rule TEXT_BLOCK = rule("text-block", "複数行の文字列リテラルをテキストブロックにする",
-            "複数の行をテキストブロックで記述してください。");
+            "複数の行をテキストブロックで記述してください。",
+            "// Java 15以降\nString sql = \"SELECT id\\n\" + \"FROM orders\";",
+            "String sql = \"\"\"\n    SELECT id\n    FROM orders\"\"\";");
     /** 元の例外を原因に残し、障害の発生箇所を追えるようにする。 */
     static final Rule CAUSE = rule("exception-cause", "変換前の例外を原因として保持する",
-            "新しい例外にメッセージと元の例外を渡してください。");
+            "新しい例外にメッセージと元の例外を渡してください。",
+            "catch (IOException e) {\n    throw new IllegalStateException(\"読込失敗\");\n}",
+            "catch (IOException e) {\n    throw new IllegalStateException(\"読込失敗\", e);\n}");
     /** Filesから直接取得したリソースを閉じる。ストリームの中間操作は元のリソースの所有権を引き継ぐ。 */
     static final Rule CLOSE = rule("close-resource", "直接取得したI/Oリソースを解放する",
-            "try-with-resourcesでリソースを閉じるか、呼び出し側へ所有権を返してください。");
+            "try-with-resourcesでリソースを閉じるか、呼び出し側へ所有権を返してください。",
+            "return Files.newBufferedReader(path).readLine();",
+            "try (BufferedReader reader = Files.newBufferedReader(path)) {\n    return reader.readLine();\n}");
     /** 共有された非スレッドセーフな型や、等価性が変更されるMapキーを避ける。 */
     static final Rule MUTABLE = rule("mutable-shared-type", "既知の非スレッドセーフ型を共有せず、可変キーを避ける",
-            "スレッドごとに保持するか、Mapには不変キーを使ってください。");
+            "スレッドごとに保持するか、Mapには不変キーを使ってください。",
+            "static final SimpleDateFormat FORMAT = new SimpleDateFormat(\"yyyy-MM-dd\");",
+            "static final DateTimeFormatter FORMAT = DateTimeFormatter.ISO_LOCAL_DATE;");
     /** ハーネスの規約に対する例外を、対象が明確な台帳で扱う。 */
     static final Rule SUPPRESSION = rule("harness-suppression", "SuppressWarningsでハーネスの規約IDを抑止しない",
-            "必要な場合はハーネスの例外台帳を使ってください。");
+            "必要な場合はハーネスの例外台帳を使ってください。",
+            "@SuppressWarnings(\"java.no-var\")\nString label() { var name = \"Ada\"; return name; }",
+            "String label() { String name = \"Ada\"; return name; }");
     /** 型のパッケージ名を省いても参照先が変わらないJavaコードでは、importと短い型名を使う。 */
     static final Rule QUALIFIED_TYPE = rule("unnecessary-qualified-type", "不要な完全修飾型名を使用しない",
-            "同じ型を指す場合はパッケージ名を省き、必要に応じて型をimportしてください。");
+            "同じ型を指す場合はパッケージ名を省き、必要に応じて型をimportしてください。",
+            "class OrderBook { java.util.List<Order> orders; }",
+            "import java.util.List;\n\nclass OrderBook { List<Order> orders; }");
 
     private static final List<Rule> RULES = List.of(OPTIONAL, EMPTY, COMPARISON, TEXT_BLOCK, CAUSE, CLOSE, MUTABLE,
             SUPPRESSION, QUALIFIED_TYPE);
@@ -71,8 +88,9 @@ public final class JavaQualityRules {
     private static final Set<String> COMPARISONS = Set.of("EQUAL_TO", "NOT_EQUAL_TO", "LESS_THAN", "LESS_THAN_EQUAL",
             "GREATER_THAN", "GREATER_THAN_EQUAL");
 
-    private static Rule rule(String suffix, String description, String guidance) {
-        return new Rule(SET_NAME, "java." + suffix, "javac", 1, description, guidance);
+    private static Rule rule(String suffix, String description, String guidance, String detectionExample, String complianceExample) {
+        return new Rule(SET_NAME, "java." + suffix, "javac", 1, description, guidance, "java",
+                detectionExample, complianceExample);
     }
 
     private static Map<Rule, JavaAnalysis.Check> checks() {

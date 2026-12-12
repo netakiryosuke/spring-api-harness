@@ -714,6 +714,43 @@ class RuleSetChecksTest {
     }
 
     @Test
+    void typedSpringPropertiesAllowClassesAndKeepConfiguredFieldChecks() throws Exception {
+        List<Path> sources = List.of(
+                annotation("org.springframework.boot.context.properties.ConfigurationProperties", """
+                        String value() default "";
+                        String prefix() default "";
+                        """),
+                file("org/springframework/util/unit/DataSize.java",
+                        "package org.springframework.util.unit; public final class DataSize {}"),
+                file("example/OrderProperties.java", """
+                        package example;
+                        import java.time.Duration;
+                        import org.springframework.boot.context.properties.ConfigurationProperties;
+                        import org.springframework.util.unit.DataSize;
+                        @ConfigurationProperties("orders")
+                        class OrderProperties {
+                            Duration timeout;
+                            DataSize uploadLimit;
+                        }
+                        @ConfigurationProperties(prefix = "legacyPrefix")
+                        record LegacyProperties(Duration timeout, DataSize uploadLimit) {}
+                        @ConfigurationProperties("other")
+                        class UntypedProperties {
+                            String timeout;
+                            long uploadLimit;
+                        }
+                        """));
+        String id = "spring.structured-properties";
+        Assertions.assertEquals("PASS", run(SpringRules.SET, sources, Map.of(), List.of()).get(id).status());
+
+        CheckResult typed = run(SpringRules.SET, sources,
+                Map.of("spring.durationProperties", "delay, timeout", "spring.sizeProperties", "quota, uploadLimit"), List.of()).get(id);
+        Assertions.assertEquals("FAIL", typed.status());
+        Assertions.assertEquals(Set.of(14, 15),
+                typed.findings().stream().map(CheckResult.Finding::line).collect(Collectors.toSet()), typed.toString());
+    }
+
+    @Test
     void springUsesFullMappingAndRecognizesEnvironmentReceiver() throws Exception {
         List<Path> sources = List.of(
                 annotation("org.springframework.web.bind.annotation.RestController", ""),
