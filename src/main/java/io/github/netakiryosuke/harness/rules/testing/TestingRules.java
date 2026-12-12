@@ -27,6 +27,10 @@ public final class TestingRules {
     private static final String NAME = "testing";
     private static final String INJECT_MOCKS = "org.mockito.InjectMocks";
     private static final String MOCK_MVC = "org.springframework.test.web.servlet.MockMvc";
+    private static final String JUPITER_ASSERTIONS = "org.junit.jupiter.api.Assertions";
+    private static final Set<String> REPLACEABLE_ASSERTIONS = Set.of(
+            "assertEquals", "assertNotEquals", "assertSame", "assertNotSame", "assertTrue", "assertFalse",
+            "assertNull", "assertNotNull", "assertInstanceOf", "assertThrows", "assertThrowsExactly", "assertDoesNotThrow");
     private static final Set<String> JUNIT_TESTS = Set.of("org.junit.jupiter.api.Test",
             "org.junit.jupiter.params.ParameterizedTest", "org.junit.jupiter.api.RepeatedTest",
             "org.junit.jupiter.api.TestTemplate", "org.junit.Test");
@@ -54,6 +58,11 @@ public final class TestingRules {
             "MVCテストでMockMvc.performの代わりにMockMvcTesterを使う",
             "MockMvcTesterを使用してリクエストを組み立て、期待するレスポンスを検証してください。");
 
+    /** テストの値と例外をAssertJの構文で検証するため、置き換えられるJUnit Jupiterのアサーションを検出する。 */
+    private static final Rule USE_ASSERTJ = new Rule(NAME, "testing.use-assertj", "javac", 1,
+            "テストの値や例外の検証にAssertJを使う",
+            "AssertJのassertThat、assertThatThrownByなどに置き換えてください。assertAllとタイムアウト検査は使用できます。");
+
     /**
      * Data JDBCテストの初期化を追えるよう、宣言されたSqlが参照する固定クラスパスリソースを確認する。
      * DDLはモジュールのリソースに置き、初期データが不要なテストへのSqlの追加は求めない。
@@ -62,7 +71,7 @@ public final class TestingRules {
             "DataJdbcTestの@Sqlはモジュールのリソースを参照し、DDLはリソースに置く",
             "初期データは@Sqlで指定し、DDLはリソースのSQLファイルに置いてください。");
 
-    private static final List<Rule> RULES = List.of(NO_INJECT_MOCKS, GIVEN_WHEN_THEN, USE_MOCKMVC_TESTER, DATA_JDBC_SQL);
+    private static final List<Rule> RULES = List.of(NO_INJECT_MOCKS, GIVEN_WHEN_THEN, USE_MOCKMVC_TESTER, DATA_JDBC_SQL, USE_ASSERTJ);
 
     public static final StaticRuleSet SET = new StaticRuleSet(NAME, RULES, TestingRules::evaluate);
 
@@ -70,7 +79,8 @@ public final class TestingRules {
         Set<Rule> applicable = new HashSet<>();
         Map<Rule, JavaAnalysis.Check> checks = Map.of(
                 NO_INJECT_MOCKS, TestingRules::noInjectMocks,
-                USE_MOCKMVC_TESTER, TestingRules::useMockMvcTester,
+                USE_MOCKMVC_TESTER, checkMethodUse(USE_MOCKMVC_TESTER, MOCK_MVC, Set.of("perform"), "MockMvc.performを直接参照しています"),
+                USE_ASSERTJ, checkMethodUse(USE_ASSERTJ, JUPITER_ASSERTIONS, REPLACEABLE_ASSERTIONS, "JUnit JupiterのAssertionsを参照しています"),
                 GIVEN_WHEN_THEN, (unit, findings) -> {
                     if (givenWhenThen(unit, findings)) {
                         applicable.add(GIVEN_WHEN_THEN);
@@ -147,8 +157,8 @@ public final class TestingRules {
         return false;
     }
 
-    private static void useMockMvcTester(JavaAnalysis.Unit unit, List<CheckResult.Finding> findings) {
-        new TreePathScanner<Void, Void>() {
+    private static JavaAnalysis.Check checkMethodUse(Rule rule, String qualifiedOwner, Set<String> methods, String message) {
+        return (unit, findings) -> new TreePathScanner<Void, Void>() {
             @Override
             public Void visitMethodInvocation(MethodInvocationTree call, Void unused) {
                 inspect(call);
@@ -163,10 +173,10 @@ public final class TestingRules {
 
             private void inspect(Tree expression) {
                 if (unit.trees().getElement(getCurrentPath()) instanceof ExecutableElement method
-                        && method.getSimpleName().contentEquals("perform")
+                        && methods.contains(method.getSimpleName().toString())
                         && method.getEnclosingElement() instanceof TypeElement owner
-                        && owner.getQualifiedName().contentEquals(MOCK_MVC)) {
-                    findings.add(unit.finding(USE_MOCKMVC_TESTER, expression, "MockMvc.performを直接参照しています"));
+                        && owner.getQualifiedName().contentEquals(qualifiedOwner)) {
+                    findings.add(unit.finding(rule, expression, message));
                 }
             }
         }.scan(unit.tree(), null);

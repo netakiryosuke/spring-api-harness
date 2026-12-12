@@ -68,6 +68,7 @@
 | [`testing.data-jdbc-sql`](#testingdata-jdbc-sql) | `testing` | DataJdbcTestの@Sqlはモジュールのリソースを参照し、DDLはリソースに置く | `disabledRules` | 可 |
 | [`testing.given-when-then`](#testinggiven-when-then) | `testing` | JUnitテストにGiven・When・Thenの構造コメントを置く | `disabledRules` | 可 |
 | [`testing.no-inject-mocks`](#testingno-inject-mocks) | `testing` | テストでMockitoの@InjectMocksを使用しない | `disabledRules` | 可 |
+| [`testing.use-assertj`](#testinguse-assertj) | `testing` | テストの値や例外の検証にAssertJを使う | `disabledRules` | 可 |
 | [`testing.use-mockmvc-tester`](#testinguse-mockmvc-tester) | `testing` | MVCテストでMockMvc.performの代わりにMockMvcTesterを使う | `disabledRules` | 可 |
 
 ## ddd.clock
@@ -795,6 +796,18 @@ JUnitテストにGiven・When・Thenの構造コメントを置く。
 テストでMockitoの@InjectMocksを使用しない。
 
 テストメソッド内で依存をコンストラクタに渡し、テスト対象を生成してください。
+
+- 規約セット `testing`
+- 検証ツール javac
+- 規約版 1
+- 規約単位の選択 `disabledRules`
+- 例外申請 可
+
+## testing.use-assertj
+
+テストの値や例外の検証にAssertJを使う。
+
+AssertJのassertThat、assertThatThrownByなどに置き換えてください。assertAllとタイムアウト検査は使用できます。
 
 - 規約セット `testing`
 - 検証ツール javac

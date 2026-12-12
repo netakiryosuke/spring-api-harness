@@ -20,11 +20,78 @@ class TestingRulesTest {
     private static final String GIVEN_WHEN_THEN = "testing.given-when-then";
     private static final String USE_MOCKMVC_TESTER = "testing.use-mockmvc-tester";
     private static final String DATA_JDBC_SQL = "testing.data-jdbc-sql";
+    private static final String USE_ASSERTJ = "testing.use-assertj";
 
     @TempDir
     Path base;
     private final List<Path> mainSources = new ArrayList<>();
     private final List<Path> testSources = new ArrayList<>();
+
+    @Test
+    void prefersAssertJForValueAndExceptionAssertionsInTestSources() throws IOException {
+        testSource("org/junit/jupiter/api/Assertions.java", """
+                package org.junit.jupiter.api;
+                import java.time.Duration;
+                public final class Assertions {
+                    public static void assertEquals(int expected, int actual) {}
+                    public static void assertTrue(boolean actual) {}
+                    public static void assertThrows(Class<? extends Throwable> type, Runnable action) {}
+                    public static void assertAll(Runnable... actions) {}
+                    public static void assertTimeout(Duration duration, Runnable action) {}
+                }
+                """);
+        testSource("org/junit/jupiter/api/Assumptions.java", """
+                package org.junit.jupiter.api;
+                public final class Assumptions {
+                    public static void assumeTrue(boolean condition) {}
+                }
+                """);
+        testSource("org/assertj/core/api/Assertions.java", """
+                package org.assertj.core.api;
+                public final class Assertions {
+                    public static Assertions assertThat(int actual) { return new Assertions(); }
+                    public void isEqualTo(int expected) {}
+                }
+                """);
+        mainSources.add(write("src/main/java/example/MainCode.java", """
+                package example;
+                class MainCode {
+                    void check() { org.junit.jupiter.api.Assertions.assertTrue(true); }
+                }
+                """));
+        testSource("example/AssertionsTest.java", """
+                package example;
+                import java.time.Duration;
+                import java.util.function.BiConsumer;
+                import org.junit.jupiter.api.Assertions;
+                import org.junit.jupiter.api.Assumptions;
+                import static org.junit.jupiter.api.Assertions.assertTrue;
+                class AssertionsTest {
+                    void checks() {
+                        Assertions.assertEquals(1, 1);
+                        assertTrue(true);
+                        Assertions.assertThrows(IllegalArgumentException.class, () -> {});
+                        BiConsumer<Integer, Integer> comparator = Assertions::assertEquals;
+                        org.assertj.core.api.Assertions.assertThat(1).isEqualTo(1);
+                        Assumptions.assumeTrue(true);
+                        Assertions.assertAll(() -> {});
+                        Assertions.assertTimeout(Duration.ofSeconds(1), () -> {});
+                        assertEquals(1, 1);
+                    }
+                    void assertEquals(int first, int second) {}
+                }
+                """);
+
+        CheckResult outcome = result(USE_ASSERTJ);
+
+        Assertions.assertEquals("FAIL", outcome.status(), outcome.toString());
+        Assertions.assertEquals(4, outcome.findings().size(), outcome.toString());
+        for (int index = 0; index < outcome.findings().size(); index++) {
+            assertLocated(outcome.findings().get(index), "src/test/java/example/AssertionsTest.java", 9 + index);
+        }
+        Assertions.assertTrue(results(Map.of(), Set.of(USE_ASSERTJ)).stream()
+                .anyMatch(result -> result.rule().id().equals(USE_ASSERTJ) && result.status().equals("SKIPPED")));
+    }
 
     @Test
     void detectsMockitoAnnotationOnlyInTestSources() throws IOException {
