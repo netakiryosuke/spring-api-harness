@@ -29,7 +29,8 @@ public final class TestingRules {
     private static final String MOCK_MVC = "org.springframework.test.web.servlet.MockMvc";
     private static final String JUPITER_ASSERTIONS = "org.junit.jupiter.api.Assertions";
     private static final Set<String> REPLACEABLE_ASSERTIONS = Set.of(
-            "assertEquals", "assertNotEquals", "assertSame", "assertNotSame", "assertTrue", "assertFalse",
+            "assertEquals", "assertNotEquals", "assertArrayEquals", "assertIterableEquals",
+            "assertSame", "assertNotSame", "assertTrue", "assertFalse",
             "assertNull", "assertNotNull", "assertInstanceOf", "assertThrows", "assertThrowsExactly", "assertDoesNotThrow");
     private static final Set<String> JUNIT_TESTS = Set.of("org.junit.jupiter.api.Test",
             "org.junit.jupiter.params.ParameterizedTest", "org.junit.jupiter.api.RepeatedTest",

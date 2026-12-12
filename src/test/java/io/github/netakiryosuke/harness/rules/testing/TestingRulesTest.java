@@ -34,6 +34,8 @@ class TestingRulesTest {
                 import java.time.Duration;
                 public final class Assertions {
                     public static void assertEquals(int expected, int actual) {}
+                    public static void assertArrayEquals(int[] expected, int[] actual) {}
+                    public static void assertIterableEquals(Iterable<?> expected, Iterable<?> actual) {}
                     public static void assertTrue(boolean actual) {}
                     public static void assertThrows(Class<? extends Throwable> type, Runnable action) {}
                     public static void assertAll(Runnable... actions) {}
@@ -69,6 +71,8 @@ class TestingRulesTest {
                 class AssertionsTest {
                     void checks() {
                         Assertions.assertEquals(1, 1);
+                        Assertions.assertArrayEquals(new int[]{1}, new int[]{1});
+                        Assertions.assertIterableEquals(java.util.List.of(1), java.util.List.of(1));
                         assertTrue(true);
                         Assertions.assertThrows(IllegalArgumentException.class, () -> {});
                         BiConsumer<Integer, Integer> comparator = Assertions::assertEquals;
@@ -85,7 +89,7 @@ class TestingRulesTest {
         CheckResult outcome = result(USE_ASSERTJ);
 
         Assertions.assertEquals("FAIL", outcome.status(), outcome.toString());
-        Assertions.assertEquals(4, outcome.findings().size(), outcome.toString());
+        Assertions.assertEquals(6, outcome.findings().size(), outcome.toString());
         for (int index = 0; index < outcome.findings().size(); index++) {
             assertLocated(outcome.findings().get(index), "src/test/java/example/AssertionsTest.java", 9 + index);
         }
