@@ -45,6 +45,6 @@ class StaticRuleSetTest {
     }
 
     private static Rule rule(String id) {
-        return new Rule("test", id, "fixture", 1, "説明", "修正指針");
+        return new Rule("test", id, "fixture", 1, "説明", "修正指針", "text", "検出例", "準拠例");
     }
 }

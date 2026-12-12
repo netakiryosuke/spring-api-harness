@@ -39,30 +39,66 @@ public final class LayeredRules {
     private static final DependencyCheck FOUR_LAYERS = check("four-layers",
             "presentation・application・domain・infrastructureの四層に本番の型を置く",
             "不足したパッケージに、その層の責務を持つ本番型を配置してください。",
+            """
+            layered.requireFourLayers=true
+            src/main/java/example/
+              presentation/OrderController.java
+              application/PlaceOrder.java
+              domain/Order.java
+            """,
+            """
+            layered.requireFourLayers=true
+            src/main/java/example/
+              presentation/OrderController.java
+              application/PlaceOrder.java
+              domain/Order.java
+              infrastructure/JdbcOrderRepository.java
+            """,
             LayeredRules::checkFourLayers);
 
     private static final List<DependencyCheck> CHECKS = List.of(new DependencyCheck(
             new Rule(NAME, "layered.domain-dependency", "ArchUnit", false, 1,
                     "同じベースパッケージ内でdomainから" + String.join("・", FORBIDDEN_TARGET_LAYERS) + "への静的依存を禁止する",
-                    "Domainが必要とするインターフェースをDomain側に置き、実装を外側の層に移してください。"),
+                    "Domainが必要とするインターフェースをDomain側に置き、実装を外側の層に移してください。",
+                    "text", "example.domain.Order -> example.infrastructure.OrderRecord",
+                    "example.infrastructure.OrderRecordMapper -> example.domain.Order"),
             LayeredRules::checkDomainDependencies),
             check("direction", "レイヤー間の依存方向を守る", "許可されたレイヤーまたはPortを経由してください。",
+                    "application.PlaceOrder -> infrastructure.JdbcOrderRepository",
+                    "application.PlaceOrder -> domain.repository.OrderRepository",
                     LayeredRules::checkDirection),
             check("cycles", "レイヤー間の循環依存を禁止する", "依存を整理して循環を解消してください。",
+                    "application.PlaceOrder -> infrastructure.JdbcOrderRepository\n"
+                            + "infrastructure.JdbcOrderRepository -> application.PlaceOrder",
+                    "application.PlaceOrder -> domain.repository.OrderRepository\n"
+                            + "infrastructure.JdbcOrderRepository -> domain.repository.OrderRepository",
                     LayeredRules::checkCycles),
             check("module-internals", "他モジュールの非公開パッケージへの依存を禁止する",
-                    "他モジュールの公開APIを参照してください。", LayeredRules::checkModuleInternals),
+                    "他モジュールの公開APIを参照してください。",
+                    "layered.foreignInternalPackages=com.example.orders.internal\n"
+                            + "billing.application.InvoiceOrder -> com.example.orders.internal.OrderLoader",
+                    "billing.application.InvoiceOrder -> com.example.orders.api.OrderLookup", LayeredRules::checkModuleInternals),
             check("controller-repository", "ControllerからRepositoryに直接依存しない",
-                    "ApplicationServiceを経由してください。", LayeredRules::checkControllerRepository),
+                    "ApplicationServiceを経由してください。",
+                    "@RestController OrderController -> domain.repository.OrderRepository",
+                    "@RestController OrderController -> application.PlaceOrder -> domain.repository.OrderRepository",
+                    LayeredRules::checkControllerRepository),
             check("domain-technology", "DomainからWeb・SQL・ファイルI/O・通信に依存しない",
-                    "処理をInfrastructure等へ移してください。", LayeredRules::checkTechnology),
+                    "処理をInfrastructure等へ移してください。",
+                    "domain.OrderPolicy -> java.nio.file.Files.readString(path)",
+                    "infrastructure.OrderPolicyLoader -> java.nio.file.Files.readString(path)\n"
+                            + "infrastructure.OrderPolicyLoader -> domain.OrderPolicy.parse(text)", LayeredRules::checkTechnology),
             check("application-contract", "ApplicationのHTTP型と独自DTO・Commandを禁止する",
                     "Domain型または正式に定義したPortの契約を使ってください。専用パッケージと、Dto・DTO・Commandで終わる型名を検査します。",
+                    "application/CreateOrderCommand.java: record CreateOrderCommand(String name) {}",
+                    "application/PlaceOrder.java: void place(Order order)",
                     LayeredRules::checkApplicationContract), FOUR_LAYERS);
 
     private static DependencyCheck check(String id, String description, String guidance,
+                                         String detectionExample, String complianceExample,
                                          BiFunction<Rule, CompiledSources, CheckResult> evaluation) {
-        return new DependencyCheck(new Rule(NAME, "layered." + id, "ArchUnit", 1, description, guidance), evaluation);
+        return new DependencyCheck(new Rule(NAME, "layered." + id, "ArchUnit", 1, description, guidance, "text",
+                detectionExample, complianceExample), evaluation);
     }
 
     public static final StaticRuleSet SET = new StaticRuleSet(NAME,

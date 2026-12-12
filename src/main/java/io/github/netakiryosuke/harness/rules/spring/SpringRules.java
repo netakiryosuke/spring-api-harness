@@ -24,47 +24,126 @@ public final class SpringRules {
     private static final String NAME = "spring";
     /** Beanの依存関係を型と構築時に明示するため、フィールド・メソッドによる注入と冗長なAutowiredを検出する。 */
     static final Rule INJECTION = rule("constructor-injection", "本番Beanはコンストラクタで依存を受け取る",
-            "フィールドとメソッドでの注入をコンストラクタに移してください。");
+            "フィールドとメソッドでの注入をコンストラクタに移してください。",
+            "@Autowired\nprivate OrderRepository repository;",
+            """
+            private final OrderRepository repository;
+
+            OrderService(OrderRepository repository) {
+                this.repository = repository;
+            }
+            """);
     /** ライフサイクルやAdviceが適用されるよう、業務コードから管理Beanの直接生成・検索を検出する。 */
     static final Rule LOCATOR = rule("no-service-locator", "業務コードでBeanを直接生成・検索しない",
-            "Springが管理するBeanをコンストラクタに注入してください。");
+            "Springが管理するBeanをコンストラクタに注入してください。",
+            "// Applicationの処理\nbeanFactory.getBean(OrderValidator.class).validate(order);",
+            "// コンストラクタから受け取った validator を使う\nvalidator.validate(order);");
     /** 文字列への結合を減らすため、注入箇所で直接指定したQualifierを検出する。 */
     static final Rule QUALIFIER = rule("typed-qualifier", "注入箇所のQualifierを型付き注釈にする",
-            "Qualifierをメタアノテーションとする型付き注釈を定義してください。");
+            "Qualifierをメタアノテーションとする型付き注釈を定義してください。",
+            "OrderService(@Qualifier(\"orders\") OrderRepository repository) { /* ... */ }",
+            """
+            @Qualifier
+            @Retention(RetentionPolicy.RUNTIME)
+            @interface ForOrders {}
+
+            OrderService(@ForOrders OrderRepository repository) { /* ... */ }
+            """);
     /** 設定の所在と型を明示するため、直接取得と利用側が型を指定した設定フィールドを調べる。 */
     static final Rule PROPERTIES = new Rule(NAME, "spring.structured-properties", "javac / Spring", 2,
             "設定をConfigurationPropertiesで型付きに管理する",
-            "設定はConfigurationPropertiesにまとめ、利用側が指定した設定項目の型に合わせてください。");
+            "設定はConfigurationPropertiesにまとめ、利用側が指定した設定項目の型に合わせてください。",
+            "java", "@Value(\"${orders.timeout}\")\nprivate Duration timeout;",
+            """
+            @ConfigurationProperties("orders")
+            class OrderProperties {
+                private Duration timeout;
+
+                public Duration getTimeout() { return timeout; }
+                public void setTimeout(Duration timeout) { this.timeout = timeout; }
+            }
+            """);
     /** 循環したBean構成を隠さないため、application設定の循環参照許可を検出する。 */
-    static final Rule CIRCULAR = rule("no-circular-references", "アプリケーション設定で循環参照を許可しない",
-            "循環依存を解消し、spring.main.allow-circular-references=trueを取り除いてください。");
+    static final Rule CIRCULAR = new Rule(NAME, "spring.no-circular-references", "javac / Spring", 1,
+            "アプリケーション設定で循環参照を許可しない",
+            "循環依存を解消し、spring.main.allow-circular-references=trueを取り除いてください。",
+            "properties", "spring.main.allow-circular-references=true", "spring.main.allow-circular-references=false");
     /** DB更新をユースケース単位で完了できるよう、既知の書き込みを追跡し境界の注釈を確認する。 */
     static final Rule TRANSACTION = rule("transaction-boundary", "既知のDB書き込みを行うApplicationServiceにトランザクション境界を置く",
-            "書き込みを含むユースケースの型またはメソッドに@Transactionalを付けてください。");
+            "書き込みを含むユースケースの型またはメソッドに@Transactionalを付けてください。",
+            """
+            // application層の@Service。repositoryはCrudRepositoryで、クラスに@Transactionalはない
+            public void place(Order order) { repository.save(order); }
+            """,
+            "@Transactional\npublic void place(Order order) { repository.save(order); }");
     /** 注釈の効果が失われやすいメソッド宣言や、同一Bean内の自己呼び出しを検出する。 */
     static final Rule PROXY = rule("proxy-boundary", "TransactionalとAsyncのプロキシを経由する",
-            "別Beanから呼び出し、プロキシで扱えるメソッドとして宣言してください。");
+            "別Beanから呼び出し、プロキシで扱えるメソッドとして宣言してください。",
+            """
+            public void place(Order order) { this.saveOrder(order); }
+
+            @Transactional
+            public void saveOrder(Order order) { repository.save(order); }
+            """,
+            """
+            // writerは@TransactionalのsaveOrderを持つ別Bean
+            public void place(Order order) { writer.saveOrder(order); }
+            """);
     /** Controllerから操作を探しやすくするため、単一のHTTP動詞を宣言とメソッド名で照合する。 */
     static final Rule METHODS = rule("http-method-name", "HTTP Mappingに対応するメソッド名を使う",
-            "get、post、put、patch、deleteなど、対応するHTTP動詞を使用してください。");
+            "get、post、put、patch、deleteなど、対応するHTTP動詞を使用してください。",
+            "@GetMapping(\"/orders\")\nList<Order> list() { return listOrders.get(); }",
+            "@GetMapping(\"/orders\")\nList<Order> get() { return listOrders.get(); }");
     /** APIの必要性が確認されたときだけ専用の契約型を導入するよう、REST入出力の型を検査する。 */
     static final Rule DTO = rule("rest-domain-contract", "RESTのリクエストボディ・レスポンスに専用DTOを作らない",
-            "Domain型を使い、専用DTOが必要な場合は個別申請してください。");
+            "Domain型を使い、専用DTOが必要な場合は個別申請してください。",
+            """
+            // @RestControllerでpresentation層のCreateOrderRequestを使用
+            @PostMapping("/orders")
+            void post(@Valid @RequestBody CreateOrderRequest order) { /* ... */ }
+            """,
+            "@PostMapping(\"/orders\")\nvoid post(@Valid @RequestBody Order order) { /* ... */ }");
     /** HTTPの入口と永続化を分離するため、ControllerがSQLを実行する型を直接呼ぶ箇所を検出する。 */
     static final Rule SQL = rule("controller-no-sql", "ControllerからSQLを直接実行しない",
-            "ApplicationServiceとInfrastructureを経由してください。");
+            "ApplicationServiceとInfrastructureを経由してください。",
+            "@GetMapping(\"/orders\")\nList<Order> get() { return jdbcClient.sql(query).query(Order.class).list(); }",
+            "@GetMapping(\"/orders\")\nList<Order> get() { return listOrders.get(); }");
     /** リクエストの制約が実際に呼ばれるよう、識別したボディの検証宣言とパス変数の形式を確認する。 */
     static final Rule VALIDATION = rule("rest-input", "RESTボディのBean Validationと選択したパス変数の形式を使う",
-            "必要な入力制約を有効にし、パス変数は選択された契約に合わせてください。");
+            "必要な入力制約を有効にし、パス変数は選択された契約に合わせてください。",
+            """
+            // OrderにはBean Validation制約がある
+            @PostMapping("/orders")
+            void post(@RequestBody Order order) { /* ... */ }
+            """,
+            "@PostMapping(\"/orders\")\nvoid post(@Valid @RequestBody Order order) { /* ... */ }");
     /** ボディの入力条件を明示するため、RequestBodyのクラスやrecordに有効なBean Validation制約があるか調べる。 */
     static final Rule BODY_CONSTRAINTS = rule("request-body-constraints", "RequestBodyのオブジェクトにBean Validation制約を定義する",
-            "ボディ型や検証対象のプロパティに入力条件を表す制約を宣言してください。制約が不要な場合は個別申請できます。");
+            "ボディ型や検証対象のプロパティに入力条件を表す制約を宣言してください。制約が不要な場合は個別申請できます。",
+            "// @RequestBodyで受け取る型\nrecord Order(String name) {}",
+            "record Order(@NotBlank String name) {}");
     /** APIのURLに一貫性を持たせるため、型とメソッドで決まるパスを指定の形式と照合する。 */
     static final Rule PATH = rule("rest-path", "APIパスを設定した命名形式にする",
-            "Mappingのパスを利用側の命名規約に合わせてください。");
+            "Mappingのパスを利用側の命名規約に合わせてください。",
+            "// spring.pathPattern=/[a-z/-]+\n@GetMapping(\"/OrderItems\")",
+            "// spring.pathPattern=/[a-z/-]+\n@GetMapping(\"/order-items\")");
     /** エラー応答の形式を統一するため、例外ハンドラーの場所と宣言上の戻り値を確認する。 */
     static final Rule ERRORS = rule("problem-detail", "共通のAdviceでProblemDetailによるエラー応答を組み立てる",
-            "例外処理をRestControllerAdviceに集約し、ProblemDetailまたはErrorResponseを使ってください。");
+            "例外処理をRestControllerAdviceに集約し、ProblemDetailまたはErrorResponseを使ってください。",
+            """
+            @RestController
+            class OrderController {
+                @ExceptionHandler(OrderNotFoundException.class)
+                ResponseEntity<String> handle() { return ResponseEntity.notFound().build(); }
+            }
+            """,
+            """
+            @RestControllerAdvice
+            class OrderErrors {
+                @ExceptionHandler(OrderNotFoundException.class)
+                ProblemDetail handle() { return ProblemDetail.forStatus(HttpStatus.NOT_FOUND); }
+            }
+            """);
 
     private static final List<Rule> RULES = List.of(INJECTION, LOCATOR, QUALIFIER, PROPERTIES, TRANSACTION, PROXY,
             METHODS, DTO, SQL, VALIDATION, BODY_CONSTRAINTS, PATH, ERRORS, CIRCULAR);
@@ -102,8 +181,9 @@ public final class SpringRules {
     private static final Set<String> BODY_VALIDATION = Set.of("jakarta.validation.Valid", "javax.validation.Valid",
             "org.springframework.validation.annotation.Validated");
 
-    private static Rule rule(String id, String description, String guidance) {
-        return new Rule(NAME, "spring." + id, "javac / Spring", 1, description, guidance);
+    private static Rule rule(String id, String description, String guidance, String detectionExample, String complianceExample) {
+        return new Rule(NAME, "spring." + id, "javac / Spring", 1, description, guidance, "java",
+                detectionExample, complianceExample);
     }
 
     private static List<CheckResult> evaluate(StaticRuleSet.Inputs inputs, List<Rule> enabled) {

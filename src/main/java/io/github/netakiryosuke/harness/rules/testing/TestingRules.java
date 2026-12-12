@@ -40,7 +40,9 @@ public final class TestingRules {
     /** テスト対象と依存の関係が分かるよう、テストソースでMockitoの自動注入を使わない。 */
     private static final Rule NO_INJECT_MOCKS = new Rule(NAME, "testing.no-inject-mocks", "javac", 1,
             "テストでMockitoの@InjectMocksを使用しない",
-            "テストメソッド内で依存をコンストラクタに渡し、テスト対象を生成してください。");
+            "テストメソッド内で依存をコンストラクタに渡し、テスト対象を生成してください。",
+            "java", "@InjectMocks\nprivate OrderService service;",
+            "OrderService service = new OrderService(repository);");
 
     /**
      * JUnitのテストメソッドの先頭階層に、前提、操作、期待結果の順で独立した行コメントを置く。
@@ -48,7 +50,27 @@ public final class TestingRules {
      */
     private static final Rule GIVEN_WHEN_THEN = new Rule(NAME, "testing.given-when-then", "javac", 1,
             "JUnitテストにGiven・When・Thenの構造コメントを置く",
-            "// Given、// When、// Thenの順に記述し、操作と検証を兼ねる場合は// When・Thenを使ってください。");
+            "// Given、// When、// Thenの順に記述し、操作と検証を兼ねる場合は// When・Thenを使ってください。",
+            "java",
+            """
+            @Test
+            void looksUpOrder() {
+                OrderId id = new OrderId("A1");
+                Order actual = service.lookup(id);
+                Assertions.assertThat(actual.id()).isEqualTo(id);
+            }
+            """,
+            """
+            @Test
+            void looksUpOrder() {
+                // Given
+                OrderId id = new OrderId("A1");
+                // When
+                Order actual = service.lookup(id);
+                // Then
+                Assertions.assertThat(actual.id()).isEqualTo(id);
+            }
+            """);
 
     /**
      * アプリケーションのMVCリクエストをAssertJから記述できるよう、MockMvc.performの直接呼出しを検出する。
@@ -56,12 +78,16 @@ public final class TestingRules {
      */
     private static final Rule USE_MOCKMVC_TESTER = new Rule(NAME, "testing.use-mockmvc-tester", "javac", 1,
             "MVCテストでMockMvc.performの代わりにMockMvcTesterを使う",
-            "MockMvcTesterを使用してリクエストを組み立て、期待するレスポンスを検証してください。");
+            "MockMvcTesterを使用してリクエストを組み立て、期待するレスポンスを検証してください。",
+            "java", "// mvcはMockMvc\nmvc.perform(request);",
+            "// testerはMockMvcTester\nAssertions.assertThat(tester.get().uri(\"/orders\")).hasStatusOk();");
 
     /** テストの値と例外をAssertJの構文で検証するため、置き換えられるJUnit Jupiterのアサーションを検出する。 */
     private static final Rule USE_ASSERTJ = new Rule(NAME, "testing.use-assertj", "javac", 1,
             "テストの値や例外の検証にAssertJを使う",
-            "AssertJのassertThat、assertThatThrownByなどに置き換えてください。assertAllとタイムアウト検査は使用できます。");
+            "AssertJのassertThat、assertThatThrownByなどに置き換えてください。assertAllとタイムアウト検査は使用できます。",
+            "java", "import org.junit.jupiter.api.Assertions;\n\nAssertions.assertEquals(expected, actual);",
+            "import org.assertj.core.api.Assertions;\n\nAssertions.assertThat(actual).isEqualTo(expected);");
 
     /**
      * Data JDBCテストの初期化を追えるよう、宣言されたSqlが参照する固定クラスパスリソースを確認する。
@@ -69,7 +95,9 @@ public final class TestingRules {
      */
     private static final Rule DATA_JDBC_SQL = new Rule(NAME, "testing.data-jdbc-sql", "javac", 1,
             "DataJdbcTestの@Sqlはモジュールのリソースを参照し、DDLはリソースに置く",
-            "初期データは@Sqlで指定し、DDLはリソースのSQLファイルに置いてください。");
+            "初期データは@Sqlで指定し、DDLはリソースのSQLファイルに置いてください。",
+            "java", "// クラスパスに seed/orders.sql が存在しない\n@DataJdbcTest\n@Sql(\"/seed/orders.sql\")",
+            "// src/test/resources/seed/orders.sql に初期データを置く\n@DataJdbcTest\n@Sql(\"/seed/orders.sql\")");
 
     private static final List<Rule> RULES = List.of(NO_INJECT_MOCKS, GIVEN_WHEN_THEN, USE_MOCKMVC_TESTER, DATA_JDBC_SQL, USE_ASSERTJ);
 
