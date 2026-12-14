@@ -53,8 +53,8 @@ public final class MavenPolicyMojo extends RuleMojo {
         } catch (IllegalArgumentException e) {
             checks = DependencyRules.POM.stream().map(rule -> CheckResult.error(rule, e.toString())).toList();
         }
-        Reports.finish(Path.of(buildDirectory).resolve(Reports.DIRECTORY).resolve("maven.sarif"), checks,
-                Map.of("module", project.getArtifactId()), () -> Approvals.workingTree(project.getBasedir().toPath()), getLog());
+        finishModule(project.getBasedir().toPath(), Path.of(buildDirectory), "maven", checks,
+                Map.of("module", project.getArtifactId()));
     }
 
     private static CheckResult evaluate(Rule rule, Set<String> disabled, Supplier<CheckResult> check) {

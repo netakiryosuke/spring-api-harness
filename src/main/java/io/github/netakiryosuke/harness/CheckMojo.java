@@ -68,8 +68,7 @@ public final class CheckMojo extends RuleMojo {
             results = RuleCatalog.staticSets().stream().flatMap(set -> set.rules().stream())
                     .map(rule -> CheckResult.error(rule, e.toString())).toList();
         }
-        Reports.finish(build.resolve(Reports.DIRECTORY).resolve("results.sarif"), results,
-                inputs, () -> Approvals.workingTree(base), getLog());
+        finishModule(base, build, "results", results, inputs);
     }
 
     private List<CheckResult> check(Path base, Path build) throws IOException {

@@ -100,9 +100,8 @@ public final class JavaSqlMojo extends SqlMojo {
             }
             checks.add(result);
         }
-        Reports.finish(build.resolve(Reports.DIRECTORY).resolve("java-sql.sarif"), checks,
-                Map.of("sqlDialect", String.valueOf(sqlDialect), "statements", Integer.toString(count)),
-                () -> Approvals.workingTree(base), getLog());
+        finishModule(base, build, "java-sql", checks,
+                Map.of("sqlDialect", String.valueOf(sqlDialect), "statements", Integer.toString(count)));
     }
 
     private List<Path> sources(Path base, Path build) throws IOException {

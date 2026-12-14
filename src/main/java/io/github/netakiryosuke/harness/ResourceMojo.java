@@ -96,8 +96,7 @@ public final class ResourceMojo extends SqlMojo {
         }
         Map<String, String> inputs = Map.of("resourceSet", resourceSet, "configuration", resourceSet.equals("sql")
                 ? String.valueOf(sqlDialect) : "OpenAPI 3.0/3.1");
-        Reports.finish(buildDirectory.toPath().resolve(Reports.DIRECTORY).resolve(resourceSet + ".sarif"),
-                checks, inputs, () -> Approvals.workingTree(base), getLog());
+        finishModule(base, buildDirectory.toPath(), resourceSet, checks, inputs);
     }
 
     private List<Rule> selected(List<Rule> rules, Set<String> disabled) throws IOException {
