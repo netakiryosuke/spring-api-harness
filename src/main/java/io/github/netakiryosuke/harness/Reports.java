@@ -81,10 +81,13 @@ final class Reports {
                 }
                 if (eligible && finding.approval() != null) {
                     CheckResult.Approval approval = finding.approval();
-                    result.putArray("suppressions").addObject().put("kind", "external")
+                    ObjectNode audit = result.putArray("suppressions").addObject().put("kind", "external")
                             .put("status", "accepted").put("justification", approval.reason())
                             .putObject("properties").put("approvedBy", approval.approvedBy())
                             .put("approvedAt", approval.approvedAt()).put("disposition", approval.disposition());
+                    if (approval.approvalRef() != null) {
+                        audit.put("approvalRef", approval.approvalRef());
+                    }
                     detail.put("status", Status.WAIVED.name());
                     log.info("WAIVED " + diagnostic + " (" + approval.approvedBy() + ")");
                 } else {

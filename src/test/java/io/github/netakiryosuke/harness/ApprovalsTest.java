@@ -40,7 +40,7 @@ class ApprovalsTest {
         String id = finding.fingerprint();
         Assertions.assertNotNull(id);
         Approvals.Entry entry = new Approvals.Entry(PROJECT, rule.id(), finding.file(), finding.target(), id,
-                "accepted", "reviewer", APPROVED_AT, "互換性試験済み");
+                "accepted", "reviewer", APPROVED_AT, "互換性試験済み", null);
         byte[] data = JSON.writeValueAsBytes(new Approvals.Ledger(List.of(), List.of(entry)));
         return Approvals.read(new ByteArrayInputStream(data));
     }
@@ -61,7 +61,34 @@ class ApprovalsTest {
         Assertions.assertEquals("WAIVED", results.get(0).at("/properties/status").asString());
         Assertions.assertEquals("accepted", results.get(0).at("/suppressions/0/status").asString());
         Assertions.assertEquals(APPROVED_AT, results.get(0).at("/suppressions/0/properties/approvedAt").asString());
+        Assertions.assertFalse(results.get(0).at("/suppressions/0/properties").has("approvalRef"));
         Assertions.assertEquals("FAIL", results.get(1).at("/properties/status").asString());
+    }
+
+    @Test
+    void recordsAnOptionalReviewReferenceOnlyForTheMatchingApproval() throws Exception {
+        CheckResult.Finding finding = pom("").changesTo("pom.xml", pom("", "2")).getFirst();
+        String reference = "https://example.org/orders/pull/42#discussion_r123";
+        ObjectNode record = approvalRecord(finding).put("approvedAt", APPROVED_AT).put("approvalRef", reference);
+        ObjectNode ledger = JSON.createObjectNode();
+        ledger.putArray("exceptions").add(record);
+        Approvals store = Approvals.read(bytes(ledger.toString()));
+        Rule rule = DependencyRules.DIRECT_DEPENDENCIES;
+        CheckResult original = CheckResult.completed(rule, List.of(finding));
+        Path report = directory.resolve("approved.sarif");
+        Reports.finish(report, List.of(original), Map.of(), () -> new Approvals.Scope(PROJECT, store), new SystemStreamLog());
+        JsonNode result = JSON.readTree(report.toFile()).at("/runs/0/results/0");
+        Assertions.assertEquals(reference, result.at("/suppressions/0/properties/approvalRef").asString());
+        Assertions.assertEquals(finding.fingerprint(), result.at("/partialFingerprints/harnessFinding~1v1").asString());
+        Assertions.assertEquals(Status.FAIL, store.apply(".", original).status());
+        CheckResult changed = CheckResult.completed(rule, pom("").changesTo("pom.xml", pom("", "3")));
+        Assertions.assertEquals(Status.FAIL, store.apply(PROJECT, changed).status());
+        for (String invalid : List.of("", "  ", "review\n123")) {
+            record.put("approvalRef", invalid);
+            Assertions.assertThrows(IOException.class, () -> Approvals.read(bytes(ledger.toString())));
+        }
+        record.put("approvalRef", reference).remove("approvedBy");
+        Assertions.assertThrows(IOException.class, () -> Approvals.read(bytes(ledger.toString())));
     }
 
     @Test
@@ -263,7 +290,7 @@ class ApprovalsTest {
         Path file = directory.resolve(Approvals.FILE);
         Files.createDirectories(file.getParent());
         Approvals.Entry entry = new Approvals.Entry(PROJECT, DependencyRules.DIRECT_DEPENDENCIES.id(), finding.file(), finding.target(),
-                finding.fingerprint(), "false-positive", "reviewer", "2026-01-15", "確認済み");
+                finding.fingerprint(), "false-positive", "reviewer", "2026-01-15", "確認済み", null);
         Files.write(file, JSON.writeValueAsBytes(new Approvals.Ledger(List.of(), List.of(entry))));
         Approvals.Scope scope = Approvals.workingTree(module);
         Assertions.assertEquals(PROJECT, scope.module());

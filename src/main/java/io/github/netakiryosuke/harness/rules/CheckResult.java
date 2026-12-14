@@ -30,7 +30,7 @@ public record CheckResult(Rule rule, Status status, List<Finding> findings, Stri
     }
 
     /** 台帳と照合した例外のうち、診断に表示する情報。 */
-    public record Approval(String disposition, String approvedBy, String approvedAt, String reason) {}
+    public record Approval(String disposition, String approvedBy, String approvedAt, String reason, String approvalRef) {}
 
     public record Finding(String file, int line, int column, String message, String target, String fingerprint, Approval approval) {
         public Finding {

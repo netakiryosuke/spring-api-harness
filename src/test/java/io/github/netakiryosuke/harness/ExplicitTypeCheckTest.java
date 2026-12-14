@@ -73,7 +73,7 @@ class ExplicitTypeCheckTest {
         CheckResult original = check(source, "25");
         CheckResult.Finding first = original.findings().getFirst();
         Approvals.Entry entry = new Approvals.Entry(".", RuleCatalog.byId("java.no-var").id(), first.file(), first.target(), first.fingerprint(),
-                "accepted", "Fixture reviewer", "2026-01-15", "Test fixture");
+                "accepted", "Fixture reviewer", "2026-01-15", "Test fixture", null);
         byte[] ledger = JsonMapper.builder().build().writeValueAsBytes(new Approvals.Ledger(List.of(), List.of(entry)));
         Approvals approvals = Approvals.read(new ByteArrayInputStream(ledger));
         Assertions.assertEquals(Status.WAIVED, approvals.apply(".", check("\r\n" + source, "25")).status());
