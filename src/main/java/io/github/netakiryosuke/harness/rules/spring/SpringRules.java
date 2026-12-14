@@ -76,9 +76,9 @@ public final class SpringRules {
             public void place(Order order) { repository.save(order); }
             """,
             "@Transactional\npublic void place(Order order) { repository.save(order); }");
-    /** 注釈の効果が失われやすいメソッド宣言や、同一Bean内の自己呼び出しを検出する。 */
+    /** プロキシで扱えないクラス・メソッド宣言や、同一Bean内の自己呼び出しを検出する。 */
     static final Rule PROXY = rule("proxy-boundary", "TransactionalとAsyncのプロキシを経由する",
-            "別Beanから呼び出し、プロキシで扱えるメソッドとして宣言してください。",
+            "別Beanから呼び出し、クラスプロキシを使う場合はクラスと対象メソッドからfinalを外してください。",
             """
             public void place(Order order) { this.saveOrder(order); }
 
@@ -300,10 +300,13 @@ public final class SpringRules {
                 if (annotated(method, PROXIED)
                         && (method.getModifiers().contains(Modifier.PRIVATE) || method.getModifiers().contains(Modifier.STATIC))) {
                     report(node, "privateまたはstaticのメソッドではSpringのプロキシを経由できません");
-                } else if (eligibleBoundary(method) && method.getModifiers().contains(Modifier.FINAL)
+                } else if (eligibleBoundary(method)
+                        && (owner.getModifiers().contains(Modifier.FINAL) || method.getModifiers().contains(Modifier.FINAL))
                         && (annotatedMethod(method, PROXIED) || annotatedOwner(owner, PROXIED))
                         && !canProxyFinal(method, (TypeElement) owner)) {
-                    report(node, "finalメソッドにSpringのAdviceを適用できません。クラスプロキシを使う場合はfinalを外してください");
+                    report(node, owner.getModifiers().contains(Modifier.FINAL)
+                            ? "finalクラスのサブクラスを作成できません。クラスプロキシを使う場合はfinalを外してください"
+                            : "finalメソッドにSpringのAdviceを適用できません。クラスプロキシを使う場合はfinalを外してください");
                 }
             }
             if (rule.equals(TRANSACTION) && method.getKind() == ElementKind.METHOD && annotated(owner, COMPONENT)

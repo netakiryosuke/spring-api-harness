@@ -714,6 +714,35 @@ class RuleSetChecksTest {
     }
 
     @Test
+    void finalClassesNeedAnExposedInterfaceMethodAndAnInterfaceProxy() throws Exception {
+        List<Path> sources = List.of(
+                annotation("org.springframework.transaction.annotation.Transactional", ""),
+                file("example/application/Services.java", """
+                        package example.application;
+                        import org.springframework.transaction.annotation.Transactional;
+                        interface Port { void update(); }
+                        final class Service implements Port {
+                            @Transactional public void update() {}
+                            public void plain() {}
+                        }
+                        @Transactional final class Standalone {
+                            public void write() {}
+                        }
+                        """));
+        String id = "spring.proxy-boundary";
+        List<CheckResult.Finding> classProxy = run(SpringRules.SET, sources,
+                Map.of("spring.proxyTargetClass", "true"), List.of()).get(id).findings();
+        Assertions.assertEquals(2, classProxy.size(), classProxy.toString());
+        Assertions.assertTrue(classProxy.stream().allMatch(finding -> finding.message().contains("finalクラス")));
+        List<CheckResult.Finding> jdk = run(SpringRules.SET, sources,
+                Map.of("spring.proxyTargetClass", "false"), List.of()).get(id).findings();
+        Assertions.assertEquals(1, jdk.size());
+        Assertions.assertTrue(jdk.getFirst().target().contains("write"));
+        Assertions.assertEquals("PASS", run(SpringRules.SET, sources,
+                Map.of("spring.adviceMode", "aspectj"), List.of()).get(id).status());
+    }
+
+    @Test
     void typedSpringPropertiesAllowClassesAndKeepConfiguredFieldChecks() throws Exception {
         List<Path> sources = List.of(
                 annotation("org.springframework.boot.context.properties.ConfigurationProperties", """
