@@ -66,7 +66,9 @@ Java規約とレイヤー依存を検査する場合は、[READMEのプラグイ
 | `spring.configurationDirectory`、`testing.resourceRoots` | Springの設定ファイルを探すディレクトリと、`@Sql` が参照するリソースのディレクトリ。`testing.resourceRoots` はOSのパス区切り文字で指定する |
 | `requireSpringBootManagement`、`versionPropertyCoordinates` | `check-build` がSpring Bootの依存管理を必須とするかと、明示版をプロパティ化する `groupId:artifactId` のリスト。`ruleSettings` の外側で設定する |
 
-型解析では利用側のソースレベルとコンパイル用クラスパスを使用し、注釈プロセッサーは再実行しない。Lombokなどによるソース書き換えを再現できず型を解決できない場合はERRORとなる。テキストブロックは利用側のJava 15以上で判定する。テストセットはMavenのテストソースを検査する。 [規約を追加する手順](rule-design.md)
+型解析では利用側のソースレベルとコンパイル用クラスパスを使用し、注釈プロセッサーは再実行しない。Lombokなどによるソース書き換えを再現できず型を解決できない場合はERRORとなる。テストセットはMavenのテストソースを検査する。 [規約を追加する手順](rule-design.md)
+
+本番とテストのソースレベルを別々に判定する。`release`・`source` の指定がない場合は、利用側のMaven Compiler Pluginの各Goalから既定値を取得する。`java.text-block` はJava 15以上と確認できるソースだけを検査する。
 
 `layered.application-contract` は、Application直下とその配下で、DTO用に設定したパッケージ、または `Dto`・`DTO`・`Command` で終わる型名を検査する。既定の専用パッケージは `application.dto` と `application.command`。宣言されたPortとその契約型は許容する。規約への違反は個別に申請できる。 [規約表](rules.md#layeredapplication-contract)
 

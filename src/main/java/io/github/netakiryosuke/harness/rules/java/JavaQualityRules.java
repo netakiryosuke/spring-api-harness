@@ -39,7 +39,7 @@ public final class JavaQualityRules {
             "値を左辺に置き、文字列同士はObjects.equalsで比較してください。",
             "boolean matches = name == \"Ada\";", "boolean matches = Objects.equals(name, \"Ada\");");
     /** 複数行の本文をそのまま読めるよう、文字列の改行と連結に代えてテキストブロックを使う。 */
-    static final Rule TEXT_BLOCK = rule("text-block", "複数行の文字列リテラルをテキストブロックにする",
+    static final Rule TEXT_BLOCK = rule("text-block", "Java 15以上で複数行の文字列リテラルをテキストブロックにする",
             "複数の行をテキストブロックで記述してください。",
             "// Java 15以降\nString sql = \"SELECT id\\n\" + \"FROM orders\";",
             "String sql = \"\"\"\n    SELECT id\n    FROM orders\"\"\";");
@@ -144,7 +144,7 @@ public final class JavaQualityRules {
                 return Integer.parseInt(options.get(i + 1).replaceFirst("^1[.]", "")) >= 15;
             }
         }
-        return true;
+        return false;
     }
 
     private static final class Inspector extends SourceScanner {

@@ -6,6 +6,7 @@ import io.github.netakiryosuke.harness.rules.StaticRuleSet;
 import io.github.netakiryosuke.harness.rules.java.JavaAnalysis;
 import org.apache.maven.artifact.DependencyResolutionRequiredException;
 import org.apache.maven.execution.MavenSession;
+import org.apache.maven.plugin.MavenPluginManager;
 import org.apache.maven.plugin.MojoExecutionException;
 import org.apache.maven.plugin.MojoFailureException;
 import org.apache.maven.plugins.annotations.LifecyclePhase;
@@ -14,6 +15,7 @@ import org.apache.maven.plugins.annotations.Parameter;
 import org.apache.maven.plugins.annotations.ResolutionScope;
 import org.apache.maven.project.MavenProject;
 
+import javax.inject.Inject;
 import java.io.IOException;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
@@ -35,6 +37,9 @@ public final class CheckMojo extends RuleMojo {
 
     @Parameter(defaultValue = "${session}", readonly = true, required = true)
     private MavenSession session;
+
+    @Inject
+    private MavenPluginManager plugins;
 
     /** 有効な静的規約セット。省略時はjava。 */
     @Parameter
@@ -102,9 +107,9 @@ public final class CheckMojo extends RuleMojo {
                 .filter(file -> !mainFiles.contains(file)).toList();
         Charset charset = encoding == null ? StandardCharsets.UTF_8 : Charset.forName(encoding);
         return new StaticRuleSet.JavaInput(charset, List.of(
-                new StaticRuleSet.SourceSet(main, JavaLanguage.options(project, session, false),
+                new StaticRuleSet.SourceSet(main, JavaLanguage.options(project, session, plugins, false),
                         project.getCompileClasspathElements().stream().map(Path::of).toList()),
-                new StaticRuleSet.SourceSet(test, JavaLanguage.options(project, session, true),
+                new StaticRuleSet.SourceSet(test, JavaLanguage.options(project, session, plugins, true),
                         project.getTestClasspathElements().stream().map(Path::of).toList())));
     }
 

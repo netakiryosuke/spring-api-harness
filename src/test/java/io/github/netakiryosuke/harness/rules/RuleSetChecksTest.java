@@ -67,6 +67,21 @@ class RuleSetChecksTest {
     }
 
     @Test
+    void textBlockRuleOnlyChecksSourceSetsKnownToSupportTheSyntax() throws Exception {
+        Path main = file("Legacy.java", "class Legacy { String message = \"a\\nb\"; }");
+        Path test = file("Modern.java", "class Modern { String message = \"c\\nd\"; }");
+        List<StaticRuleSet.SourceSet> groups = List.of(
+                new StaticRuleSet.SourceSet(List.of(main), List.of()),
+                new StaticRuleSet.SourceSet(List.of(test), List.of("--release", "17")));
+        StaticRuleSet.Inputs inputs = new StaticRuleSet.Inputs(base, base.resolve("classes"), List.of(base),
+                List.of(main), "example", () -> new StaticRuleSet.JavaInput(StandardCharsets.UTF_8, groups));
+        CheckResult result = JavaQualityRules.SET.evaluate(inputs, Set.of()).stream()
+                .filter(check -> check.rule().id().equals("java.text-block")).findFirst().orElseThrow();
+        Assertions.assertEquals("FAIL", result.status(), result.toString());
+        Assertions.assertEquals(List.of("Modern.java"), result.findings().stream().map(CheckResult.Finding::file).toList());
+    }
+
+    @Test
     void dddReportsConfiguredRolesAndKeepsPortContracts() throws Exception {
         List<Path> sources = List.of(
                 file("example/domain/entity/Order.java", "package example.domain.entity; public class Order {}"),
