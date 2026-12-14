@@ -72,7 +72,7 @@ Java規約とレイヤー依存を検査する場合は、[READMEのプラグイ
 
 `layered.application-contract` は、Application直下とその配下で、DTO用に設定したパッケージ、または `Dto`・`DTO`・`Command` で終わる型名を検査する。既定の専用パッケージは `application.dto` と `application.command`。宣言されたPortとその契約型は許容する。規約への違反は個別に申請できる。 [規約表](rules.md#layeredapplication-contract)
 
-トランザクション境界の検査は、既知のDB書き込みに加えて、`Iterable.forEach` と `Map.forEach` に直接渡した同期処理も確認する。DTO・入力検査とRESTパスの検査は、Controllerの実装に対応するインターフェースのMappingも参照する。JPA Enumの検査では、`@MappedSuperclass` のアクセス方式をソース上のマッピング注釈から判定できる場合にその永続化属性も確認する。
+DTO・入力検査とRESTパスの検査は、Controllerの実装に対応するインターフェースのMappingも参照する。JPA Enumの検査では、`@MappedSuperclass` のアクセス方式をソース上のマッピング注釈から判定できる場合にその永続化属性も確認する。
 
 プロキシ検査は、静的に確認できる `application` の設定と型に付いた `@Proxyable` を読み、Spring Bootの既定はクラスベースとして扱う。外部設定やBeanファクトリーで方式を指定するプロジェクトは、必要に応じて `spring.proxyTargetClass` にその実効値を設定する。プレースホルダーなどで方式を確定できない場合も、自己呼び出しと、どちらの方式でもAdviceを適用できない宣言は検査する。 [Spring Bootのプロキシ方式](https://docs.spring.io/spring-boot/reference/features/aop.html)・[Springのプロキシ機構](https://docs.spring.io/spring-framework/reference/core/aop/proxying.html)
 
@@ -99,6 +99,19 @@ Java規約とレイヤー依存を検査する場合は、[READMEのプラグイ
 SQL・OpenAPIで `resourceRules` を併用する場合は、選択した規約のうち `disabledRules` に指定したものを外す。 [規約表](rules.md)
 
 ## JavaとSpringの検査
+
+### 開発版で広げた検査範囲
+
+- [AssertJの検証](rules.md#testingno-discarded-assert-that) は、テストソースで `org.assertj.core.api` の `assertThat` を単独の文として呼んだ場合に報告する。戻り値を使うチェーン、代入、引数、returnは対象外。検証オブジェクトを渡した先の処理は追跡しない。
+- [必須のパス変数](rules.md#springrequired-path-variable) は、クラスとメソッドのパスを組み合わせた結果が一つに確定する場合に、`@PathVariable` の `name`、`value`、省略時はソース上の引数名を照合する。`required=false`、`Optional`、名前のない `Map`、複数のパス、外部設定や正規表現を含むパスは対象外。`spring.pathPattern` の設定は不要。
+- [JDBCの更新件数](rules.md#springjdbc-update-count) は `JdbcClient.sql(...).update()`、`JdbcOperations` と `NamedParameterJdbcOperations` の `update` が返す件数を単独の文で捨てる場合に報告する。SQLのリテラルまたは定数が `INSERT`、`UPDATE`、`DELETE`、`MERGE` で始まる場合が対象。DDL、バッチ、生成キー取得、動的SQL、先頭がコメントやCTEのSQLは対象外。期待件数は利用側の契約に従って検証する。
+- [型付き設定](rules.md#springstructured-properties) は業務コードで `Environment` の `getProperty` または `getRequiredProperty` に文字列リテラルを渡す場合に報告する。設定クラス、`config` 層、`@Bean` メソッドはこの直接参照の検査から除く。
+- [トランザクション境界](rules.md#springtransaction-boundary) は、既知のDB書き込みに加えて、`Iterable.forEach` と `Map.forEach` に直接渡した同期処理も確認する。`Stream.forEach` と `forEachOrdered` は、`Collection.stream()`、`Stream.of(...)` などの生成処理や明示的な `sequential()` から逐次実行を確認できる場合に限り、直接渡したラムダ式・メソッド参照をたどる。並列実行、実行方式が不明なStream、遅延実行される中間操作のコールバックは対象外。
+- [現在時刻](rules.md#dddclock) はApplicationとDomainで `Instant::now` などの参照先も確認する。`Clock` を受け取るオーバーロードは許容する。
+- [例外の原因](rules.md#javaexception-cause) は、catchした例外を別の例外のコンストラクタ経由で渡す形も認識する。メッセージの取得だけでは原因を保持したと判定しない。独自コンストラクタの実装までは解析しない。
+- [リソース解放](rules.md#javaclose-resource) は、同じブロックで取得後に `if` などから解放を飛び越えてreturnする場合も報告する。try-with-resources、`finally` での解放、リソース自体を返す処理を区別する。ループ、switch、暗黙の例外を含む全経路の解放保証は行わない。
+
+### import・レイヤー・入力制約
 
 Javaのimportに関する両方の規約を使うには、`check` の `ruleSets` に `java` と `java-quality` を指定する。`java` は既定のセットで、static importの検査を含む。`java-quality` は型解決を使い、既存の参照先を保ったままパッケージ名を省ける場合を検出する。入れ子の型は `java.util.Map.Entry` から `Map.Entry` にできるかを判定する。同名の型や変数で名前解決が曖昧になる箇所は許容する。両方とも本番・テストソースを検査し、診断単位の例外申請が可能。 [static importの規約](rules.md#javano-static-import)・[完全修飾型名の規約](rules.md#javaunnecessary-qualified-type)
 

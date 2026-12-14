@@ -4,10 +4,12 @@
 
 2026年12月の残り公開枠を温存するため、`0.6.0` の公開は先送りする。公開時期と収録内容は改めて決める。
 
-`0.5.0` 以降の開発版では、全63規約の詳細に検出例と準拠例を出力する。 [規約一覧](rules.md)
+`0.5.0` 以降の開発版では、全66規約の詳細に検出例と準拠例を出力する。 [規約一覧](rules.md)
 
 - `testing` セットを選択している場合、追加した `testing.use-assertj` がJUnit Jupiterの値や例外に関するアサーションを検出する。 [対象と修正例](rules.md#testinguse-assertj)
-- `spring.structured-properties` は外部設定の直接取得と指定したフィールド型を検査する。recordの使用とprefixの形式は検査対象から外した。フィールド名のカンマ区切り指定では前後の空白を取り除く。規約版を2に更新したため、この規約に対する旧版の個別承認は引き継がれない。 [設定と修正例](rules.md#springstructured-properties)
+- `testing` に `testing.no-discarded-assert-that`、`spring` に `spring.required-path-variable` と `spring.jdbc-update-count` を追加した。対象セットを選択すると有効になる。いずれも違反単位の例外申請が可能。 [適用条件と除外例](architecture.md#開発版で広げた検査範囲)
+- `spring.structured-properties` は外部設定の直接取得と指定したフィールド型を検査する。recordの使用とprefixの形式は検査対象から外した。フィールド名のカンマ区切り指定では前後の空白を取り除く。`Environment.getRequiredProperty` も対象に加えた。 [設定と修正例](rules.md#springstructured-properties)
+- 規約版は `spring.structured-properties` が3、`spring.transaction-boundary`、`ddd.clock`、`java.exception-cause`、`java.close-resource` が2。判定範囲を変更したため、これらの規約の旧版に対する個別承認は引き継がれない。
 
 ## 規約の充実と保守性を両立するための方針
 
@@ -40,8 +42,7 @@ Corretto 25の `./mvnw -B -ntp verify` で単体98件と利用側ビルド4件�
 - **プロジェクト別の規約設定**。パッケージ名や命名パターンなど、規約ごとに設定できる項目を利用例に応じて増やす。利用側の独自規約を取り込む仕組みは、追加したい判定の例を集めてから検討する。 [カスタマイズの設計案](#カスタマイズの設計案)・[POM例](architecture.md#規約を無効にする)
 - **例外申請可否の見直し**。現行の申請可否は規約表に記載している。今後、共通で申請不可にする規約を追加する場合は人間が判断する。利用側は台帳の `nonWaivableRules` で申請不可の規約を追加できる。 [規約表](rules.md)・[例外の扱い](ci-governance.md#承認した一件を再実行でも許可する)
 - **不要になった承認の整理**。解消済みの静的検査の違反や、マージ済みPRの変更に対する承認を台帳から外せるようにする。静的検査は対象規約と範囲を検査できた結果から、差分検査は対象PRの状態から削除候補を提示する案。削除はレビューし、承認履歴はGitに残す。 [違反を修正したときの扱い](ci-governance.md#違反を修正したとき)
-- **追加・拡張する規約の選定**。コードレビューの観点と現行規約を照合した。更新件数の破棄、検証につながらないAssertJの呼び出し、必須のパス変数とMappingの不一致、型付きSpring設定の検査拡張を候補に挙げた。対象範囲、例外申請の可否、次版に含める候補は未決定。 [規約候補・レビュー上の根拠・判定条件](review-rule-candidates.md)
-- **追加検査の候補**。単一のSpring Dataプロジェクションの扱い、Clockのメソッド参照、二重にラップした例外、`common` の名称制限、UUID型の自動検査、ユースケースとMermaid図の対応検査。実装する場合は対象や判定条件を決める。
+- **追加検査の候補**。DBの期待更新件数、単一のSpring Dataプロジェクションの扱い、`common` の名称制限、UUID型の自動検査、ユースケースとMermaid図の対応検査。実装する場合は対象や判定条件を決める。 [レビュー上の根拠と検討事項](review-rule-candidates.md)
 - **Git差分検査の拡張候補**。別のPOMから継承した任意のプロパティや実行時の値を含む変更の比較。Effective POMを使う場合の再現性と実行コストを検討する。 [現行の差分検査と比較方式](ci-governance.md#gitの差分を使う場合)
 
 ### カスタマイズの設計案
