@@ -1396,7 +1396,7 @@ Mappingのパスを利用側の命名規約に合わせてください。
 
 設定をConfigurationPropertiesで型付きに管理する。
 
-設定はConfigurationPropertiesにまとめ、利用側が指定した設定項目の型に合わせてください。
+ValueやEnvironmentのgetProperty・getRequiredPropertyによる直接参照を避け、設定をConfigurationPropertiesにまとめてください。
 
 **検出例**
 
@@ -1419,7 +1419,7 @@ class OrderProperties {
 
 - 規約セット `spring`
 - 検証ツール javac / Spring
-- 規約版 2
+- 規約版 3
 - 規約単位の選択 `disabledRules`
 - 例外申請 可
 

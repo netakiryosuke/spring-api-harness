@@ -48,9 +48,9 @@ public final class SpringRules {
             OrderService(@ForOrders OrderRepository repository) { /* ... */ }
             """);
     /** 設定の所在と型を明示するため、直接取得と利用側が型を指定した設定フィールドを調べる。 */
-    static final Rule PROPERTIES = new Rule(NAME, "spring.structured-properties", "javac / Spring", 2,
+    static final Rule PROPERTIES = new Rule(NAME, "spring.structured-properties", "javac / Spring", 3,
             "設定をConfigurationPropertiesで型付きに管理する",
-            "設定はConfigurationPropertiesにまとめ、利用側が指定した設定項目の型に合わせてください。",
+            "ValueやEnvironmentのgetProperty・getRequiredPropertyによる直接参照を避け、設定をConfigurationPropertiesにまとめてください。",
             new RuleExample("java",
                 "@Value(\"${orders.timeout}\")\nprivate Duration timeout;",
                 """
@@ -177,6 +177,7 @@ public final class SpringRules {
     private static final Set<String> CONFIGURATION = Set.of("org.springframework.context.annotation.Configuration",
             "org.springframework.boot.autoconfigure.AutoConfiguration");
     private static final Set<String> VALUE = Set.of("org.springframework.beans.factory.annotation.Value");
+    private static final Set<String> PROPERTY_READS = Set.of("getProperty", "getRequiredProperty");
     private static final Set<String> CONFIG_PROPERTIES = Set.of("org.springframework.boot.context.properties.ConfigurationProperties");
     static final Set<String> CONTROLLER = Set.of("org.springframework.stereotype.Controller",
             "org.springframework.web.bind.annotation.RestController");
@@ -354,8 +355,8 @@ public final class SpringRules {
                     && subtype(type, "org.springframework.beans.factory.BeanFactory") && inBusinessCode()) {
                 report(node, "業務コードでBeanFactoryからBeanを検索しています");
             }
-            if (rule.equals(PROPERTIES) && methodName.equals("getProperty") && !node.getArguments().isEmpty()
-                    && node.getArguments().getFirst() instanceof LiteralTree && inBusinessCode()
+            if (rule.equals(PROPERTIES) && PROPERTY_READS.contains(methodName) && !node.getArguments().isEmpty()
+                    && node.getArguments().getFirst().getKind() == Tree.Kind.STRING_LITERAL && inBusinessCode()
                     && node.getMethodSelect() instanceof MemberSelectTree select
                     && subtype(this.type(select.getExpression()), "org.springframework.core.env.Environment")) {
                 report(node, "業務コードでEnvironmentから設定を直接取得しています");
