@@ -49,10 +49,10 @@ public final class DomainRules {
             "package example.domain.repository;\n\ninterface OrderRepository { void approveOrders(); }",
             "package example.domain.repository;\n\ninterface OrderRepository { Optional<Order> findById(OrderId id); }");
     /** 時計を注入してテストで固定できるよう、業務コードでJDKの現在時刻を直接読まない。 */
-    static final Rule CLOCK = rule("clock", "業務コードでClockを経由する",
-            "Clockを注入し、now(clock)またはclock.instant()を使用してください。",
-            "// Applicationの処理\nInstant placedAt = Instant.now();",
-            "// コンストラクタから受け取った clock を使う\nInstant placedAt = Instant.now(clock);");
+    static final Rule CLOCK = new Rule(NAME, "ddd.clock", "javac", 2,
+            "業務コードでClockを経由する",
+            "Clockを注入し、now(clock)またはclock.instant()を使用してください。メソッド参照でもClockを経由してください。",
+            new RuleExample("java", "Supplier<Instant> now = Instant::now;", "Supplier<Instant> now = clock::instant;"));
     /** 外部通信と永続化処理の詳細を内側の層に漏らさない。 */
     static final Rule ADAPTERS = rule("infrastructure-access", "永続化・外部HTTPクライアントをInfrastructureに置く",
             "DomainのRepositoryまたはApplicationのPortを介してください。",
@@ -238,9 +238,20 @@ public final class DomainRules {
         @Override
         public Void visitMethodInvocation(MethodInvocationTree node, Void unused) {
             if (currentElement() instanceof ExecutableElement method) {
-                checkAccess(node, method);
+                checkClock(node, method);
+                if (rule.equals(ADAPTERS) && business(sourcePackage()) && physicalDependency(method.getEnclosingElement().asType())) {
+                    report(node, "業務層から永続化・外部通信の実装を呼び出しています");
+                }
             }
             return super.visitMethodInvocation(node, unused);
+        }
+
+        @Override
+        public Void visitMemberReference(MemberReferenceTree node, Void unused) {
+            if (rule.equals(CLOCK) && currentElement() instanceof ExecutableElement method) {
+                checkClock(node, method);
+            }
+            return super.visitMemberReference(node, unused);
         }
 
         @Override
@@ -252,14 +263,11 @@ public final class DomainRules {
             return super.visitNewClass(node, unused);
         }
 
-        private void checkAccess(Tree node, ExecutableElement method) {
+        private void checkClock(Tree node, ExecutableElement method) {
             if (rule.equals(CLOCK) && in(sourcePackage(), List.of(base + ".application", base + ".domain"))
                     && method.getSimpleName().contentEquals("now") && DATE_FACTORIES.contains(name(method.getEnclosingElement()))
                     && method.getParameters().stream().noneMatch(p -> subtype(p.asType(), "java.time.Clock"))) {
                 report(node, "Clockを指定しない現在時刻の取得です");
-            }
-            if (rule.equals(ADAPTERS) && business(sourcePackage()) && physicalDependency(method.getEnclosingElement().asType())) {
-                report(node, "業務層から永続化・外部通信の実装を呼び出しています");
             }
         }
 

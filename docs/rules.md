@@ -79,25 +79,23 @@
 
 業務コードでClockを経由する。
 
-Clockを注入し、now(clock)またはclock.instant()を使用してください。
+Clockを注入し、now(clock)またはclock.instant()を使用してください。メソッド参照でもClockを経由してください。
 
 **検出例**
 
 ```java
-// Applicationの処理
-Instant placedAt = Instant.now();
+Supplier<Instant> now = Instant::now;
 ```
 
 **準拠例**
 
 ```java
-// コンストラクタから受け取った clock を使う
-Instant placedAt = Instant.now(clock);
+Supplier<Instant> now = clock::instant;
 ```
 
 - 規約セット `ddd`
 - 検証ツール javac
-- 規約版 1
+- 規約版 2
 - 規約単位の選択 `disabledRules`
 - 例外申請 可
 
