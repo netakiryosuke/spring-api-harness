@@ -236,6 +236,14 @@ public final class SpringRules {
                 if (rule.equals(PROPERTIES)) {
                     checkProperties(node, type);
                 }
+                if (rule.equals(PROXY) && proxyMode() && type.getModifiers().contains(Modifier.FINAL)
+                        && annotated(type, COMPONENT)) {
+                    ElementFilter.methodsIn(unit.elements().getAllMembers(type)).stream()
+                            .filter(method -> !method.getEnclosingElement().equals(type)
+                                    && !method.getModifiers().contains(Modifier.ABSTRACT)
+                                    && !name(method.getEnclosingElement()).equals("java.lang.Object"))
+                            .forEach(method -> checkFinalBoundary(node, method, type));
+                }
                 if (httpRule() && annotated(type, CONTROLLER)) {
                     ElementFilter.methodsIn(unit.elements().getAllMembers(type)).stream()
                             .filter(method -> !method.getEnclosingElement().equals(type)
@@ -300,13 +308,8 @@ public final class SpringRules {
                 if (annotated(method, PROXIED)
                         && (method.getModifiers().contains(Modifier.PRIVATE) || method.getModifiers().contains(Modifier.STATIC))) {
                     report(node, "privateまたはstaticのメソッドではSpringのプロキシを経由できません");
-                } else if (eligibleBoundary(method)
-                        && (owner.getModifiers().contains(Modifier.FINAL) || method.getModifiers().contains(Modifier.FINAL))
-                        && (annotatedMethod(method, PROXIED) || annotatedOwner(owner, PROXIED))
-                        && !canProxyFinal(method, (TypeElement) owner)) {
-                    report(node, owner.getModifiers().contains(Modifier.FINAL)
-                            ? "finalクラスのサブクラスを作成できません。クラスプロキシを使う場合はfinalを外してください"
-                            : "finalメソッドにSpringのAdviceを適用できません。クラスプロキシを使う場合はfinalを外してください");
+                } else {
+                    checkFinalBoundary(node, method, (TypeElement) owner);
                 }
             }
             if (rule.equals(TRANSACTION) && method.getKind() == ElementKind.METHOD && annotated(owner, COMPONENT)
@@ -329,9 +332,27 @@ public final class SpringRules {
         }
 
         private boolean annotatedMethod(ExecutableElement method, Set<String> names) {
-            TypeElement owner = (TypeElement) method.getEnclosingElement();
+            return annotatedMethod(method, (TypeElement) method.getEnclosingElement(), names);
+        }
+
+        private boolean annotatedMethod(ExecutableElement method, TypeElement owner, Set<String> names) {
             return annotated(method, names) || overridesMatching(method, owner, owner,
                     candidate -> annotated(candidate, names), new HashSet<>());
+        }
+
+        private void checkFinalBoundary(Tree site, ExecutableElement method, TypeElement bean) {
+            boolean finalClass = bean.getModifiers().contains(Modifier.FINAL);
+            if (!eligibleBoundary(method) || !(finalClass || method.getModifiers().contains(Modifier.FINAL))) {
+                return;
+            }
+            // 継承したメソッドの型注釈は宣言元を、プロキシ方式と公開インターフェースは実際のBeanを参照する。
+            if ((annotatedMethod(method, bean, PROXIED) || annotatedOwner(method.getEnclosingElement(), PROXIED))
+                    && !canProxyFinal(method, bean)) {
+                String message = finalClass
+                        ? "finalクラスのサブクラスを作成できません。クラスプロキシを使う場合はfinalを外してください"
+                        : "finalメソッドにSpringのAdviceを適用できません。クラスプロキシを使う場合はfinalを外してください";
+                report(site, site instanceof ClassTree ? method.getEnclosingElement() + "#" + method + ": " + message : message);
+            }
         }
 
         private boolean canProxyFinal(ExecutableElement method, TypeElement owner) {
@@ -376,7 +397,8 @@ public final class SpringRules {
                 return false;
             }
             if (ElementFilter.methodsIn(type.getEnclosedElements()).stream()
-                    .anyMatch(candidate -> matches.test(candidate) && unit.elements().overrides(method, candidate, owner))) {
+                    .anyMatch(candidate -> matches.test(candidate)
+                            && (method.equals(candidate) || unit.elements().overrides(method, candidate, owner)))) {
                 return true;
             }
             for (TypeMirror parent : unit.types().directSupertypes(type.asType())) {

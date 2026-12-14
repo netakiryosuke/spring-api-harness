@@ -76,6 +76,8 @@ Java規約とレイヤー依存を検査する場合は、[READMEのプラグイ
 
 プロキシ検査は、静的に確認できる `application` の設定と型に付いた `@Proxyable` を読み、Spring Bootの既定はクラスベースとして扱う。外部設定やBeanファクトリーで方式を指定するプロジェクトは、必要に応じて `spring.proxyTargetClass` にその実効値を設定する。プレースホルダーなどで方式を確定できない場合も、自己呼び出しと、どちらの方式でもAdviceを適用できない宣言は検査する。 [Spring Bootのプロキシ方式](https://docs.spring.io/spring-boot/reference/features/aop.html)・[Springのプロキシ機構](https://docs.spring.io/spring-framework/reference/core/aop/proxying.html)
 
+`final` なコンポーネントが `@Transactional` や `@Async` の付いたメソッドを継承している場合も、プロキシが必要なBeanの型で判定する。継承先で実装したインターフェース経由で呼び出せる場合はJDKプロキシを利用できる。
+
 ## 規約を無効にする
 
 プロジェクトで `var` を使う方針なら、`check` の `disabledRules` に `java.no-var` を追加して `SKIPPED` にできる。この例では `java-quality` の検査も選択しているため、ほかの違反は引き続き報告される。
