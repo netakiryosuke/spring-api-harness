@@ -128,6 +128,11 @@ public final class SpringRules {
             "Mappingのパスを利用側の命名規約に合わせてください。",
             "// spring.pathPattern=/[a-z/-]+\n@GetMapping(\"/OrderItems\")",
             "// spring.pathPattern=/[a-z/-]+\n@GetMapping(\"/order-items\")");
+    /** 固定パスに存在しない必須の変数を要求すると、リクエストから引数を解決できない。 */
+    static final Rule PATH_VARIABLE = rule("required-path-variable", "必須のPathVariableを単一の固定Mappingに含める",
+            "クラスとメソッドを合わせたパスに変数を宣言するか、PathVariableの名前を合わせてください。",
+            "@GetMapping(\"/orders/{id}\")\nOrder get(@PathVariable(\"orderId\") long id) { return orders.get(id); }",
+            "@GetMapping(\"/orders/{id}\")\nOrder get(@PathVariable(\"id\") long id) { return orders.get(id); }");
     /** エラー応答の形式を統一するため、例外ハンドラーの場所と宣言上の戻り値を確認する。 */
     static final Rule ERRORS = rule("problem-detail", "共通のAdviceでProblemDetailによるエラー応答を組み立てる",
             "例外処理をRestControllerAdviceに集約し、ProblemDetailまたはErrorResponseを使ってください。",
@@ -147,8 +152,8 @@ public final class SpringRules {
             """);
 
     private static final List<Rule> RULES = List.of(INJECTION, LOCATOR, QUALIFIER, PROPERTIES, TRANSACTION, PROXY,
-            METHODS, DTO, SQL, VALIDATION, BODY_CONSTRAINTS, PATH, ERRORS, CIRCULAR);
-    private static final Set<Rule> HTTP_RULES = Set.of(METHODS, DTO, VALIDATION, BODY_CONSTRAINTS, PATH);
+            METHODS, DTO, SQL, VALIDATION, BODY_CONSTRAINTS, PATH, PATH_VARIABLE, ERRORS, CIRCULAR);
+    private static final Set<Rule> HTTP_RULES = Set.of(METHODS, DTO, VALIDATION, BODY_CONSTRAINTS, PATH, PATH_VARIABLE);
     static final Key<List<String>> REST_DTOS = Key.list("spring.restDtoPackages");
     static final Key<Pattern> PATH_PATTERN = new Key<>("spring.pathPattern", Pattern::compile);
     static final Key<Pattern> VARIABLE_PATTERN = new Key<>("spring.pathVariablePattern", Pattern::compile);

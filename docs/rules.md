@@ -52,6 +52,7 @@
 | [`spring.problem-detail`](#springproblem-detail) | `spring` | 共通のAdviceでProblemDetailによるエラー応答を組み立てる | `disabledRules` | 可 |
 | [`spring.proxy-boundary`](#springproxy-boundary) | `spring` | TransactionalとAsyncのプロキシを経由する | `disabledRules` | 可 |
 | [`spring.request-body-constraints`](#springrequest-body-constraints) | `spring` | RequestBodyのオブジェクトにBean Validation制約を定義する | `disabledRules` | 可 |
+| [`spring.required-path-variable`](#springrequired-path-variable) | `spring` | 必須のPathVariableを単一の固定Mappingに含める | `disabledRules` | 可 |
 | [`spring.rest-domain-contract`](#springrest-domain-contract) | `spring` | RESTのリクエストボディ・レスポンスに専用DTOを作らない | `disabledRules` | 可 |
 | [`spring.rest-input`](#springrest-input) | `spring` | RESTボディのBean Validationと選択したパス変数の形式を使う | `disabledRules` | 可 |
 | [`spring.rest-path`](#springrest-path) | `spring` | APIパスを設定した命名形式にする | `disabledRules` | 可 |
@@ -1252,6 +1253,32 @@ record Order(String name) {}
 
 ```java
 record Order(@NotBlank String name) {}
+```
+
+- 規約セット `spring`
+- 検証ツール javac / Spring
+- 規約版 1
+- 規約単位の選択 `disabledRules`
+- 例外申請 可
+
+## spring.required-path-variable
+
+必須のPathVariableを単一の固定Mappingに含める。
+
+クラスとメソッドを合わせたパスに変数を宣言するか、PathVariableの名前を合わせてください。
+
+**検出例**
+
+```java
+@GetMapping("/orders/{id}")
+Order get(@PathVariable("orderId") long id) { return orders.get(id); }
+```
+
+**準拠例**
+
+```java
+@GetMapping("/orders/{id}")
+Order get(@PathVariable("id") long id) { return orders.get(id); }
 ```
 
 - 規約セット `spring`

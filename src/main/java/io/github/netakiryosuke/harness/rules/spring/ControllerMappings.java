@@ -17,6 +17,7 @@ final class ControllerMappings {
             WEB + "PutMapping", "put", WEB + "PatchMapping", "patch", WEB + "DeleteMapping", "delete");
     private static final Set<String> REQUEST_MAPPING = Set.of(WEB + "RequestMapping");
     private static final Pattern REPEATED_SLASHES = Pattern.compile("/{2,}");
+    private static final Pattern SIMPLE_VARIABLE = Pattern.compile("\\{\\*?([\\p{L}\\p{N}_$.-]+)}");
 
     private final JavaAnalysis.Unit unit;
     private final TypeElement owner;
@@ -80,6 +81,25 @@ final class ControllerMappings {
         }
         List<String> suffixes = declaredPaths(handler.mappings());
         return prefixes.stream().flatMap(prefix -> suffixes.stream().map(suffix -> join(prefix, suffix)));
+    }
+
+    /** 正規表現の入れ子や外部設定を含むMappingは、変数の不在を断定できない。 */
+    Optional<Set<String>> fixedPathVariables(Handler handler) {
+        List<String> candidates = paths(handler).limit(2).toList();
+        if (candidates.size() != 1) {
+            return Optional.empty();
+        }
+        String path = candidates.getFirst();
+        if (path.contains("${") || path.contains("#{")) {
+            return Optional.empty();
+        }
+        String remaining = SIMPLE_VARIABLE.matcher(path).replaceAll("");
+        if (remaining.contains("{") || remaining.contains("}")) {
+            return Optional.empty();
+        }
+        Set<String> variables = new HashSet<>();
+        SIMPLE_VARIABLE.matcher(path).results().forEach(match -> variables.add(match.group(1)));
+        return Optional.of(variables);
     }
 
     private static String join(String prefix, String suffix) {

@@ -13,6 +13,58 @@ import java.util.Set;
 
 class HttpHandlerCheckTest extends RuleSetTestSupport {
     @Test
+    void matchesRequiredVariablesAgainstBothPathLevelsAndInheritedDeclarations() throws Exception {
+        CheckResult result = pathVariables("""
+                @RequestMapping("/stores/{store}") interface Orders {
+                    @GetMapping("/orders/{id}") void get(@PathVariable("store") long a,
+                        @PathVariable(name = "id") long b, @PathVariable("missing") long c);
+                }
+                @RestController class Api implements Orders {
+                    public void get(long a, long b, long c) {}
+                    @GetMapping("/orders/{id}") void byId(@PathVariable long id, @PathVariable String other) {}
+                    @GetMapping("/files/{*path}") void files(@PathVariable String path) {}
+                }
+                """);
+        Assertions.assertEquals(Status.FAIL, result.status(), result.toString());
+        Assertions.assertEquals(2, result.findings().size(), result.toString());
+        Assertions.assertTrue(result.findings().getFirst().message().endsWith("missing"));
+        Assertions.assertTrue(result.findings().getLast().message().endsWith("other"));
+        Assertions.assertTrue(result.findings().stream().allMatch(f -> f.line() > 0 && f.fingerprint() != null));
+    }
+
+    @Test
+    void skipsFlexibleMappingsAndOptionalOrAllVariableArguments() throws Exception {
+        CheckResult result = pathVariables("""
+                @RestController class Api {
+                    @GetMapping("/orders") void get(@PathVariable Map<String, String> all,
+                        @PathVariable(required = false) String maybe, @PathVariable("id") Optional<Long> id) {}
+                    @GetMapping({"/first", "/second"}) void choices(@PathVariable String name) {}
+                    @GetMapping("/${path}") void dynamic(@PathVariable String name) {}
+                    @GetMapping("/{id:[0-9]{2}}") void regex(@PathVariable String name) {}
+                }
+                """);
+        Assertions.assertEquals(Status.PASS, result.status(), result.toString());
+    }
+
+    private CheckResult pathVariables(String controller) throws Exception {
+        List<Path> sources = List.of(
+                annotation("org.springframework.web.bind.annotation.RestController", ""),
+                annotation("org.springframework.web.bind.annotation.GetMapping", "String[] value() default {};"),
+                annotation("org.springframework.web.bind.annotation.RequestMapping", "String[] value() default {};"),
+                annotation("org.springframework.web.bind.annotation.PathVariable", """
+                        String value() default "";
+                        String name() default "";
+                        boolean required() default true;
+                        """),
+                file("example/Api.java", """
+                        package example;
+                        import java.util.*;
+                        import org.springframework.web.bind.annotation.*;
+                        """ + controller));
+        return run(SpringRules.SET, sources, Map.of()).get("spring.required-path-variable");
+    }
+
+    @Test
     void resolvesTheSameInheritedMethodInEachControllersTypeAndPath() throws Exception {
         List<Path> sources = List.of(
                 annotation("org.springframework.web.bind.annotation.RestController", ""),
