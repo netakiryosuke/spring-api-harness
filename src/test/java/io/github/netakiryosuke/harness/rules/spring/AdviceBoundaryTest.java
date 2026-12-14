@@ -12,6 +12,36 @@ import java.util.Map;
 
 class AdviceBoundaryTest extends RuleSetTestSupport {
     @Test
+    void proxyableOnlyExposesSelectedInterfacesAndAsyncDoesNotStartATransaction() throws Exception {
+        List<Path> sources = List.of(
+                annotation("org.springframework.stereotype.Component", ""),
+                annotation("org.springframework.scheduling.annotation.Async", ""),
+                annotation("org.springframework.context.annotation.Proxyable", "Class<?>[] interfaces() default {};"),
+                file("example/domain/repository/Repo.java", "package example.domain.repository; public interface Repo { void save(); }"),
+                file("example/application/Writer.java", """
+                        package example.application;
+                        import org.springframework.stereotype.Component;
+                        import org.springframework.scheduling.annotation.Async;
+                        import org.springframework.context.annotation.Proxyable;
+                        interface Exposed { void update(); }
+                        interface Hidden { void reset(); }
+                        @Component @Proxyable(interfaces = Exposed.class)
+                        final class Writer implements Exposed, Hidden {
+                            example.domain.repository.Repo repo;
+                            @Async public void update() { repo.save(); }
+                            @Async public void reset() {}
+                        }
+                        """));
+        Map<String, CheckResult> results = run(SpringRules.SET, sources, Map.of("spring.proxyTargetClass", "true"));
+        CheckResult proxy = results.get("spring.proxy-boundary");
+        Assertions.assertEquals(1, proxy.findings().size(), proxy.toString());
+        Assertions.assertTrue(proxy.findings().getFirst().target().contains("reset()"), proxy.toString());
+        CheckResult transaction = results.get("spring.transaction-boundary");
+        Assertions.assertEquals(1, transaction.findings().size(), transaction.toString());
+        Assertions.assertTrue(transaction.findings().getFirst().target().contains("update()"), transaction.toString());
+    }
+
+    @Test
     void springDistinguishesPublicUseCasesFromPrivateHelpersAndExternalPorts() throws Exception {
         List<Path> sources = List.of(
                 annotation("org.springframework.stereotype.Component", ""),

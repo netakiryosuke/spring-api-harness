@@ -2,13 +2,11 @@ package io.github.netakiryosuke.harness.rules.spring;
 
 import com.sun.source.tree.*;
 import com.sun.source.util.TreePath;
-import com.sun.source.util.TreePathScanner;
 import io.github.netakiryosuke.harness.rules.CheckResult;
 import io.github.netakiryosuke.harness.rules.Rule;
 import io.github.netakiryosuke.harness.rules.RuleExample;
 import io.github.netakiryosuke.harness.rules.RuleSettings.Key;
 import io.github.netakiryosuke.harness.rules.StaticRuleSet;
-import io.github.netakiryosuke.harness.rules.ddd.DomainSettings;
 import io.github.netakiryosuke.harness.rules.java.JavaAnalysis;
 import io.github.netakiryosuke.harness.rules.java.SourceScanner;
 
@@ -19,7 +17,6 @@ import javax.lang.model.type.TypeMirror;
 import javax.lang.model.util.ElementFilter;
 import java.io.IOException;
 import java.util.*;
-import java.util.function.Predicate;
 import java.util.regex.Pattern;
 
 /** Springアプリの注入、トランザクション、REST境界で共有する型ベースの規約。 */
@@ -167,16 +164,11 @@ public final class SpringRules {
     private static final Set<String> INJECT = Set.of(AUTOWIRED.iterator().next(), "jakarta.inject.Inject", "javax.inject.Inject",
             "jakarta.annotation.Resource", "javax.annotation.Resource");
     private static final Set<String> QUALIFIED = Set.of("org.springframework.beans.factory.annotation.Qualifier");
-    private static final Set<String> COMPONENT = Set.of("org.springframework.stereotype.Component", "jakarta.inject.Named");
+    static final Set<String> COMPONENT = Set.of("org.springframework.stereotype.Component", "jakarta.inject.Named");
     private static final Set<String> CONFIGURATION = Set.of("org.springframework.context.annotation.Configuration",
             "org.springframework.boot.autoconfigure.AutoConfiguration");
     private static final Set<String> VALUE = Set.of("org.springframework.beans.factory.annotation.Value");
     private static final Set<String> CONFIG_PROPERTIES = Set.of("org.springframework.boot.context.properties.ConfigurationProperties");
-    private static final Set<String> TRANSACTIONAL = Set.of("org.springframework.transaction.annotation.Transactional",
-            "jakarta.transaction.Transactional", "javax.transaction.Transactional");
-    private static final Set<String> PROXIED = Set.of("org.springframework.transaction.annotation.Transactional",
-            "jakarta.transaction.Transactional", "javax.transaction.Transactional", "org.springframework.scheduling.annotation.Async");
-    private static final String PROXYABLE = "org.springframework.context.annotation.Proxyable";
     private static final Set<String> CONTROLLER = Set.of("org.springframework.stereotype.Controller",
             "org.springframework.web.bind.annotation.RestController");
     private static final Set<String> REST = Set.of("org.springframework.web.bind.annotation.RestController",
@@ -189,9 +181,9 @@ public final class SpringRules {
     private static final String REQUEST_MAPPING = WEB + "RequestMapping";
     private static final Set<String> COMPOSED_MAPPINGS = Set.of(WEB + "GetMapping", WEB + "PostMapping",
             WEB + "PutMapping", WEB + "PatchMapping", WEB + "DeleteMapping");
-    private static final Set<String> JDBC_APIS = Set.of("org.springframework.jdbc.core.JdbcOperations",
+    static final Set<String> JDBC_APIS = Set.of("org.springframework.jdbc.core.JdbcOperations",
             "org.springframework.jdbc.core.namedparam.NamedParameterJdbcOperations", "org.springframework.jdbc.core.simple.JdbcClient");
-    private static final Set<String> ENTITY_MANAGER = Set.of("jakarta.persistence.EntityManager", "javax.persistence.EntityManager");
+    static final Set<String> ENTITY_MANAGER = Set.of("jakarta.persistence.EntityManager", "javax.persistence.EntityManager");
     private static final Set<String> BODY_VALIDATION = Set.of("jakarta.validation.Valid", "javax.validation.Valid",
             "org.springframework.validation.annotation.Validated");
 
@@ -203,13 +195,13 @@ public final class SpringRules {
     private static List<CheckResult> evaluate(StaticRuleSet.Inputs inputs, List<Rule> enabled) {
         List<CheckResult> results = new ArrayList<>();
         SpringConfiguration.ProxyMode proxyMode = configuredProxyMode(inputs, enabled, results);
-        Map<Rule, JavaAnalysis.Check> checks = new HashMap<>();
-        for (Rule rule : enabled) {
-            checks.put(rule, (unit, findings) -> new Inspector(unit, rule, findings, proxyMode).scan(unit.tree(), null));
-        }
         List<Rule> sourceRules = enabled.stream().filter(rule -> !rule.equals(CIRCULAR)
                 && (!rule.equals(PATH) || inputs.settings().contains(PATH_PATTERN))
                 && results.stream().noneMatch(result -> result.rule().equals(rule))).toList();
+        Map<Rule, JavaAnalysis.Check> checks = new HashMap<>();
+        for (Rule rule : sourceRules) {
+            checks.put(rule, sourceCheck(rule, proxyMode));
+        }
         results.addAll(JavaAnalysis.evaluate(inputs, sourceRules, false, checks));
         if (enabled.contains(PATH) && !inputs.settings().contains(PATH_PATTERN)) {
             results.add(CheckResult.skipped(PATH, "spring.pathPatternが未設定"));
@@ -218,6 +210,20 @@ public final class SpringRules {
             results.add(SpringConfiguration.circularReferences(inputs, CIRCULAR));
         }
         return results;
+    }
+
+    private static JavaAnalysis.Check sourceCheck(Rule rule, SpringConfiguration.ProxyMode proxyMode) {
+        if (rule.equals(PROXY)) {
+            return (unit, findings) -> {
+                if (!unit.inputs().settings().getOrDefault(ASPECTJ, false)) {
+                    new ProxyBoundaryCheck(unit, findings, proxyMode).scan(unit.tree(), null);
+                }
+            };
+        }
+        if (rule.equals(TRANSACTION)) {
+            return (unit, findings) -> new TransactionBoundaryCheck(unit, findings).scan(unit.tree(), null);
+        }
+        return (unit, findings) -> new Inspector(unit, rule, findings).scan(unit.tree(), null);
     }
 
     private static SpringConfiguration.ProxyMode configuredProxyMode(StaticRuleSet.Inputs inputs, List<Rule> enabled,
@@ -233,12 +239,8 @@ public final class SpringRules {
     }
 
     private static final class Inspector extends SourceScanner {
-        private final SpringConfiguration.ProxyMode configuredProxyMode;
-
-        Inspector(JavaAnalysis.Unit unit, Rule rule, List<CheckResult.Finding> findings,
-                  SpringConfiguration.ProxyMode configuredProxyMode) {
+        Inspector(JavaAnalysis.Unit unit, Rule rule, List<CheckResult.Finding> findings) {
             super(unit, rule, findings);
-            this.configuredProxyMode = configuredProxyMode;
         }
 
         @Override
@@ -246,14 +248,6 @@ public final class SpringRules {
             if (currentElement() instanceof TypeElement type) {
                 if (rule.equals(PROPERTIES)) {
                     checkProperties(node, type);
-                }
-                if (rule.equals(PROXY) && proxyMode() && type.getModifiers().contains(Modifier.FINAL)
-                        && annotated(type, COMPONENT)) {
-                    ElementFilter.methodsIn(unit.elements().getAllMembers(type)).stream()
-                            .filter(method -> !method.getEnclosingElement().equals(type)
-                                    && !method.getModifiers().contains(Modifier.ABSTRACT)
-                                    && !name(method.getEnclosingElement()).equals("java.lang.Object"))
-                            .forEach(method -> checkFinalBoundary(node, method, type));
                 }
                 if (httpRule() && annotated(type, CONTROLLER)) {
                     ElementFilter.methodsIn(unit.elements().getAllMembers(type)).stream()
@@ -313,20 +307,6 @@ public final class SpringRules {
                     .anyMatch(a -> QUALIFIED.contains(annotationName(a))) && !annotated(method, Set.of("org.springframework.context.annotation.Bean"))) {
                 report(node, "注入箇所にQualifierを直接記述しています");
             }
-            if (rule.equals(PROXY) && proxyMode()) {
-                if (annotated(method, PROXIED)
-                        && (method.getModifiers().contains(Modifier.PRIVATE) || method.getModifiers().contains(Modifier.STATIC))) {
-                    report(node, "privateまたはstaticのメソッドではSpringのプロキシを経由できません");
-                } else {
-                    checkFinalBoundary(node, method, (TypeElement) owner);
-                }
-            }
-            if (rule.equals(TRANSACTION) && method.getKind() == ElementKind.METHOD && annotated(owner, COMPONENT)
-                    && inLayer(owner, "application") && eligibleBoundary(method)
-                    && !annotatedMethod(method, TRANSACTIONAL) && !annotatedOwner(owner, TRANSACTIONAL)
-                    && writesIn(method, new HashSet<>())) {
-                report(node, "DBへの書き込みを行うユースケースにTransactionalがありません");
-            }
             if (rule.equals(ERRORS) && annotated(method, EXCEPTION_HANDLER)) {
                 checkErrorHandler(node, method, owner);
             }
@@ -334,89 +314,6 @@ public final class SpringRules {
                 checkHttp(node, method, (TypeElement) owner);
             }
             return super.visitMethod(node, unused);
-        }
-
-        private boolean annotatedOwner(Element owner, Set<String> names) {
-            return annotated(unit.elements().getAllAnnotationMirrors(owner), names);
-        }
-
-        private boolean annotatedMethod(ExecutableElement method, Set<String> names) {
-            return annotatedMethod(method, (TypeElement) method.getEnclosingElement(), names);
-        }
-
-        private boolean annotatedMethod(ExecutableElement method, TypeElement owner, Set<String> names) {
-            return annotated(method, names) || overridesMatching(method, owner, owner,
-                    candidate -> annotated(candidate, names), new HashSet<>());
-        }
-
-        private void checkFinalBoundary(Tree site, ExecutableElement method, TypeElement bean) {
-            boolean finalClass = bean.getModifiers().contains(Modifier.FINAL);
-            if (!eligibleBoundary(method) || !(finalClass || method.getModifiers().contains(Modifier.FINAL))) {
-                return;
-            }
-            // 継承したメソッドの型注釈は宣言元を、プロキシ方式と公開インターフェースは実際のBeanを参照する。
-            if ((annotatedMethod(method, bean, PROXIED) || annotatedOwner(method.getEnclosingElement(), PROXIED))
-                    && !canProxyFinal(method, bean)) {
-                String message = finalClass
-                        ? "finalクラスのサブクラスを作成できません。クラスプロキシを使う場合はfinalを外してください"
-                        : "finalメソッドにSpringのAdviceを適用できません。クラスプロキシを使う場合はfinalを外してください";
-                report(site, site instanceof ClassTree ? method.getEnclosingElement() + "#" + method + ": " + message : message);
-            }
-        }
-
-        private boolean canProxyFinal(ExecutableElement method, TypeElement owner) {
-            if (!method.getModifiers().contains(Modifier.PUBLIC)) {
-                return false;
-            }
-            SpringConfiguration.ProxyMode mode = configuredProxyMode;
-            for (AnnotationMirror annotation : owner.getAnnotationMirrors()) {
-                if (!annotationName(annotation).equals(PROXYABLE)) {
-                    continue;
-                }
-                List<Object> values = annotationValues(annotation, "value");
-                if (values.stream().anyMatch(value -> value instanceof VariableElement constant
-                        && constant.getSimpleName().contentEquals("TARGET_CLASS"))) {
-                    return false;
-                }
-                List<Object> interfaces = annotationValues(annotation, "interfaces");
-                if (!interfaces.isEmpty()) {
-                    return interfaces.stream().anyMatch(value -> value instanceof DeclaredType type
-                            && type.asElement() instanceof TypeElement exposed
-                            && interfaceExposes(method, owner, exposed));
-                }
-                if (values.stream().anyMatch(value -> value instanceof VariableElement constant
-                        && constant.getSimpleName().contentEquals("INTERFACES"))) {
-                    mode = SpringConfiguration.ProxyMode.INTERFACE;
-                }
-            }
-            boolean classProxy = mode == SpringConfiguration.ProxyMode.CLASS
-                    || mode == SpringConfiguration.ProxyMode.DEFAULT
-                    && unit.elements().getTypeElement("org.springframework.boot.SpringApplication") != null;
-            return !classProxy && interfaceExposes(method, owner, owner);
-        }
-
-        private boolean interfaceExposes(ExecutableElement method, TypeElement owner, TypeElement type) {
-            return overridesMatching(method, owner, type, candidate -> candidate.getEnclosingElement().getKind().isInterface(),
-                    new HashSet<>());
-        }
-
-        private boolean overridesMatching(ExecutableElement method, TypeElement owner, TypeElement type,
-                                          Predicate<ExecutableElement> matches, Set<TypeElement> visited) {
-            if (!visited.add(type)) {
-                return false;
-            }
-            if (ElementFilter.methodsIn(type.getEnclosedElements()).stream()
-                    .anyMatch(candidate -> matches.test(candidate)
-                            && (method.equals(candidate) || unit.elements().overrides(method, candidate, owner)))) {
-                return true;
-            }
-            for (TypeMirror parent : unit.types().directSupertypes(type.asType())) {
-                if (unit.types().asElement(parent) instanceof TypeElement ancestor
-                        && overridesMatching(method, owner, ancestor, matches, visited)) {
-                    return true;
-                }
-            }
-            return false;
         }
 
         private void checkErrorHandler(MethodTree node, ExecutableElement method, Element owner) {
@@ -547,7 +444,7 @@ public final class SpringRules {
             for (AnnotationMirror annotation : parameter.getAnnotationMirrors()) {
                 if (annotationName(annotation).equals(WEB + "PathVariable")) {
                     for (String key : List.of("name", "value")) {
-                        for (Object value : annotationValues(annotation, key)) {
+                        for (Object value : SpringAnnotations.explicitValues(annotation, key)) {
                             if (value instanceof String name && !name.isBlank()) {
                                 return name;
                             }
@@ -595,7 +492,7 @@ public final class SpringRules {
             }
             Element element = declared.asElement();
             String pkg = unit.elements().getPackageOf(element).getQualifiedName().toString();
-            return inLayer(element, "presentation")
+            return inLayer(unit, element, "presentation")
                     || matchesPackage(pkg, unit.inputs().settings().getOrDefault(REST_DTOS, List.of()))
                     || declared.getTypeArguments().stream().anyMatch(this::dedicatedDto);
         }
@@ -632,115 +529,10 @@ public final class SpringRules {
                     && subtype(this.type(select.getExpression()), "org.springframework.core.env.Environment")) {
                 report(node, "業務コードでEnvironmentから設定を直接取得しています");
             }
-            if (rule.equals(PROXY) && proxyMode() && eligibleBoundary(method) && selfCall(node, owner, method)
-                    && (annotatedMethod(method, PROXIED) || annotatedOwner(method.getEnclosingElement(), PROXIED))) {
-                report(node, "同一Beanの自己呼び出しはSpringのプロキシを通りません");
-            }
             if (rule.equals(SQL) && annotated(owner, CONTROLLER) && (JDBC_APIS.stream().anyMatch(api -> subtype(type, api))
                     || ENTITY_MANAGER.stream().anyMatch(api -> subtype(type, api)))) {
                 report(node, "ControllerがSQLの実行APIを直接呼び出しています");
             }
-        }
-
-        private static boolean eligibleBoundary(ExecutableElement method) {
-            return method.getKind() == ElementKind.METHOD && !method.getModifiers().contains(Modifier.PRIVATE)
-                    && !method.getModifiers().contains(Modifier.STATIC);
-        }
-
-        private boolean selfCall(MethodInvocationTree node, Element owner, ExecutableElement target) {
-            return sameReceiverType(owner, target) && (node.getMethodSelect() instanceof IdentifierTree
-                    || node.getMethodSelect() instanceof MemberSelectTree select
-                    && thisOrSuper(select.getExpression()));
-        }
-
-        private boolean sameReceiverType(Element owner, ExecutableElement target) {
-            return owner != null && unit.types().isSubtype(unit.types().erasure(owner.asType()),
-                    unit.types().erasure(target.getEnclosingElement().asType()));
-        }
-
-        private static boolean thisOrSuper(ExpressionTree expression) {
-            return expression instanceof IdentifierTree receiver
-                    && (receiver.getName().contentEquals("this") || receiver.getName().contentEquals("super"));
-        }
-
-        private boolean writesIn(ExecutableElement method, Set<ExecutableElement> visited) {
-            TreePath path = unit.trees().getPath(method);
-            return path != null && visited.add(method) && writesIn(path, method.getEnclosingElement(), visited);
-        }
-
-        private boolean writesIn(TreePath path, Element owner, Set<ExecutableElement> visited) {
-            boolean[] result = {false};
-            new TreePathScanner<Void, Void>() {
-                @Override
-                public Void visitMethodInvocation(MethodInvocationTree call, Void unused) {
-                    if (!result[0] && unit.trees().getElement(getCurrentPath()) instanceof ExecutableElement target) {
-                        result[0] = writes(target, target.getSimpleName().toString())
-                                || selfCall(call, owner, target) && writesIn(target, visited)
-                                || synchronousForEach(target) && callbackWrites(new TreePath(getCurrentPath(),
-                                        call.getArguments().getFirst()), owner, visited);
-                    }
-                    return result[0] ? null : super.visitMethodInvocation(call, unused);
-                }
-
-                @Override
-                public Void visitClass(ClassTree nested, Void unused) {
-                    return null;
-                }
-
-                @Override
-                public Void visitLambdaExpression(LambdaExpressionTree lambda, Void unused) {
-                    return null;
-                }
-            }.scan(path, null);
-            return result[0];
-        }
-
-        private boolean synchronousForEach(ExecutableElement method) {
-            if (!method.getSimpleName().contentEquals("forEach") || method.getParameters().size() != 1) {
-                return false;
-            }
-            TypeMirror receiver = method.getEnclosingElement().asType();
-            String callbackType = unit.types().erasure(method.getParameters().getFirst().asType()).toString();
-            return callbackType.equals("java.util.function.Consumer") && subtype(receiver, "java.lang.Iterable")
-                    || callbackType.equals("java.util.function.BiConsumer") && subtype(receiver, "java.util.Map");
-        }
-
-        private boolean callbackWrites(TreePath path, Element owner, Set<ExecutableElement> visited) {
-            while (path.getLeaf() instanceof ParenthesizedTree parentheses) {
-                path = new TreePath(path, parentheses.getExpression());
-            }
-            if (path.getLeaf() instanceof LambdaExpressionTree lambda) {
-                return writesIn(new TreePath(path, lambda.getBody()), owner, visited);
-            }
-            return path.getLeaf() instanceof MemberReferenceTree reference
-                    && unit.trees().getElement(path) instanceof ExecutableElement target
-                    && (writes(target, target.getSimpleName().toString())
-                    || thisOrSuper(reference.getQualifierExpression()) && sameReceiverType(owner, target) && writesIn(target, visited));
-        }
-
-        private boolean writes(ExecutableElement method, String methodName) {
-            Element owner = method.getEnclosingElement();
-            TypeMirror type = owner.asType();
-            String pkg = unit.elements().getPackageOf(owner).getQualifiedName().toString();
-            String base = unit.inputs().basePackage();
-            List<String> repo = DomainSettings.repositories(unit.inputs().settings(), base);
-            boolean repository = subtype(type, "org.springframework.data.repository.CrudRepository") || matchesPackage(pkg, repo);
-            return annotated(method, Set.of("org.springframework.data.jpa.repository.Modifying"))
-                    || repository && (methodName.startsWith("save") || methodName.startsWith("delete"))
-                    || JDBC_APIS.stream().anyMatch(api -> subtype(type, api))
-                    && Set.of("update", "batchUpdate").contains(methodName)
-                    || name(owner).equals("org.springframework.jdbc.core.simple.JdbcClient.StatementSpec") && methodName.equals("update")
-                    || ENTITY_MANAGER.stream().anyMatch(api -> subtype(type, api))
-                    && Set.of("persist", "merge", "remove").contains(methodName);
-        }
-
-        private boolean inLayer(Element element, String layer) {
-            if (element == null) {
-                return false;
-            }
-            String pkg = unit.elements().getPackageOf(element).getQualifiedName().toString();
-            String base = unit.inputs().basePackage();
-            return base == null ? List.of(pkg.split("\\.")).contains(layer) : matchesPackage(pkg, base + "." + layer);
         }
 
         private boolean inBusinessCode() {
@@ -750,18 +542,23 @@ public final class SpringRules {
                 for (TreePath path = getCurrentPath(); path != null; path = path.getParentPath()) {
                     if (path.getLeaf() instanceof ClassTree) {
                         Element type = unit.trees().getElement(path);
-                        return type != null && !annotated(type, CONFIGURATION) && !inLayer(type, "config");
+                        return type != null && !annotated(type, CONFIGURATION) && !inLayer(unit, type, "config");
                     }
                 }
             }
             return method != null && !annotated(method.getEnclosingElement(), CONFIGURATION)
-                    && !inLayer(method.getEnclosingElement(), "config")
+                    && !inLayer(unit, method.getEnclosingElement(), "config")
                     && !annotated(method, Set.of("org.springframework.context.annotation.Bean"));
         }
+    }
 
-        private boolean proxyMode() {
-            return !unit.inputs().settings().getOrDefault(ASPECTJ, false);
+    static boolean inLayer(JavaAnalysis.Unit unit, Element element, String layer) {
+        if (element == null) {
+            return false;
         }
+        String pkg = unit.elements().getPackageOf(element).getQualifiedName().toString();
+        String base = unit.inputs().basePackage();
+        return base == null ? List.of(pkg.split("\\.")).contains(layer) : matchesPackage(pkg, base + "." + layer);
     }
 
     static boolean matchesPackage(String pkg, String choices) {
@@ -769,7 +566,7 @@ public final class SpringRules {
                 .anyMatch(choice -> pkg.equals(choice) || pkg.startsWith(choice + "."));
     }
 
-    private static boolean matchesPackage(String pkg, List<String> choices) {
+    static boolean matchesPackage(String pkg, List<String> choices) {
         return choices.stream().anyMatch(choice -> pkg.equals(choice) || pkg.startsWith(choice + "."));
     }
 
@@ -781,22 +578,6 @@ public final class SpringRules {
             }
         }
         return values.isEmpty() ? List.of("") : List.copyOf(values);
-    }
-
-    private static List<Object> annotationValues(AnnotationMirror annotation, String key) {
-        List<Object> result = new ArrayList<>();
-        annotation.getElementValues().forEach((method, annotationValue) -> {
-            if (method.getSimpleName().contentEquals(key)) {
-                if (annotationValue.getValue() instanceof List<?> values) {
-                    for (Object value : values) {
-                        result.add(((AnnotationValue) value).getValue());
-                    }
-                } else {
-                    result.add(annotationValue.getValue());
-                }
-            }
-        });
-        return result;
     }
 
     private SpringRules() {}

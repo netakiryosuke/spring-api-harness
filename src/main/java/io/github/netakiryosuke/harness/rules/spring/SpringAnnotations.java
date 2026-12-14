@@ -25,14 +25,24 @@ public final class SpringAnnotations {
 
     public record Resolved(String name, Map<String, AnnotationValue> values) {
         public List<Object> values(String attribute) {
-            AnnotationValue value = values.get(attribute);
-            if (value == null) {
-                return List.of();
-            }
-            return value.getValue() instanceof List<?> items
-                    ? items.stream().map(item -> ((AnnotationValue) item).getValue()).toList()
-                    : List.of(value.getValue());
+            return unpack(values.get(attribute));
         }
+    }
+
+    /** ProxyableとPathVariableでは、省略した属性を明示的に指定した値と区別する。 */
+    static List<Object> explicitValues(AnnotationMirror annotation, String attribute) {
+        return annotation.getElementValues().entrySet().stream()
+                .filter(entry -> entry.getKey().getSimpleName().contentEquals(attribute))
+                .findFirst().map(entry -> unpack(entry.getValue())).orElse(List.of());
+    }
+
+    private static List<Object> unpack(AnnotationValue value) {
+        if (value == null) {
+            return List.of();
+        }
+        return value.getValue() instanceof List<?> items
+                ? items.stream().map(item -> ((AnnotationValue) item).getValue()).toList()
+                : List.of(value.getValue());
     }
 
     private record Attribute(String annotation, String name) {}
