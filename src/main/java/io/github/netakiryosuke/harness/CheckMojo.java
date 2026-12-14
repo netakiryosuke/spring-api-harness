@@ -4,7 +4,6 @@ import io.github.netakiryosuke.harness.rules.CheckResult;
 import io.github.netakiryosuke.harness.rules.RuleCatalog;
 import io.github.netakiryosuke.harness.rules.StaticRuleSet;
 import io.github.netakiryosuke.harness.rules.java.JavaAnalysis;
-import org.apache.maven.artifact.DependencyResolutionRequiredException;
 import org.apache.maven.execution.MavenSession;
 import org.apache.maven.plugin.MavenPluginManager;
 import org.apache.maven.plugin.MojoExecutionException;
@@ -17,16 +16,11 @@ import org.apache.maven.project.MavenProject;
 
 import javax.inject.Inject;
 import java.io.IOException;
-import java.nio.charset.Charset;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.TreeSet;
 import java.util.stream.Collectors;
-import java.util.stream.Stream;
 
 /** 選択した規約セットをJavaソースとコンパイル出力に対して実行する。 */
 @Mojo(name = "check", defaultPhase = LifecyclePhase.VERIFY, requiresDependencyResolution = ResolutionScope.TEST,
@@ -58,12 +52,13 @@ public final class CheckMojo extends RuleMojo {
 
     @Override
     public void execute() throws MojoExecutionException, MojoFailureException {
-        Path base = project.getBasedir().toPath().toAbsolutePath().normalize();
-        Path build = base.resolve(project.getBuild().getDirectory()).normalize();
+        MavenJavaSources projectSources = new MavenJavaSources(project, session, plugins, encoding);
+        Path base = projectSources.base();
+        Path build = projectSources.build();
         Map<String, String> inputs = Map.of("module", project.getArtifactId(), "javaVersion", System.getProperty("java.version"));
         List<CheckResult> results;
         try {
-            results = check(base, build);
+            results = check(projectSources);
         } catch (Exception e) {
             results = RuleCatalog.staticSets().stream().flatMap(set -> set.rules().stream())
                     .map(rule -> CheckResult.error(rule, e.toString())).toList();
@@ -71,7 +66,7 @@ public final class CheckMojo extends RuleMojo {
         finishModule(base, build, "results", results, inputs);
     }
 
-    private List<CheckResult> check(Path base, Path build) throws IOException {
+    private List<CheckResult> check(MavenJavaSources projectSources) throws IOException {
         List<StaticRuleSet> configured = RuleCatalog.staticSets();
         Set<String> selected = ruleSets == null ? Set.of("java") : Set.copyOf(ruleSets);
         Set<String> known = configured.stream().map(StaticRuleSet::name).collect(Collectors.toSet());
@@ -87,46 +82,14 @@ public final class CheckMojo extends RuleMojo {
         }
         boolean enabled = configured.stream().filter(set -> selected.contains(set.name())).flatMap(set -> set.rules().stream())
                 .anyMatch(rule -> !disabled.contains(rule.id()));
-        List<Path> roots = enabled ? roots(base, build, project.getCompileSourceRoots()) : List.of();
-        List<Path> sources = enabled ? sources(roots) : List.of();
+        List<Path> roots = enabled ? projectSources.mainRoots() : List.of();
+        List<Path> sources = MavenJavaSources.files(roots);
         try (JavaAnalysis analysis = new JavaAnalysis()) {
-            StaticRuleSet.Inputs inputs = new StaticRuleSet.Inputs(base,
-                    base.resolve(project.getBuild().getOutputDirectory()).normalize(), roots, sources, basePackage,
-                    () -> javaInput(base, build, sources), Map.copyOf(settings), analysis);
+            StaticRuleSet.Inputs inputs = new StaticRuleSet.Inputs(projectSources.base(), projectSources.output(), roots, sources,
+                    basePackage, () -> projectSources.withTests(sources), Map.copyOf(settings), analysis);
             return configured.stream().flatMap(set -> selected.contains(set.name())
                     ? set.evaluate(inputs, disabled).stream()
                     : set.rules().stream().map(rule -> CheckResult.skipped(rule, set.name() + "規約セット未選択"))).toList();
         }
-    }
-
-    private StaticRuleSet.JavaInput javaInput(Path base, Path build, List<Path> main)
-            throws IOException, DependencyResolutionRequiredException {
-        Set<Path> mainFiles = Set.copyOf(main);
-        List<Path> test = sources(roots(base, build, project.getTestCompileSourceRoots())).stream()
-                .filter(file -> !mainFiles.contains(file)).toList();
-        Charset charset = encoding == null ? StandardCharsets.UTF_8 : Charset.forName(encoding);
-        return new StaticRuleSet.JavaInput(charset, List.of(
-                new StaticRuleSet.SourceSet(main, JavaLanguage.options(project, session, plugins, false),
-                        project.getCompileClasspathElements().stream().map(Path::of).toList()),
-                new StaticRuleSet.SourceSet(test, JavaLanguage.options(project, session, plugins, true),
-                        project.getTestClasspathElements().stream().map(Path::of).toList())));
-    }
-
-    private List<Path> roots(Path base, Path build, List<String> configured) {
-        return configured.stream().map(base::resolve).map(Path::normalize)
-                .filter(root -> !root.startsWith(build)).distinct().sorted().toList();
-    }
-
-    private List<Path> sources(List<Path> roots) throws IOException {
-        Set<Path> sources = new TreeSet<>();
-        for (Path root : roots) {
-            if (Files.isDirectory(root)) {
-                try (Stream<Path> paths = Files.walk(root)) {
-                    paths.filter(Files::isRegularFile).filter(path -> path.toString().endsWith(".java"))
-                            .forEach(sources::add);
-                }
-            }
-        }
-        return List.copyOf(sources);
     }
 }

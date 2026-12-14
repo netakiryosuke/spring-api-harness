@@ -1,15 +1,53 @@
 package io.github.netakiryosuke.harness.rules;
 
 import io.github.netakiryosuke.harness.rules.CheckResult.Status;
+import io.github.netakiryosuke.harness.rules.java.JavaQualityRules;
+import io.github.netakiryosuke.harness.rules.java.JavaRules;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
 
 class StaticRuleSetTest {
     private static final Rule FIRST = rule("test.first");
     private static final Rule SECOND = rule("test.second");
+
+    @Test
+    void sharesInputAcrossSetsWithoutForcingTypeAnalysisForSyntaxChecks(@TempDir Path base) throws IOException {
+        Path file = Files.writeString(base.resolve("Client.java"), "class Client { MissingType dependency; }");
+        AtomicInteger loads = new AtomicInteger();
+        StaticRuleSet.Inputs inputs = new StaticRuleSet.Inputs(base, base, List.of(base), List.of(file), null, () -> {
+            loads.incrementAndGet();
+            return new StaticRuleSet.JavaInput(StandardCharsets.UTF_8,
+                    List.of(new StaticRuleSet.SourceSet(List.of(file), List.of("--release", "17"))));
+        });
+        JavaRules.SET.evaluate(inputs, Set.of("java.no-var", "java.no-static-import"));
+        Assertions.assertEquals(0, loads.get());
+        Assertions.assertTrue(JavaRules.SET.evaluate(inputs, Set.of()).stream().allMatch(r -> r.status() == Status.PASS));
+        Assertions.assertTrue(JavaQualityRules.SET.evaluate(inputs, Set.of()).stream().allMatch(r -> r.status() == Status.ERROR));
+        Assertions.assertEquals(1, loads.get());
+    }
+
+    @Test
+    void sharesInputFailureAcrossSets(@TempDir Path base) {
+        AtomicInteger loads = new AtomicInteger();
+        StaticRuleSet.Inputs inputs = new StaticRuleSet.Inputs(base, base, List.of(), List.of(), null, () -> {
+            loads.incrementAndGet();
+            throw new IOException("ソース取得失敗");
+        });
+        for (StaticRuleSet set : List.of(JavaRules.SET, JavaQualityRules.SET)) {
+            Assertions.assertTrue(set.evaluate(inputs, Set.of()).stream()
+                    .allMatch(r -> r.status() == Status.ERROR && r.reason().contains("ソース取得失敗")));
+        }
+        Assertions.assertEquals(1, loads.get());
+    }
 
     @Test
     void acceptsSharedAndInheritedSettingsAndListsOnlyUnknownKeys() {
