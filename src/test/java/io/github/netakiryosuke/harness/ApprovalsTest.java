@@ -4,8 +4,11 @@ import io.github.netakiryosuke.harness.rules.CheckResult;
 import io.github.netakiryosuke.harness.rules.CheckResult.Status;
 import io.github.netakiryosuke.harness.rules.Rule;
 import io.github.netakiryosuke.harness.rules.RuleCatalog;
+import io.github.netakiryosuke.harness.rules.StaticRuleSet;
 import io.github.netakiryosuke.harness.rules.dependencies.DependencyRules;
 import io.github.netakiryosuke.harness.rules.dependencies.PomDependencies;
+import io.github.netakiryosuke.harness.rules.java.JavaQualityRules;
+import io.github.netakiryosuke.harness.rules.java.JavaRules;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
@@ -23,6 +26,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 class ApprovalsTest {
     @TempDir Path directory;
@@ -77,6 +81,67 @@ class ApprovalsTest {
         Assertions.assertEquals(1, run.get("results").size());
         Assertions.assertFalse(run.at("/results/0/properties/waivable").asBoolean());
         Assertions.assertFalse(run.at("/results/0").has("suppressions"));
+    }
+
+    @Test
+    void followsTheReviewedJavaStatementWhenItsLocationChanges() throws Exception {
+        String declaration = "java.util.List<String> items = null;";
+        String original = "class Client { void run() { " + declaration + " } }";
+        CheckResult first = qualifiedTypes(original);
+        Approvals store = approvals(first.rule(), first.findings().getFirst());
+        CheckResult moved = qualifiedTypes(original.replace(declaration, "int unrelated = 1;\r\n  " + declaration));
+        CheckResult approved = store.apply(PROJECT, moved);
+        Assertions.assertEquals(Status.WAIVED, approved.status(), approved.toString());
+        Assertions.assertEquals(2, approved.findings().getFirst().line());
+        Assertions.assertEquals(3, approved.findings().getFirst().column());
+        for (String changed : List.of(original.replace("items", "other"), original.replace("run", "save"),
+                original.replace("String", "Integer"), original.replace("Client", "Another"))) {
+            Assertions.assertEquals(Status.FAIL, store.apply(PROJECT, qualifiedTypes(changed)).status(), changed);
+        }
+    }
+
+    @Test
+    void refusesIdenticalJavaStatementsButDistinguishesUsesInsideOneStatement() throws Exception {
+        String call = "java.util.List.of();";
+        String original = "class Client { void run() { " + call + " } }";
+        CheckResult first = qualifiedTypes(original);
+        Approvals store = approvals(first.rule(), first.findings().getFirst());
+        CheckResult duplicate = store.apply(PROJECT, qualifiedTypes(original.replace(call, call + call)));
+        Assertions.assertEquals(Status.FAIL, duplicate.status());
+        Assertions.assertEquals(2, duplicate.findings().size());
+        Assertions.assertTrue(duplicate.findings().stream().allMatch(f -> f.fingerprint() == null && f.approval() == null));
+
+        String pair = "class Client { Object[] values = {\n  java.util.List.of(), java.util.List.of() }; }";
+        CheckResult result = qualifiedTypes(pair);
+        Approvals second = approvals(result.rule(), result.findings().getLast());
+        CheckResult mixed = second.apply(PROJECT, qualifiedTypes(pair.replace("\n", "\r\n")));
+        Assertions.assertEquals(Status.FAIL, mixed.status());
+        Assertions.assertEquals(2, mixed.findings().size());
+        Assertions.assertNull(mixed.findings().getFirst().approval());
+        Assertions.assertNotNull(mixed.findings().getLast().approval());
+    }
+
+    @Test
+    void cannotApproveOneOfTwoIdenticalStaticImportsByOrder() throws Exception {
+        String member = "import static java.lang.Math.PI;\n";
+        CheckResult first = javaCheck(member + "class Client {}", JavaRules.SET, "java.no-static-import");
+        Approvals store = approvals(first.rule(), first.findings().getFirst());
+        CheckResult duplicate = javaCheck(member + member + "class Client {}", JavaRules.SET, first.rule().id());
+        CheckResult result = store.apply(PROJECT, duplicate);
+        Assertions.assertEquals(2, result.findings().size());
+        Assertions.assertTrue(result.findings().stream().allMatch(f -> f.fingerprint() == null && f.approval() == null));
+    }
+
+    private CheckResult qualifiedTypes(String text) throws IOException {
+        return javaCheck(text, JavaQualityRules.SET, "java.unnecessary-qualified-type");
+    }
+
+    private CheckResult javaCheck(String text, StaticRuleSet set, String id) throws IOException {
+        List<Path> sources = List.of(Files.writeString(directory.resolve("Client.java"), text));
+        StaticRuleSet.Inputs input = new StaticRuleSet.Inputs(directory, directory.resolve("classes"), List.of(directory),
+                sources, null, () -> new StaticRuleSet.JavaInput(StandardCharsets.UTF_8,
+                List.of(new StaticRuleSet.SourceSet(sources, List.of("--release", "21")))));
+        return set.evaluate(input, Set.of()).stream().filter(check -> check.rule().id().equals(id)).findFirst().orElseThrow();
     }
 
     @Test

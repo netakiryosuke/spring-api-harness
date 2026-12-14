@@ -57,7 +57,7 @@ final class ExplicitTypeCheck extends TreePathScanner<Void, Void> {
                 int line = (int) unit.getLineMap().getLineNumber(start);
                 int column = Math.toIntExact(start - unit.getLineMap().getStartPosition(line) + 1);
                 String message = target + " の宣言には明示型を使用してください。";
-                findings.add(new CheckResult.Finding(file, line, column, message).identifiedBy(target, fingerprint(path, start)));
+                findings.add(new CheckResult.Finding(file, line, column, message).identifiedBy(target, fingerprint(path)));
             }
         }
         return super.visitVariable(variable, unused);
@@ -69,28 +69,20 @@ final class ExplicitTypeCheck extends TreePathScanner<Void, Void> {
         return SourceVersion.isIdentifier(decoded);
     }
 
-    private String fingerprint(TreePath path, int start) {
-        // トップレベルの文を承認単位に含め、別の文の追加や行の移動で承認を失効させない。
-        Tree anchor = path.getLeaf();
+    private String fingerprint(TreePath path) {
         List<String> owners = new ArrayList<>();
         for (TreePath cursor = path; cursor.getParentPath() != null; cursor = cursor.getParentPath()) {
             Tree leaf = cursor.getLeaf();
-            TreePath parent = cursor.getParentPath();
             if (leaf instanceof ClassTree type) {
                 owners.add(type.getSimpleName().toString());
             } else if (leaf instanceof MethodTree method) {
                 List<String> parameters = method.getParameters().stream().map(p -> p.getType().toString()).toList();
                 owners.add(method.getName() + "(" + String.join(",", parameters) + ")");
             }
-            if (parent.getLeaf() instanceof BlockTree && parent.getParentPath().getLeaf() instanceof MethodTree
-                    || parent.getLeaf() instanceof ClassTree && (leaf instanceof VariableTree || leaf instanceof BlockTree)) {
-                anchor = leaf;
-            }
         }
-        int from = start(anchor);
-        String statement = source.substring(from, end(anchor)).replace("\r\n", "\n");
-        int offset = source.substring(from, start).replace("\r\n", "\n").length();
-        return rule.fingerprint(file, owners.toString(), statement, Integer.toString(offset));
+        JavaStatement statement = JavaStatement.containing(path, positions, source, owners.toString());
+        return statement == null ? null : rule.fingerprint(file, statement.scope(), statement.text(),
+                Integer.toString(statement.offset()));
     }
 
     private int start(Tree tree) {

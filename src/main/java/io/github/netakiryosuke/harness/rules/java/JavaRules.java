@@ -91,15 +91,13 @@ public final class JavaRules {
     private static void inspectStaticImports(Rule rule, CompilationUnitTree unit, SourcePositions positions,
                                              Path base, List<CheckResult.Finding> findings) {
         String file = base.relativize(Path.of(unit.getSourceFile().toUri())).toString().replace('\\', '/');
-        Map<String, Integer> occurrences = new HashMap<>();
         for (ImportTree declaration : unit.getImports()) {
             if (declaration.isStatic()) {
                 String member = declaration.getQualifiedIdentifier().toString();
-                int ordinal = occurrences.merge(member, 1, Integer::sum);
                 long start = positions.getStartPosition(unit, declaration);
                 findings.add(new CheckResult.Finding(file, (int) unit.getLineMap().getLineNumber(start),
                         (int) unit.getLineMap().getColumnNumber(start), member + " のstatic import。" + rule.guidance())
-                        .identifiedBy(member, rule.fingerprint(file, member, Integer.toString(ordinal))));
+                        .identifiedBy(member, rule.fingerprint(file, member)));
             }
         }
     }

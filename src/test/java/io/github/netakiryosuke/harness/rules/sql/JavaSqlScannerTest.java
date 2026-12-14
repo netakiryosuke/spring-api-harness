@@ -1,5 +1,8 @@
 package io.github.netakiryosuke.harness.rules.sql;
 
+import io.github.netakiryosuke.harness.rules.CheckResult;
+import io.github.netakiryosuke.harness.rules.Rule;
+import io.github.netakiryosuke.harness.rules.RuleCatalog;
 import io.github.netakiryosuke.harness.rules.StaticRuleSet;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -24,6 +27,32 @@ class JavaSqlScannerTest {
                 StandardCharsets.UTF_8);
         Assertions.assertTrue(result.errors().isEmpty(), result.errors().toString());
         Assertions.assertTrue(result.statements().isEmpty());
+    }
+
+    @Test
+    void fingerprintsTheSqlCallAndDialectIndependentlyOfItsJavaLine() throws IOException {
+        String source = """
+                import org.springframework.jdbc.core.simple.JdbcClient;
+                class Queries {
+                    static final String SQL = "SELECT * FROM orders";
+                    void run(JdbcClient client) { client.sql(SQL); }
+                }
+                """;
+        CheckResult.Finding original = wildcard(source, "postgres");
+        CheckResult.Finding moved = wildcard(source.replace("client.sql", "\r\n  client.sql"), "postgres");
+        Assertions.assertNotNull(original.fingerprint());
+        Assertions.assertNotEquals(original.line(), moved.line());
+        Assertions.assertEquals(original.target(), moved.target());
+        Assertions.assertEquals(original.fingerprint(), moved.fingerprint());
+        Assertions.assertNotEquals(original.fingerprint(), wildcard(source, "mysql").fingerprint());
+        for (String changed : List.of(source.replace("orders", "products"), source.replace("run", "find"))) {
+            Assertions.assertNotEquals(original.fingerprint(), wildcard(changed, "postgres").fingerprint());
+        }
+    }
+
+    private CheckResult.Finding wildcard(String source, String dialect) throws IOException {
+        Rule rule = RuleCatalog.byId("sql.no-select-wildcard");
+        return scan(source).statements().getFirst().finding(rule, dialect, 1, "1:8 *", rule.description());
     }
 
     @Test
