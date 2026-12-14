@@ -5,7 +5,9 @@ import com.sun.source.util.TreePath;
 import com.sun.source.util.TreePathScanner;
 import io.github.netakiryosuke.harness.rules.CheckResult;
 import io.github.netakiryosuke.harness.rules.Rule;
+import io.github.netakiryosuke.harness.rules.RuleSettings.Key;
 import io.github.netakiryosuke.harness.rules.StaticRuleSet;
+import io.github.netakiryosuke.harness.rules.ddd.DomainSettings;
 import io.github.netakiryosuke.harness.rules.java.JavaAnalysis;
 import io.github.netakiryosuke.harness.rules.java.SourceScanner;
 
@@ -147,10 +149,15 @@ public final class SpringRules {
 
     private static final List<Rule> RULES = List.of(INJECTION, LOCATOR, QUALIFIER, PROPERTIES, TRANSACTION, PROXY,
             METHODS, DTO, SQL, VALIDATION, BODY_CONSTRAINTS, PATH, ERRORS, CIRCULAR);
+    private static final Key<List<String>> REST_DTOS = Key.list("spring.restDtoPackages");
+    private static final Key<Pattern> PATH_PATTERN = new Key<>("spring.pathPattern", Pattern::compile);
+    private static final Key<Pattern> VARIABLE_PATTERN = new Key<>("spring.pathVariablePattern", Pattern::compile);
+    private static final Key<List<String>> DURATIONS = Key.list("spring.durationProperties");
+    private static final Key<List<String>> SIZES = Key.list("spring.sizeProperties");
+    private static final Key<Boolean> ASPECTJ = new Key<>("spring.adviceMode", "aspectj"::equalsIgnoreCase);
     public static final StaticRuleSet SET = new StaticRuleSet(NAME, RULES,
-            Set.of("spring.restDtoPackages", "spring.pathPattern", "spring.pathVariablePattern",
-                    "spring.durationProperties", "spring.sizeProperties", "spring.adviceMode",
-                    "spring.proxyTargetClass", "spring.configurationDirectory"), SpringRules::evaluate);
+            Set.of(REST_DTOS, PATH_PATTERN, VARIABLE_PATTERN, DURATIONS, SIZES, ASPECTJ,
+                    SpringConfiguration.PROXY_TARGET_CLASS, SpringConfiguration.CONFIGURATION_DIRECTORY), SpringRules::evaluate);
 
     private static final Set<String> AUTOWIRED = Set.of("org.springframework.beans.factory.annotation.Autowired");
     private static final Set<String> INJECT = Set.of(AUTOWIRED.iterator().next(), "jakarta.inject.Inject", "javax.inject.Inject",
@@ -197,10 +204,10 @@ public final class SpringRules {
             checks.put(rule, (unit, findings) -> new Inspector(unit, rule, findings, proxyMode).scan(unit.tree(), null));
         }
         List<Rule> sourceRules = enabled.stream().filter(rule -> !rule.equals(CIRCULAR)
-                && (!rule.equals(PATH) || inputs.settings().containsKey("spring.pathPattern"))
+                && (!rule.equals(PATH) || inputs.settings().contains(PATH_PATTERN))
                 && results.stream().noneMatch(result -> result.rule().equals(rule))).toList();
         results.addAll(JavaAnalysis.evaluate(inputs, sourceRules, false, checks));
-        if (enabled.contains(PATH) && !inputs.settings().containsKey("spring.pathPattern")) {
+        if (enabled.contains(PATH) && !inputs.settings().contains(PATH_PATTERN)) {
             results.add(CheckResult.skipped(PATH, "spring.pathPatternが未設定"));
         }
         if (enabled.contains(CIRCULAR)) {
@@ -211,7 +218,7 @@ public final class SpringRules {
 
     private static SpringConfiguration.ProxyMode configuredProxyMode(StaticRuleSet.Inputs inputs, List<Rule> enabled,
                                                                     List<CheckResult> results) {
-        if (enabled.contains(PROXY) && !"aspectj".equalsIgnoreCase(inputs.settings().get("spring.adviceMode"))) {
+        if (enabled.contains(PROXY) && !inputs.settings().getOrDefault(ASPECTJ, false)) {
             try {
                 return SpringConfiguration.proxyMode(inputs);
             } catch (IOException | RuntimeException failure) {
@@ -258,11 +265,9 @@ public final class SpringRules {
             if (type.getAnnotationMirrors().stream().noneMatch(annotation -> CONFIG_PROPERTIES.contains(annotationName(annotation)))) {
                 return;
             }
-            for (String setting : List.of("durationProperties", "sizeProperties")) {
-                List<String> fields = Arrays.stream(unit.inputs().settings().getOrDefault("spring." + setting, "").split(","))
-                        .map(String::strip).filter(field -> !field.isEmpty()).toList();
-                String expected = setting.equals("durationProperties") ? "java.time.Duration"
-                        : "org.springframework.util.unit.DataSize";
+            for (Key<List<String>> setting : List.of(DURATIONS, SIZES)) {
+                List<String> fields = unit.inputs().settings().getOrDefault(setting, List.of());
+                String expected = setting == DURATIONS ? "java.time.Duration" : "org.springframework.util.unit.DataSize";
                 node.getMembers().stream().filter(VariableTree.class::isInstance).map(VariableTree.class::cast)
                         .filter(field -> fields.contains(field.getName().toString()) && !subtype(unit.trees().getTypeMirror(TreePath.getPath(unit.tree(), field.getType())), expected))
                         .forEach(field -> report(field, "設定値の型を " + expected + " にしてください"));
@@ -457,7 +462,7 @@ public final class SpringRules {
                 }
             }
             if (rule.equals(PATH)) {
-                Pattern pattern = Pattern.compile(unit.inputs().settings().get("spring.pathPattern"));
+                Pattern pattern = unit.inputs().settings().get(PATH_PATTERN);
                 List<String> suffixes = paths(mappings);
                 for (String prefix : paths(firstMappings(hierarchy))) {
                     for (String suffix : suffixes) {
@@ -483,7 +488,6 @@ public final class SpringRules {
         private void checkInputValidation(Tree node, ExecutableElement method, List<ExecutableElement> declarations,
                                           ExecutableType signature) {
             RequestBodyConstraints constraints = new RequestBodyConstraints(unit);
-            String idPattern = unit.inputs().settings().get("spring.pathVariablePattern");
             for (int i = 0; i < method.getParameters().size(); i++) {
                 List<VariableElement> parameters = correspondingParameters(declarations, i);
                 if (signature.getParameterTypes().get(i) instanceof DeclaredType body
@@ -496,9 +500,10 @@ public final class SpringRules {
                         reportHttpInput(node, method, i, "入力の検証またはパス変数の設定が規約に一致しません");
                     }
                 }
-                if (rule.equals(VALIDATION) && idPattern != null && parameters.stream()
+                if (rule.equals(VALIDATION) && unit.inputs().settings().contains(VARIABLE_PATTERN) && parameters.stream()
                         .filter(parameter -> annotated(parameter, Set.of(WEB + "PathVariable"))).findFirst()
-                        .filter(parameter -> !pathVariableName(parameter).matches(idPattern)).isPresent()) {
+                        .filter(parameter -> !unit.inputs().settings().get(VARIABLE_PATTERN)
+                                .matcher(pathVariableName(parameter)).matches()).isPresent()) {
                     reportHttpInput(node, method, i, "入力の検証またはパス変数の設定が規約に一致しません");
                 }
             }
@@ -587,7 +592,7 @@ public final class SpringRules {
             Element element = declared.asElement();
             String pkg = unit.elements().getPackageOf(element).getQualifiedName().toString();
             return inLayer(element, "presentation")
-                    || matchesPackage(pkg, unit.inputs().settings().getOrDefault("spring.restDtoPackages", ""))
+                    || matchesPackage(pkg, unit.inputs().settings().getOrDefault(REST_DTOS, List.of()))
                     || declared.getTypeArguments().stream().anyMatch(this::dedicatedDto);
         }
 
@@ -714,8 +719,7 @@ public final class SpringRules {
             TypeMirror type = owner.asType();
             String pkg = unit.elements().getPackageOf(owner).getQualifiedName().toString();
             String base = unit.inputs().basePackage();
-            String repo = unit.inputs().settings().getOrDefault("ddd.repositories",
-                    base == null ? "" : base + ".domain.repository");
+            List<String> repo = DomainSettings.repositories(unit.inputs().settings(), base);
             boolean repository = subtype(type, "org.springframework.data.repository.CrudRepository") || matchesPackage(pkg, repo);
             return annotated(method, Set.of("org.springframework.data.jpa.repository.Modifying"))
                     || repository && (methodName.startsWith("save") || methodName.startsWith("delete"))
@@ -752,13 +756,17 @@ public final class SpringRules {
         }
 
         private boolean proxyMode() {
-            return !"aspectj".equalsIgnoreCase(unit.inputs().settings().get("spring.adviceMode"));
+            return !unit.inputs().settings().getOrDefault(ASPECTJ, false);
         }
     }
 
     static boolean matchesPackage(String pkg, String choices) {
         return Arrays.stream(choices.split(",")).map(String::strip).filter(choice -> !choice.isEmpty())
                 .anyMatch(choice -> pkg.equals(choice) || pkg.startsWith(choice + "."));
+    }
+
+    private static boolean matchesPackage(String pkg, List<String> choices) {
+        return choices.stream().anyMatch(choice -> pkg.equals(choice) || pkg.startsWith(choice + "."));
     }
 
     private static List<String> paths(List<SpringAnnotations.Resolved> mappings) {

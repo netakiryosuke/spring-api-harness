@@ -12,7 +12,7 @@ import java.util.Set;
 import java.util.concurrent.Callable;
 
 /** Javaの静的検査で、選択された規約と解析結果を一対一に対応付ける。 */
-public record StaticRuleSet(String name, List<Rule> rules, Set<String> settingKeys, Evaluator evaluator) {
+public record StaticRuleSet(String name, List<Rule> rules, Set<RuleSettings.Key<?>> settingKeys, Evaluator evaluator) {
     public StaticRuleSet(String name, List<Rule> rules, Evaluator evaluator) {
         this(name, rules, Set.of(), evaluator);
     }
@@ -26,19 +26,19 @@ public record StaticRuleSet(String name, List<Rule> rules, Set<String> settingKe
     }
 
     public record Inputs(Path base, Path output, List<Path> roots, List<Path> sources, String basePackage,
-                         Callable<JavaInput> javaInput, Map<String, String> settings, JavaAnalysis analysis) {
+                         Callable<JavaInput> javaInput, RuleSettings settings, JavaAnalysis analysis) {
         public Inputs {
             javaInput = new LazyJavaInput(javaInput);
         }
 
         public Inputs(Path base, Path output, List<Path> roots, List<Path> sources, String basePackage,
                       Callable<JavaInput> javaInput) {
-            this(base, output, roots, sources, basePackage, javaInput, Map.of(), null);
+            this(base, output, roots, sources, basePackage, javaInput, Map.of());
         }
 
         public Inputs(Path base, Path output, List<Path> roots, List<Path> sources, String basePackage,
                       Callable<JavaInput> javaInput, Map<String, String> settings) {
-            this(base, output, roots, sources, basePackage, javaInput, Map.copyOf(settings), null);
+            this(base, output, roots, sources, basePackage, javaInput, new RuleSettings(settings), null);
         }
     }
 

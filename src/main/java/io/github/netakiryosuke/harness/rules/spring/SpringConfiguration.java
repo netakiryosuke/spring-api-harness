@@ -2,6 +2,7 @@ package io.github.netakiryosuke.harness.rules.spring;
 
 import io.github.netakiryosuke.harness.rules.CheckResult;
 import io.github.netakiryosuke.harness.rules.Rule;
+import io.github.netakiryosuke.harness.rules.RuleSettings.Key;
 import io.github.netakiryosuke.harness.rules.StaticRuleSet;
 import org.yaml.snakeyaml.LoaderOptions;
 import org.yaml.snakeyaml.Yaml;
@@ -22,6 +23,8 @@ import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 final class SpringConfiguration {
+    static final Key<ProxyMode> PROXY_TARGET_CLASS = new Key<>("spring.proxyTargetClass", SpringConfiguration::proxyValue);
+    static final Key<String> CONFIGURATION_DIRECTORY = Key.text("spring.configurationDirectory");
     private static final String CIRCULAR_KEY = "spring.main.allow-circular-references";
     private static final String PROXY_KEY = "spring.aop.proxy-target-class";
     private static final Pattern FILE = Pattern.compile("application(?:-[^/]+)?\\.(?:properties|yaml|yml)");
@@ -56,13 +59,12 @@ final class SpringConfiguration {
     }
 
     static ProxyMode proxyMode(StaticRuleSet.Inputs inputs) throws IOException {
-        String override = inputs.settings().get("spring.proxyTargetClass");
+        ProxyMode override = inputs.settings().get(PROXY_TARGET_CLASS);
         if (override != null) {
-            ProxyMode mode = proxyValue(override);
-            if (mode == ProxyMode.UNKNOWN) {
+            if (override == ProxyMode.UNKNOWN) {
                 throw new IllegalArgumentException("spring.proxyTargetClass には true または false を指定してください");
             }
-            return mode;
+            return override;
         }
         ProxyMode defaultMode = ProxyMode.DEFAULT;
         Map<ProfileDocument, ProxyMode> profileModes = new LinkedHashMap<>();
@@ -105,7 +107,7 @@ final class SpringConfiguration {
     }
 
     private static List<Path> files(StaticRuleSet.Inputs inputs) throws IOException {
-        Path resources = inputs.base().resolve(inputs.settings().getOrDefault("spring.configurationDirectory", "src/main/resources"));
+        Path resources = inputs.base().resolve(inputs.settings().getOrDefault(CONFIGURATION_DIRECTORY, "src/main/resources"));
         if (Files.notExists(resources)) {
             return List.of();
         }

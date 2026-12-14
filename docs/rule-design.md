@@ -14,7 +14,7 @@
 
 規約には、判定する条件と理由をJavadocに書く。同じ入力と目的の単純な規約は同じファイルにまとめ、独自の走査が大きくなったときに実装を分ける。たとえば `var` の検出は、Java規約セット内の `ExplicitTypeCheck` が担当する。 [Java規約](../src/main/java/io/github/netakiryosuke/harness/rules/java/JavaRules.java)・[レイヤー依存規約](../src/main/java/io/github/netakiryosuke/harness/rules/layered/LayeredRules.java)
 
-`check` の `ruleSettings` にキーを追加する場合は、そのキーを定義するセットの `StaticRuleSet.settingKeys` に登録する。複数セットで使うキーは定義元に一度だけ登録する。
+`check` の `ruleSettings` に設定を追加する場合は、名前と値の変換方法を `RuleSettings.Key<T>` にまとめ、定義元の `StaticRuleSet.settingKeys` に一度だけ登録する。複数のセットで設定を共有する場合は、[Domainの設定](../src/main/java/io/github/netakiryosuke/harness/rules/ddd/DomainSettings.java) のように既定値の決め方も共有する。値は規約が最初に参照したときに変換し、そのモジュールの検査中だけ再利用する。
 
 検査結果は `CheckResult.completed`、`skipped`、`error` で生成する。未承認の違反が一件でもあればFAIL、全件が承認された場合だけWAIVEDになる。SKIPPEDとERRORには理由を付ける。途中で解析に失敗した場合はERRORに検出済みの違反を添えられるが、その実行では承認を適用しない。
 

@@ -83,6 +83,15 @@ class RuleSetChecksTest {
     }
 
     @Test
+    void invalidStorageIsReportedOnlyByTheEnumRule() throws Exception {
+        Path source = file("example/Order.java", "package example; class Order {}");
+        Map<String, CheckResult> runs = run(DomainRules.SET, List.of(source),
+                Map.of("ddd.enumStorage", "unsupported"), List.of());
+        Assertions.assertEquals(Status.ERROR, runs.get("ddd.enum-persistence").status());
+        Assertions.assertEquals(Status.PASS, runs.get("ddd.domain-model").status());
+    }
+
+    @Test
     void dddReportsConfiguredRolesAndKeepsPortContracts() throws Exception {
         List<Path> sources = List.of(
                 file("example/domain/entity/Order.java", "package example.domain.entity; public class Order {}"),

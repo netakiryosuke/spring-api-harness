@@ -3,7 +3,9 @@ package io.github.netakiryosuke.harness.rules.ddd;
 import com.sun.source.tree.*;
 import io.github.netakiryosuke.harness.rules.CheckResult;
 import io.github.netakiryosuke.harness.rules.Rule;
+import io.github.netakiryosuke.harness.rules.RuleSettings;
 import io.github.netakiryosuke.harness.rules.StaticRuleSet;
+import io.github.netakiryosuke.harness.rules.ddd.DomainSettings.EnumStorage;
 import io.github.netakiryosuke.harness.rules.java.JavaAnalysis;
 import io.github.netakiryosuke.harness.rules.java.SourceScanner;
 
@@ -62,10 +64,7 @@ public final class DomainRules {
             "// 同じEntityのフィールド\n@Enumerated(EnumType.STRING)\nOrderStatus status;");
 
     private static final List<Rule> RULES = List.of(MODELS, PORTS, CONTRACTS, CRUD, CLOCK, ADAPTERS, ENUMS);
-    public static final StaticRuleSet SET = new StaticRuleSet(NAME, RULES,
-            Set.of("ddd.entities", "ddd.valueObjects", "ddd.aggregates", "ddd.services", "ddd.repositories",
-                    "ddd.ports", "ddd.portContracts", "ddd.externalSdkPackages", "ddd.enumStorage"),
-            DomainRules::evaluate);
+    public static final StaticRuleSet SET = new StaticRuleSet(NAME, RULES, DomainSettings.KEYS, DomainRules::evaluate);
     private static final Set<String> JPA_ENTITY = Set.of("jakarta.persistence.Entity", "javax.persistence.Entity");
     private static final Set<String> JPA_MAPPED_SUPERCLASS = Set.of("jakarta.persistence.MappedSuperclass", "javax.persistence.MappedSuperclass");
     private static final Set<String> JPA_ID = Set.of("jakarta.persistence.Id", "javax.persistence.Id",
@@ -80,6 +79,8 @@ public final class DomainRules {
             "org.springframework.jdbc.core.namedparam.NamedParameterJdbcOperations", "org.springframework.data.repository.Repository");
     private static final List<String> CLIENT_TYPES = List.of("java.net.http.HttpClient", "org.springframework.web.client.RestOperations",
             "org.springframework.web.client.RestClient", "org.springframework.web.reactive.function.client.WebClient");
+    private static final List<String> TECHNICAL_PACKAGES = List.of("org.springframework.http", "org.springframework.web",
+            "java.net.http", "java.sql", "javax.sql", "org.springframework.data.jpa", "jakarta.persistence", "javax.persistence");
 
     private static Rule rule(String id, String description, String guidance, String detectionExample, String complianceExample) {
         return new Rule(NAME, "ddd." + id, "javac", 1, description, guidance, "java", detectionExample, complianceExample);
@@ -89,53 +90,57 @@ public final class DomainRules {
         if (inputs.basePackage() == null || !javax.lang.model.SourceVersion.isName(inputs.basePackage())) {
             return enabled.stream().map(rule -> CheckResult.error(rule, "dddセットにはbasePackageが必要です")).toList();
         }
-        String enumFormat = inputs.settings().get("ddd.enumStorage");
+        List<Rule> active = new ArrayList<>(enabled);
+        List<CheckResult> result = new ArrayList<>();
+        if (enabled.contains(ENUMS)) {
+            try {
+                if (inputs.settings().get(DomainSettings.ENUM_STORAGE) == null) {
+                    active.remove(ENUMS);
+                    result.add(CheckResult.skipped(ENUMS, "ddd.enumStorageが未設定"));
+                }
+            } catch (IllegalArgumentException invalid) {
+                active.remove(ENUMS);
+                result.add(CheckResult.error(ENUMS, invalid.getMessage()));
+            }
+        }
         Map<Rule, JavaAnalysis.Check> checks = new HashMap<>();
-        for (Rule rule : enabled) {
+        for (Rule rule : active) {
             checks.put(rule, (unit, findings) -> new Inspector(unit, rule, findings).scan(unit.tree(), null));
         }
-        List<CheckResult> result = new ArrayList<>(JavaAnalysis.evaluate(inputs, enabled.stream().filter(rule -> !rule.equals(ENUMS)
-                || Set.of("string", "ordinal", "converter").stream().anyMatch(format -> format.equals(enumFormat)))
-                .toList(), false, checks));
-        if (enabled.contains(ENUMS) && result.stream().noneMatch(check -> ENUMS.equals(check.rule()))) {
-            result.add(enumFormat == null ? CheckResult.skipped(ENUMS, "ddd.enumStorageが未設定")
-                    : CheckResult.error(ENUMS, "ddd.enumStorageは string、ordinal、converter のいずれかです"));
-        }
+        result.addAll(JavaAnalysis.evaluate(inputs, active, false, checks));
         return result;
     }
 
     private static final class Inspector extends SourceScanner {
         private final String base;
-        private final String repositories;
-        private final String ports;
-        private final String portContracts;
-        private final String entities;
-        private final String values;
-        private final String domainRoles;
-        private final String clients;
+        private final List<String> repositories;
+        private final List<String> ports;
+        private final List<String> portContracts;
+        private final List<String> entities;
+        private final List<String> values;
+        private final List<String> aggregates;
+        private final List<String> services;
+        private final List<String> clients;
 
         Inspector(JavaAnalysis.Unit unit, Rule rule, List<CheckResult.Finding> findings) {
             super(unit, rule, findings);
             base = unit.inputs().basePackage();
-            repositories = configured("repositories", base + ".domain.repository");
-            ports = configured("ports", base + ".application.port");
-            portContracts = configured("portContracts", base + ".application.port.contract");
-            entities = configured("entities", base + ".domain.entity");
-            values = configured("valueObjects", base + ".domain.valueobject");
-            domainRoles = configured("aggregates", base + ".domain.aggregate") + ","
-                    + configured("services", base + ".domain.service");
-            clients = configured("externalSdkPackages", "");
-        }
-
-        private String configured(String key, String fallback) {
-            return unit.inputs().settings().getOrDefault("ddd." + key, fallback);
+            RuleSettings settings = unit.inputs().settings();
+            repositories = DomainSettings.repositories(settings, base);
+            ports = DomainSettings.ports(settings, base);
+            portContracts = DomainSettings.portContracts(settings, base);
+            entities = settings.getOrDefault(DomainSettings.ENTITIES, List.of(base + ".domain.entity"));
+            values = settings.getOrDefault(DomainSettings.VALUES, List.of(base + ".domain.valueobject"));
+            aggregates = settings.getOrDefault(DomainSettings.AGGREGATES, List.of(base + ".domain.aggregate"));
+            services = settings.getOrDefault(DomainSettings.SERVICES, List.of(base + ".domain.service"));
+            clients = settings.getOrDefault(DomainSettings.CLIENTS, List.of());
         }
 
         @Override
         public Void visitClass(ClassTree node, Void unused) {
             if (currentElement() instanceof TypeElement type) {
                 String pkg = pkg(type);
-                if (rule.equals(MODELS) && in(pkg, entities + "," + values + "," + domainRoles)) {
+                if (rule.equals(MODELS) && (in(pkg, entities) || in(pkg, values) || in(pkg, aggregates) || in(pkg, services))) {
                     if (!in(pkg, base + ".domain")) {
                         report(node, "識別したDomain型をDomainに配置してください");
                     }
@@ -175,7 +180,7 @@ public final class DomainRules {
             for (TypeMirror declared : unit.types().directSupertypes(type)) {
                 Element parent = unit.types().asElement(declared);
                 if (parent != null && visited.add(name(parent))) {
-                    if (parent.getKind().isInterface() && in(pkg(parent), repositories + "," + ports)
+                    if (parent.getKind().isInterface() && (in(pkg(parent), repositories) || in(pkg(parent), ports))
                             && !in(pkg(parent), portContracts) || inheritsBusinessInterface(declared, visited)) {
                         return true;
                     }
@@ -189,7 +194,7 @@ public final class DomainRules {
             if (currentElement() instanceof ExecutableElement method && method.getKind() == ElementKind.METHOD) {
                 Element owner = method.getEnclosingElement();
                 String pkg = pkg(owner);
-                if (rule.equals(CONTRACTS) && in(pkg, ports + "," + repositories)
+                if (rule.equals(CONTRACTS) && (in(pkg, ports) || in(pkg, repositories))
                         && (technical(method.getReturnType()) || method.getParameters().stream().anyMatch(p -> technical(p.asType())))) {
                     report(node, "PortまたはRepositoryのシグネチャに技術固有の型があります");
                 }
@@ -246,7 +251,7 @@ public final class DomainRules {
         }
 
         private void checkAccess(Tree node, ExecutableElement method) {
-            if (rule.equals(CLOCK) && in(sourcePackage(), base + ".application," + base + ".domain")
+            if (rule.equals(CLOCK) && in(sourcePackage(), List.of(base + ".application", base + ".domain"))
                     && method.getSimpleName().contentEquals("now") && DATE_FACTORIES.contains(name(method.getEnclosingElement()))
                     && method.getParameters().stream().noneMatch(p -> subtype(p.asType(), "java.time.Clock"))) {
                 report(node, "Clockを指定しない現在時刻の取得です");
@@ -259,16 +264,16 @@ public final class DomainRules {
         private void checkEnum(Tree node, TypeMirror type, Element member) {
             if (unit.types().asElement(type) instanceof TypeElement entityEnum && entityEnum.getKind() == ElementKind.ENUM
                     && !annotated(member, Set.of("jakarta.persistence.Transient", "javax.persistence.Transient"))) {
-                String format = unit.inputs().settings().get("ddd.enumStorage");
+                EnumStorage format = unit.inputs().settings().get(DomainSettings.ENUM_STORAGE);
                 boolean converted = member.getAnnotationMirrors().stream()
                         .filter(annotation -> isJpaAnnotation(annotation, "Convert"))
                         .anyMatch(annotation -> annotation.getElementValues().entrySet().stream()
                                 .noneMatch(entry -> entry.getKey().getSimpleName().contentEquals("disableConversion")
                                         && Boolean.TRUE.equals(entry.getValue().getValue())));
                 String enumType = annotationValue(member, "Enumerated");
-                if (format.equals("converter") ? !converted : converted
-                        || !format.equalsIgnoreCase(enumType.isEmpty() ? "ORDINAL" : enumType)) {
-                    report(node, "Enumの保存形式が " + format + " と一致しません");
+                if (format == EnumStorage.CONVERTER ? !converted : converted
+                        || !format.name().equalsIgnoreCase(enumType.isEmpty() ? "ORDINAL" : enumType)) {
+                    report(node, "Enumの保存形式が " + format.name().toLowerCase(Locale.ROOT) + " と一致しません");
                 }
             }
         }
@@ -328,9 +333,7 @@ public final class DomainRules {
                 return technical(wildcard.getExtendsBound()) || technical(wildcard.getSuperBound());
             }
             return type instanceof DeclaredType declared && (physicalDependency(type)
-                    || in(pkg(declared.asElement()), "org.springframework.http,org.springframework.web,java.net.http,java.sql,javax.sql,"
-                    + "org.springframework.data.jpa,jakarta.persistence,javax.persistence")
-                    && !annotated(declared.asElement(), JPA_ENTITY)
+                    || in(pkg(declared.asElement()), TECHNICAL_PACKAGES) && !annotated(declared.asElement(), JPA_ENTITY)
                     || declared.getTypeArguments().stream().anyMatch(this::technical));
         }
 
@@ -341,7 +344,7 @@ public final class DomainRules {
         }
 
         private boolean business(String pkg) {
-            return in(pkg, base + ".domain," + base + ".application," + base + ".presentation");
+            return in(pkg, List.of(base + ".domain", base + ".application", base + ".presentation"));
         }
 
         private String sourcePackage() {
@@ -352,9 +355,12 @@ public final class DomainRules {
             return unit.elements().getPackageOf(element).getQualifiedName().toString();
         }
 
-        private static boolean in(String pkg, String configured) {
-            return Arrays.stream(configured.split(",")).map(String::strip).filter(name -> !name.isEmpty())
-                    .anyMatch(name -> pkg.equals(name) || pkg.startsWith(name + "."));
+        private static boolean in(String pkg, List<String> packages) {
+            return packages.stream().anyMatch(name -> in(pkg, name));
+        }
+
+        private static boolean in(String pkg, String name) {
+            return pkg.equals(name) || pkg.startsWith(name + ".");
         }
     }
 

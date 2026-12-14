@@ -2,6 +2,7 @@ package io.github.netakiryosuke.harness;
 
 import io.github.netakiryosuke.harness.rules.CheckResult;
 import io.github.netakiryosuke.harness.rules.RuleCatalog;
+import io.github.netakiryosuke.harness.rules.RuleSettings;
 import io.github.netakiryosuke.harness.rules.StaticRuleSet;
 import io.github.netakiryosuke.harness.rules.java.JavaAnalysis;
 import org.apache.maven.execution.MavenSession;
@@ -86,7 +87,7 @@ public final class CheckMojo extends RuleMojo {
         List<Path> sources = MavenJavaSources.files(roots);
         try (JavaAnalysis analysis = new JavaAnalysis()) {
             StaticRuleSet.Inputs inputs = new StaticRuleSet.Inputs(projectSources.base(), projectSources.output(), roots, sources,
-                    basePackage, () -> projectSources.withTests(sources), Map.copyOf(settings), analysis);
+                    basePackage, () -> projectSources.withTests(sources), new RuleSettings(settings), analysis);
             return configured.stream().flatMap(set -> selected.contains(set.name())
                     ? set.evaluate(inputs, disabled).stream()
                     : set.rules().stream().map(rule -> CheckResult.skipped(rule, set.name() + "規約セット未選択"))).toList();

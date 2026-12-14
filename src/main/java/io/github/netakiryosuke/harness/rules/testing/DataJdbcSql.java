@@ -6,6 +6,7 @@ import com.sun.source.tree.Tree;
 import com.sun.source.util.TreePathScanner;
 import io.github.netakiryosuke.harness.rules.CheckResult;
 import io.github.netakiryosuke.harness.rules.Rule;
+import io.github.netakiryosuke.harness.rules.RuleSettings.Key;
 import io.github.netakiryosuke.harness.rules.java.JavaAnalysis;
 import io.github.netakiryosuke.harness.rules.java.SourceScanner;
 import io.github.netakiryosuke.harness.rules.spring.SpringAnnotations;
@@ -31,7 +32,8 @@ import java.util.regex.Pattern;
 
 /** 宣言された初期化SQLを、データベースへ接続せずに確認する。 */
 final class DataJdbcSql extends TreePathScanner<Void, Void> {
-    static final String RESOURCE_ROOTS = "testing.resourceRoots";
+    static final Key<List<String>> RESOURCE_ROOTS = new Key<>("testing.resourceRoots",
+            value -> Arrays.stream(value.split(Pattern.quote(File.pathSeparator))).filter(path -> !path.isBlank()).toList());
 
     private static final Set<String> DATA_JDBC_TEST = Set.of(
             "org.springframework.boot.test.autoconfigure.data.jdbc.DataJdbcTest",
@@ -52,9 +54,8 @@ final class DataJdbcSql extends TreePathScanner<Void, Void> {
         this.rule = rule;
         this.unit = unit;
         this.findings = findings;
-        String paths = unit.inputs().settings().get(RESOURCE_ROOTS);
-        List<String> roots = paths == null ? List.of("src/test/resources", "src/main/resources")
-                : Arrays.stream(paths.split(Pattern.quote(File.pathSeparator))).filter(path -> !path.isBlank()).toList();
+        List<String> roots = unit.inputs().settings().getOrDefault(RESOURCE_ROOTS,
+                List.of("src/test/resources", "src/main/resources"));
         resourceRoots = roots.stream().map(unit.inputs().base()::resolve).map(Path::normalize).toList();
     }
 
