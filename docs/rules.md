@@ -47,6 +47,7 @@
 | [`spring.constructor-injection`](#springconstructor-injection) | `spring` | 本番Beanはコンストラクタで依存を受け取る | `disabledRules` | 可 |
 | [`spring.controller-no-sql`](#springcontroller-no-sql) | `spring` | ControllerからSQLを直接実行しない | `disabledRules` | 可 |
 | [`spring.http-method-name`](#springhttp-method-name) | `spring` | HTTP Mappingに対応するメソッド名を使う | `disabledRules` | 可 |
+| [`spring.jdbc-update-count`](#springjdbc-update-count) | `spring` | Spring JDBCの単一のデータ更新で更新件数を直接捨てない | `disabledRules` | 可 |
 | [`spring.no-circular-references`](#springno-circular-references) | `spring` | アプリケーション設定で循環参照を許可しない | `disabledRules` | 可 |
 | [`spring.no-service-locator`](#springno-service-locator) | `spring` | 業務コードでBeanを直接生成・検索しない | `disabledRules` | 可 |
 | [`spring.problem-detail`](#springproblem-detail) | `spring` | 共通のAdviceでProblemDetailによるエラー応答を組み立てる | `disabledRules` | 可 |
@@ -1118,6 +1119,30 @@ List<Order> list() { return listOrders.get(); }
 ```java
 @GetMapping("/orders")
 List<Order> get() { return listOrders.get(); }
+```
+
+- 規約セット `spring`
+- 検証ツール javac / Spring
+- 規約版 1
+- 規約単位の選択 `disabledRules`
+- 例外申請 可
+
+## spring.jdbc-update-count
+
+Spring JDBCの単一のデータ更新で更新件数を直接捨てない。
+
+更新件数を返すか、件数を受け取って操作の契約に合うか検証してください。
+
+**検出例**
+
+```java
+jdbcClient.sql("DELETE FROM orders WHERE id = ?").param(id).update();
+```
+
+**準拠例**
+
+```java
+return jdbcClient.sql("DELETE FROM orders WHERE id = ?").param(id).update();
 ```
 
 - 規約セット `spring`

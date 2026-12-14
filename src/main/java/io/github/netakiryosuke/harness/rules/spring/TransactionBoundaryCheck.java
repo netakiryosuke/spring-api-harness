@@ -103,7 +103,7 @@ final class TransactionBoundaryCheck extends AdviceBoundaryCheck {
                 || repository && (methodName.startsWith("save") || methodName.startsWith("delete"))
                 || SpringRules.JDBC_APIS.stream().anyMatch(api -> subtype(type, api))
                 && Set.of("update", "batchUpdate").contains(methodName)
-                || name(owner).equals("org.springframework.jdbc.core.simple.JdbcClient.StatementSpec") && methodName.equals("update")
+                || name(owner).equals(SpringRules.STATEMENT_SPEC) && methodName.equals("update")
                 || SpringRules.ENTITY_MANAGER.stream().anyMatch(api -> subtype(type, api))
                 && Set.of("persist", "merge", "remove").contains(methodName);
     }

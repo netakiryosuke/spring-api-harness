@@ -77,6 +77,11 @@ public final class SpringRules {
             public void place(Order order) { repository.save(order); }
             """,
             "@Transactional\npublic void place(Order order) { repository.save(order); }");
+    /** 更新対象がなかった場合にも成功と扱う見落としを防ぐため、更新件数の直接破棄を検出する。 */
+    static final Rule UPDATE_COUNT = rule("jdbc-update-count", "Spring JDBCの単一のデータ更新で更新件数を直接捨てない",
+            "更新件数を返すか、件数を受け取って操作の契約に合うか検証してください。",
+            "jdbcClient.sql(\"DELETE FROM orders WHERE id = ?\").param(id).update();",
+            "return jdbcClient.sql(\"DELETE FROM orders WHERE id = ?\").param(id).update();");
     /** プロキシで扱えないクラス・メソッド宣言や、同一Bean内の自己呼び出しを検出する。 */
     static final Rule PROXY = rule("proxy-boundary", "TransactionalとAsyncのプロキシを経由する",
             "別Beanから呼び出し、クラスプロキシを使う場合はクラスと対象メソッドからfinalを外してください。",
@@ -151,7 +156,7 @@ public final class SpringRules {
             }
             """);
 
-    private static final List<Rule> RULES = List.of(INJECTION, LOCATOR, QUALIFIER, PROPERTIES, TRANSACTION, PROXY,
+    private static final List<Rule> RULES = List.of(INJECTION, LOCATOR, QUALIFIER, PROPERTIES, TRANSACTION, UPDATE_COUNT, PROXY,
             METHODS, DTO, SQL, VALIDATION, BODY_CONSTRAINTS, PATH, PATH_VARIABLE, ERRORS, CIRCULAR);
     private static final Set<Rule> HTTP_RULES = Set.of(METHODS, DTO, VALIDATION, BODY_CONSTRAINTS, PATH, PATH_VARIABLE);
     static final Key<List<String>> REST_DTOS = Key.list("spring.restDtoPackages");
@@ -177,8 +182,10 @@ public final class SpringRules {
             "org.springframework.web.bind.annotation.RestController");
     private static final Set<String> ADVICE = Set.of("org.springframework.web.bind.annotation.RestControllerAdvice");
     private static final Set<String> EXCEPTION_HANDLER = Set.of("org.springframework.web.bind.annotation.ExceptionHandler");
+    static final String JDBC_CLIENT = "org.springframework.jdbc.core.simple.JdbcClient";
+    static final String STATEMENT_SPEC = JDBC_CLIENT + ".StatementSpec";
     static final Set<String> JDBC_APIS = Set.of("org.springframework.jdbc.core.JdbcOperations",
-            "org.springframework.jdbc.core.namedparam.NamedParameterJdbcOperations", "org.springframework.jdbc.core.simple.JdbcClient");
+            "org.springframework.jdbc.core.namedparam.NamedParameterJdbcOperations", JDBC_CLIENT);
     static final Set<String> ENTITY_MANAGER = Set.of("jakarta.persistence.EntityManager", "javax.persistence.EntityManager");
 
     private static Rule rule(String id, String description, String guidance, String detectionExample, String complianceExample) {
@@ -218,6 +225,9 @@ public final class SpringRules {
         }
         if (rule.equals(TRANSACTION)) {
             return (unit, findings) -> new TransactionBoundaryCheck(unit, findings).scan(unit.tree(), null);
+        }
+        if (rule.equals(UPDATE_COUNT)) {
+            return (unit, findings) -> new JdbcUpdateCountCheck(unit, findings).scan(unit.tree(), null);
         }
         if (HTTP_RULES.contains(rule)) {
             return (unit, findings) -> new HttpHandlerCheck(unit, rule, findings, controllers).scan(unit.tree(), null);
