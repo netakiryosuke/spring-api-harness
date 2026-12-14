@@ -22,6 +22,7 @@ class TestingRulesTest {
     private static final String USE_MOCKMVC_TESTER = "testing.use-mockmvc-tester";
     private static final String DATA_JDBC_SQL = "testing.data-jdbc-sql";
     private static final String USE_ASSERTJ = "testing.use-assertj";
+    private static final String DISCARDED_ASSERTION = "testing.no-discarded-assert-that";
 
     @TempDir
     Path base;
@@ -96,6 +97,45 @@ class TestingRulesTest {
         }
         Assertions.assertTrue(results(Map.of(), Set.of(USE_ASSERTJ)).stream()
                 .anyMatch(result -> result.rule().id().equals(USE_ASSERTJ) && result.status() == Status.SKIPPED));
+    }
+
+    @Test
+    void reportsOnlyDiscardedAssertJEntryPointsInTests() throws IOException {
+        testSource("org/assertj/core/api/Assertions.java", """
+                package org.assertj.core.api;
+                public class Assertions {
+                    public static Assertions assertThat(int actual) { return new Assertions(); }
+                    public Assertions isPositive() { return this; }
+                }
+                """);
+        mainSources.add(write("src/main/java/example/Main.java", """
+                package example;
+                class Main { void check() { org.assertj.core.api.Assertions.assertThat(1); } }
+                """));
+        testSource("example/Checks.java", """
+                package example;
+                import org.assertj.core.api.Assertions;
+                import static org.assertj.core.api.Assertions.assertThat;
+                class Checks {
+                    void check(int n) {
+                        assertThat(n);
+                        Assertions.assertThat(n);
+                        assertThat(n).isPositive();
+                        Assertions value = assertThat(n);
+                        verify(assertThat(n));
+                        Other.assertThat(n);
+                    }
+                    Assertions delegate(int n) { return assertThat(n); }
+                    void verify(Assertions value) { value.isPositive(); }
+                }
+                class Other { static void assertThat(int n) {} }
+                """);
+        CheckResult outcome = result(DISCARDED_ASSERTION);
+        Assertions.assertEquals(2, outcome.findings().size(), outcome.toString());
+        assertLocated(outcome.findings().getFirst(), "src/test/java/example/Checks.java", 6);
+        assertLocated(outcome.findings().getLast(), "src/test/java/example/Checks.java", 7);
+        Assertions.assertTrue(results(Map.of(), Set.of(DISCARDED_ASSERTION)).stream()
+                .anyMatch(result -> result.rule().id().equals(DISCARDED_ASSERTION) && result.status() == Status.SKIPPED));
     }
 
     @Test

@@ -1,6 +1,7 @@
 package io.github.netakiryosuke.harness.rules.testing;
 
 import com.sun.source.tree.AnnotationTree;
+import com.sun.source.tree.ExpressionStatementTree;
 import com.sun.source.tree.MemberReferenceTree;
 import com.sun.source.tree.MethodInvocationTree;
 import com.sun.source.tree.MethodTree;
@@ -29,6 +30,7 @@ public final class TestingRules {
     private static final String INJECT_MOCKS = "org.mockito.InjectMocks";
     private static final String MOCK_MVC = "org.springframework.test.web.servlet.MockMvc";
     private static final String JUPITER_ASSERTIONS = "org.junit.jupiter.api.Assertions";
+    private static final String ASSERTJ_API = "org.assertj.core.api";
     private static final Set<String> REPLACEABLE_ASSERTIONS = Set.of(
             "assertEquals", "assertNotEquals", "assertArrayEquals", "assertIterableEquals",
             "assertSame", "assertNotSame", "assertTrue", "assertFalse",
@@ -94,6 +96,12 @@ public final class TestingRules {
                 "import org.junit.jupiter.api.Assertions;\n\nAssertions.assertEquals(expected, actual);",
                 "import org.assertj.core.api.Assertions;\n\nAssertions.assertThat(actual).isEqualTo(expected);"));
 
+    /** AssertJの検証オブジェクトを作るだけでは期待値が検証されない。 */
+    private static final Rule DISCARDED_ASSERTION = new Rule(NAME, "testing.no-discarded-assert-that", "javac", 1,
+            "AssertJのassertThatで作った検証オブジェクトを単独の文で捨てない",
+            "isEqualToなどの検証を続けるか、検証オブジェクトをヘルパーに渡してください。",
+            new RuleExample("java", "Assertions.assertThat(actual);", "Assertions.assertThat(actual).isEqualTo(expected);"));
+
     /**
      * Data JDBCテストの初期化を追えるよう、宣言されたSqlが参照する固定クラスパスリソースを確認する。
      * DDLはモジュールのリソースに置き、初期データが不要なテストへのSqlの追加は求めない。
@@ -105,7 +113,8 @@ public final class TestingRules {
                 "// クラスパスに seed/orders.sql が存在しない\n@DataJdbcTest\n@Sql(\"/seed/orders.sql\")",
                 "// src/test/resources/seed/orders.sql に初期データを置く\n@DataJdbcTest\n@Sql(\"/seed/orders.sql\")"));
 
-    private static final List<Rule> RULES = List.of(NO_INJECT_MOCKS, GIVEN_WHEN_THEN, USE_MOCKMVC_TESTER, DATA_JDBC_SQL, USE_ASSERTJ);
+    private static final List<Rule> RULES = List.of(NO_INJECT_MOCKS, GIVEN_WHEN_THEN, USE_MOCKMVC_TESTER,
+            DATA_JDBC_SQL, USE_ASSERTJ, DISCARDED_ASSERTION);
 
     public static final StaticRuleSet SET = new StaticRuleSet(NAME, RULES, Set.of(DataJdbcSql.RESOURCE_ROOTS),
             TestingRules::evaluate);
@@ -116,6 +125,7 @@ public final class TestingRules {
                 NO_INJECT_MOCKS, TestingRules::noInjectMocks,
                 USE_MOCKMVC_TESTER, checkMethodUse(USE_MOCKMVC_TESTER, MOCK_MVC, Set.of("perform"), "MockMvc.performを直接参照しています"),
                 USE_ASSERTJ, checkMethodUse(USE_ASSERTJ, JUPITER_ASSERTIONS, REPLACEABLE_ASSERTIONS, "JUnit JupiterのAssertionsを参照しています"),
+                DISCARDED_ASSERTION, TestingRules::discardedAssertion,
                 GIVEN_WHEN_THEN, (unit, findings) -> {
                     if (givenWhenThen(unit, findings)) {
                         applicable.add(GIVEN_WHEN_THEN);
@@ -190,6 +200,21 @@ public final class TestingRules {
             }
         }
         return false;
+    }
+
+    private static void discardedAssertion(JavaAnalysis.Unit unit, List<CheckResult.Finding> findings) {
+        new TreePathScanner<Void, Void>() {
+            @Override
+            public Void visitExpressionStatement(ExpressionStatementTree statement, Void unused) {
+                if (statement.getExpression() instanceof MethodInvocationTree call
+                        && unit.trees().getElement(new TreePath(getCurrentPath(), call)) instanceof ExecutableElement method
+                        && method.getSimpleName().contentEquals("assertThat")
+                        && unit.elements().getPackageOf(method).getQualifiedName().contentEquals(ASSERTJ_API)) {
+                    findings.add(unit.finding(DISCARDED_ASSERTION, call, "assertThatの戻り値を検証せずに捨てています"));
+                }
+                return super.visitExpressionStatement(statement, unused);
+            }
+        }.scan(unit.tree(), null);
     }
 
     private static JavaAnalysis.Check checkMethodUse(Rule rule, String qualifiedOwner, Set<String> methods, String message) {

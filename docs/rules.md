@@ -68,6 +68,7 @@
 | [`sqlfluff.RF02`](#sqlfluffrf02) | `sql` | 複数表を参照するクエリの列を修飾する | `disabledRules` / `resourceRules` | 可 |
 | [`testing.data-jdbc-sql`](#testingdata-jdbc-sql) | `testing` | DataJdbcTestの@Sqlはモジュールのリソースを参照し、DDLはリソースに置く | `disabledRules` | 可 |
 | [`testing.given-when-then`](#testinggiven-when-then) | `testing` | JUnitテストにGiven・When・Thenの構造コメントを置く | `disabledRules` | 可 |
+| [`testing.no-discarded-assert-that`](#testingno-discarded-assert-that) | `testing` | AssertJのassertThatで作った検証オブジェクトを単独の文で捨てない | `disabledRules` | 可 |
 | [`testing.no-inject-mocks`](#testingno-inject-mocks) | `testing` | テストでMockitoの@InjectMocksを使用しない | `disabledRules` | 可 |
 | [`testing.use-assertj`](#testinguse-assertj) | `testing` | テストの値や例外の検証にAssertJを使う | `disabledRules` | 可 |
 | [`testing.use-mockmvc-tester`](#testinguse-mockmvc-tester) | `testing` | MVCテストでMockMvc.performの代わりにMockMvcTesterを使う | `disabledRules` | 可 |
@@ -1682,6 +1683,30 @@ void looksUpOrder() {
     // Then
     Assertions.assertThat(actual.id()).isEqualTo(id);
 }
+```
+
+- 規約セット `testing`
+- 検証ツール javac
+- 規約版 1
+- 規約単位の選択 `disabledRules`
+- 例外申請 可
+
+## testing.no-discarded-assert-that
+
+AssertJのassertThatで作った検証オブジェクトを単独の文で捨てない。
+
+isEqualToなどの検証を続けるか、検証オブジェクトをヘルパーに渡してください。
+
+**検出例**
+
+```java
+Assertions.assertThat(actual);
+```
+
+**準拠例**
+
+```java
+Assertions.assertThat(actual).isEqualTo(expected);
 ```
 
 - 規約セット `testing`
