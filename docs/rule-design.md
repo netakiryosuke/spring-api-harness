@@ -18,6 +18,14 @@
 
 検査結果は `CheckResult.completed`、`skipped`、`error` で生成する。未承認の違反が一件でもあればFAIL、全件が承認された場合だけWAIVEDになる。SKIPPEDとERRORには理由を付ける。途中で解析に失敗した場合はERRORに検出済みの違反を添えられるが、その実行では承認を適用しない。
 
+## Spring規約の追加先
+
+[SpringRules](../src/main/java/io/github/netakiryosuke/harness/rules/spring/SpringRules.java) に規約を登録する。プロキシを経由できるかは `ProxyBoundaryCheck`、DBへの書き込みにトランザクション境界があるかは `TransactionBoundaryCheck` が判定する。両者が使うオーバーライドと自己呼び出しの判定は `AdviceBoundaryCheck` に置く。
+
+HTTP Mappingを使う規約は `HTTP_RULES` にも追加し、`HttpHandlerCheck` で判定する。[ControllerMappings](../src/main/java/io/github/netakiryosuke/harness/rules/spring/ControllerMappings.java) はメソッドの宣言と型を具体的なControllerごとに解決する。解決結果は同じモジュールの検査中だけ共有し、診断とエラーは規約ごとに記録する。
+
+テストは [規約セットごとのテスト](../src/test/java/io/github/netakiryosuke/harness/rules/spring/) に追加する。`RuleSetTestSupport` を使うと、一時ディレクトリでサンプルのソースと検査入力を用意できる。
+
 ## 追加時の確認
 
 1. 安定した規約IDと版を決める。既存ツールにIDがあれば、`sqlfluff.CP01` のようにツール名を付ける。廃止済みのIDは再利用しない。
