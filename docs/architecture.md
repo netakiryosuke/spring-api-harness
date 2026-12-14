@@ -53,6 +53,8 @@ Java規約とレイヤー依存を検査する場合は、[READMEのプラグイ
 </configuration>
 ```
 
+`ruleSettings` に未知のキーがある場合は、キー名を列挙してERRORにする。親POMからの設定の継承やセット間の共有に対応するため、未選択のセットの既知のキーも受け付ける。
+
 | 設定 | 用途 |
 | --- | --- |
 | `ddd.entities`、`ddd.valueObjects`、`ddd.aggregates`、`ddd.services`、`ddd.repositories` | Domainの役割を識別するパッケージ。カンマ区切りで指定できる。既定は `basePackage.domain` 以下の `entity`、`valueobject`、`aggregate`、`service`、`repository` |

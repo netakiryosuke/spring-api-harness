@@ -102,7 +102,9 @@ public final class LayeredRules {
     }
 
     public static final StaticRuleSet SET = new StaticRuleSet(NAME,
-            CHECKS.stream().map(DependencyCheck::rule).toList(), LayeredRules::evaluate);
+            CHECKS.stream().map(DependencyCheck::rule).toList(),
+            Set.of(REQUIRE_FOUR_LAYERS, "layered.applicationDtoPackages", "layered.foreignInternalPackages",
+                    "layered.slicePattern"), LayeredRules::evaluate);
 
     private record DependencyCheck(Rule rule, BiFunction<Rule, CompiledSources, CheckResult> check) {}
 

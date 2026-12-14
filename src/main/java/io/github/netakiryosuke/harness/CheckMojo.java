@@ -74,6 +74,8 @@ public final class CheckMojo extends RuleMojo {
         if (selected.isEmpty() || !known.containsAll(selected)) {
             throw new IllegalArgumentException("未対応または空の規約セット: " + selected);
         }
+        Map<String, String> settings = ruleSettings == null ? Map.of() : ruleSettings;
+        RuleCatalog.validateSettingKeys(settings.keySet());
         Set<String> disabled = disabledRuleIds();
         if (project.getPackaging().equals("pom")) {
             return configured.stream().flatMap(set -> set.rules().stream())
@@ -86,7 +88,7 @@ public final class CheckMojo extends RuleMojo {
         try (JavaAnalysis analysis = new JavaAnalysis()) {
             StaticRuleSet.Inputs inputs = new StaticRuleSet.Inputs(base,
                     base.resolve(project.getBuild().getOutputDirectory()).normalize(), roots, sources, basePackage,
-                    () -> javaInput(base, build, sources), ruleSettings == null ? Map.of() : Map.copyOf(ruleSettings), analysis);
+                    () -> javaInput(base, build, sources), Map.copyOf(settings), analysis);
             return configured.stream().flatMap(set -> selected.contains(set.name())
                     ? set.evaluate(inputs, disabled).stream()
                     : set.rules().stream().map(rule -> CheckResult.skipped(rule, set.name() + "規約セット未選択"))).toList();

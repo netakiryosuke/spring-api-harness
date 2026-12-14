@@ -38,6 +38,16 @@ public final class RuleCatalog {
         return id != null && RETIRED_IDS.contains(id);
     }
 
+    public static void validateSettingKeys(Set<String> keys) {
+        // 親POMからの継承とセット間の共有があるため、未選択のセットの設定も受け付ける。
+        List<String> unknown = keys.stream()
+                .filter(key -> STATIC_SETS.stream().noneMatch(set -> set.settingKeys().contains(key)))
+                .sorted().toList();
+        if (!unknown.isEmpty()) {
+            throw new IllegalArgumentException("ruleSettingsに不明な設定キーがあります: " + unknown);
+        }
+    }
+
     public static Rule byId(String id) {
         return id == null ? null : BY_ID.get(id);
     }

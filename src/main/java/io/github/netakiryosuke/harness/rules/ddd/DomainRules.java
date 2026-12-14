@@ -62,7 +62,10 @@ public final class DomainRules {
             "// 同じEntityのフィールド\n@Enumerated(EnumType.STRING)\nOrderStatus status;");
 
     private static final List<Rule> RULES = List.of(MODELS, PORTS, CONTRACTS, CRUD, CLOCK, ADAPTERS, ENUMS);
-    public static final StaticRuleSet SET = new StaticRuleSet(NAME, RULES, DomainRules::evaluate);
+    public static final StaticRuleSet SET = new StaticRuleSet(NAME, RULES,
+            Set.of("ddd.entities", "ddd.valueObjects", "ddd.aggregates", "ddd.services", "ddd.repositories",
+                    "ddd.ports", "ddd.portContracts", "ddd.externalSdkPackages", "ddd.enumStorage"),
+            DomainRules::evaluate);
     private static final Set<String> JPA_ENTITY = Set.of("jakarta.persistence.Entity", "javax.persistence.Entity");
     private static final Set<String> JPA_MAPPED_SUPERCLASS = Set.of("jakarta.persistence.MappedSuperclass", "javax.persistence.MappedSuperclass");
     private static final Set<String> JPA_ID = Set.of("jakarta.persistence.Id", "javax.persistence.Id",

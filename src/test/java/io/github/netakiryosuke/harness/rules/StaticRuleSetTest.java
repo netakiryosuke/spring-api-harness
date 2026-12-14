@@ -11,6 +11,15 @@ class StaticRuleSetTest {
     private static final Rule SECOND = rule("test.second");
 
     @Test
+    void acceptsSharedAndInheritedSettingsAndListsOnlyUnknownKeys() {
+        RuleCatalog.validateSettingKeys(Set.of("layered.requireFourLayers", "ddd.ports", "ddd.repositories",
+                "spring.proxyTargetClass", "testing.resourceRoots"));
+        IllegalArgumentException error = Assertions.assertThrows(IllegalArgumentException.class,
+                () -> RuleCatalog.validateSettingKeys(Set.of("spring.pathPatterns", "layered.requireFourLayer", "ddd.ports")));
+        Assertions.assertTrue(error.getMessage().contains("[layered.requireFourLayer, spring.pathPatterns]"));
+    }
+
+    @Test
     void reportsEveryDeclaredRuleEvenWhenNothingIsFound() {
         StaticRuleSet set = new StaticRuleSet("test", List.of(FIRST, SECOND),
                 (inputs, enabled) -> enabled.reversed().stream().map(rule -> CheckResult.completed(rule, List.of())).toList());
