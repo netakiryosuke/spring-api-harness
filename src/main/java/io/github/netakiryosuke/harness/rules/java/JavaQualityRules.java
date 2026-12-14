@@ -52,10 +52,12 @@ public final class JavaQualityRules {
                     "catch (IOException e) {\n    throw new IllegalStateException(\"読込失敗\");\n}",
                     "catch (IOException e) {\n    throw new IllegalStateException(\"読込失敗\", e);\n}"));
     /** Filesから直接取得したリソースを閉じる。ストリームの中間操作は元のリソースの所有権を引き継ぐ。 */
-    static final Rule CLOSE = rule("close-resource", "直接取得したI/Oリソースを解放する",
-            "try-with-resourcesでリソースを閉じるか、呼び出し側へ所有権を返してください。",
-            "return Files.newBufferedReader(path).readLine();",
-            "try (BufferedReader reader = Files.newBufferedReader(path)) {\n    return reader.readLine();\n}");
+    static final Rule CLOSE = new Rule(SET_NAME, "java.close-resource", "javac", 2,
+            "直接取得したI/Oリソースを解放する",
+            "早期returnでも解放できるようにtry-with-resourcesを使うか、呼び出し側へ所有権を返してください。",
+            new RuleExample("java",
+                    "return Files.newBufferedReader(path).readLine();",
+                    "try (BufferedReader reader = Files.newBufferedReader(path)) {\n    return reader.readLine();\n}"));
     /** 共有された非スレッドセーフな型や、等価性が変更されるMapキーを避ける。 */
     static final Rule MUTABLE = rule("mutable-shared-type", "既知の非スレッドセーフ型を共有せず、可変キーを避ける",
             "スレッドごとに保持するか、Mapには不変キーを使ってください。",
@@ -83,11 +85,6 @@ public final class JavaQualityRules {
     private static final Set<String> OPTIONAL_GET = Set.of("get", "getAsInt", "getAsLong", "getAsDouble");
     private static final Set<String> SHARED_TYPES = Set.of("java.text.SimpleDateFormat", "java.text.DecimalFormat",
             "java.security.MessageDigest", "java.util.Calendar");
-    private static final Set<String> FILE_FACTORIES = Set.of("lines", "list", "walk", "find", "newBufferedReader",
-            "newBufferedWriter", "newInputStream", "newOutputStream", "newDirectoryStream", "newByteChannel");
-    private static final String CLOSEABLE = "java.lang.AutoCloseable";
-    private static final String BASE_STREAM = "java.util.stream.BaseStream";
-    private static final String UNRELEASED_FILE = "Filesから取得したリソースの解放を確認できません";
     private static final Set<String> COMPARISONS = Set.of("EQUAL_TO", "NOT_EQUAL_TO", "LESS_THAN", "LESS_THAN_EQUAL",
             "GREATER_THAN", "GREATER_THAN_EQUAL");
 
@@ -99,8 +96,13 @@ public final class JavaQualityRules {
     private static Map<Rule, JavaAnalysis.Check> checks() {
         Map<Rule, JavaAnalysis.Check> checks = new LinkedHashMap<>();
         for (Rule rule : RULES) {
-            checks.put(rule, rule.equals(QUALIFIED_TYPE) ? UnnecessaryQualifiedTypeCheck::inspect
-                    : (unit, findings) -> new Inspector(unit, rule, findings).scan(unit.tree(), null));
+            if (rule.equals(QUALIFIED_TYPE)) {
+                checks.put(rule, UnnecessaryQualifiedTypeCheck::inspect);
+            } else if (rule.equals(CLOSE)) {
+                checks.put(rule, JavaResourceCheck::inspect);
+            } else {
+                checks.put(rule, (unit, findings) -> new Inspector(unit, rule, findings).scan(unit.tree(), null));
+            }
         }
         return Map.copyOf(checks);
     }
@@ -225,10 +227,6 @@ public final class JavaQualityRules {
                 }
                 if (rule.equals(COMPARISON) && owner.equals("java.lang.String") && methodName.equals("equals")) {
                     report(node, "文字列の値の比較にはObjects.equalsを使用してください");
-                }
-                if (rule.equals(CLOSE) && node instanceof MethodInvocationTree factory
-                        && owner.equals("java.nio.file.Files") && FILE_FACTORIES.contains(methodName)) {
-                    checkFileResource(factory);
                 }
             }
         }
@@ -370,100 +368,6 @@ public final class JavaQualityRules {
                         || Set.of("java.util.ArrayList", "java.util.HashSet", "java.util.Date").contains(erased(key))) {
                     report(node, "変更可能な型をMapのキーに使用しています");
                 }
-            }
-        }
-
-        private void checkFileResource(MethodInvocationTree factory) {
-            TreePath value = resourcePipeline(getCurrentPath());
-            TreePath use = value.getParentPath();
-            if (use.getLeaf() instanceof VariableTree declaration && declaration.getInitializer() == value.getLeaf()
-                    && unit.trees().getElement(use) instanceof VariableElement variable
-                    && variable.getKind() == ElementKind.LOCAL_VARIABLE && subtype(variable.asType(), CLOSEABLE)) {
-                checkLocalResource(declaration, variable, use.getParentPath());
-            } else if (discardedOrConsumed(value, use)) {
-                report(factory, UNRELEASED_FILE);
-            }
-        }
-
-        private boolean discardedOrConsumed(TreePath value, TreePath use) {
-            if (use.getLeaf() instanceof ExpressionStatementTree) {
-                return true;
-            }
-            TreePath call = receiverCall(value);
-            return call != null && !closes(call) && (subtype(unit.trees().getTypeMirror(value), BASE_STREAM)
-                    || !subtype(unit.trees().getTypeMirror(call), CLOSEABLE) || borrowsReader(call));
-        }
-
-        private boolean borrowsReader(TreePath call) {
-            // BufferedReader.lines() のストリームを閉じても、読み取り元のReaderは開いたままになる。
-            return unit.trees().getElement(call) instanceof ExecutableElement method
-                    && name(method.getEnclosingElement()).equals("java.io.BufferedReader")
-                    && method.getSimpleName().contentEquals("lines") && method.getParameters().isEmpty();
-        }
-
-        private TreePath resourcePipeline(TreePath origin) {
-            TreePath value = outsideWrappers(origin);
-            // 中間操作を経由したストリームにも、元のリソースを閉じる責任が残る。
-            TreePath call = receiverCall(value);
-            while (call != null && subtype(unit.trees().getTypeMirror(value), BASE_STREAM)
-                    && unit.trees().getElement(call) instanceof ExecutableElement method && subtype(method.getReturnType(), BASE_STREAM)) {
-                value = outsideWrappers(call);
-                call = receiverCall(value);
-            }
-            return value;
-        }
-
-        private static TreePath outsideWrappers(TreePath value) {
-            while (value.getParentPath().getLeaf() instanceof ParenthesizedTree
-                    || value.getParentPath().getLeaf() instanceof TypeCastTree) {
-                value = value.getParentPath();
-            }
-            return value;
-        }
-
-        private static TreePath receiverCall(TreePath value) {
-            TreePath access = value.getParentPath();
-            if (access.getLeaf() instanceof MemberSelectTree select && select.getExpression() == value.getLeaf()) {
-                TreePath call = access.getParentPath();
-                if (call.getLeaf() instanceof MethodInvocationTree invocation && invocation.getMethodSelect() == select) {
-                    return call;
-                }
-            }
-            return null;
-        }
-
-        private static boolean closes(TreePath call) {
-            return call != null && call.getLeaf() instanceof MethodInvocationTree invocation
-                    && invocation.getMethodSelect() instanceof MemberSelectTree select && select.getIdentifier().contentEquals("close")
-                    && invocation.getArguments().isEmpty();
-        }
-
-        private void checkLocalResource(VariableTree node, VariableElement variable, TreePath owner) {
-            if (!(owner.getLeaf() instanceof BlockTree)) {
-                return;
-            }
-            boolean[] handled = {false};
-            new TreePathScanner<Void, Void>() {
-                @Override
-                public Void visitIdentifier(IdentifierTree id, Void unused) {
-                    if (variable.equals(unit.trees().getElement(getCurrentPath()))) {
-                        TreePath value = resourcePipeline(getCurrentPath());
-                        TreePath use = value.getParentPath();
-                        Tree parent = use.getLeaf();
-                        if (closes(receiverCall(value)) || parent instanceof ReturnTree) {
-                            handled[0] = true;
-                        } else if (parent instanceof TryTree statement) {
-                            handled[0] |= statement.getResources().contains(value.getLeaf());
-                        } else if (parent instanceof VariableTree alias
-                                && use.getParentPath().getLeaf() instanceof TryTree statement) {
-                            handled[0] |= statement.getResources().contains(alias);
-                        }
-                    }
-                    return super.visitIdentifier(id, unused);
-                }
-            }.scan(owner, null);
-            if (!handled[0]) {
-                report(node, UNRELEASED_FILE);
             }
         }
 

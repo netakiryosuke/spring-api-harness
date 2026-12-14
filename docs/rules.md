@@ -530,7 +530,7 @@ String name = "Ada";
 
 直接取得したI/Oリソースを解放する。
 
-try-with-resourcesでリソースを閉じるか、呼び出し側へ所有権を返してください。
+早期returnでも解放できるようにtry-with-resourcesを使うか、呼び出し側へ所有権を返してください。
 
 **検出例**
 
@@ -548,7 +548,7 @@ try (BufferedReader reader = Files.newBufferedReader(path)) {
 
 - 規約セット `java-quality`
 - 検証ツール javac
-- 規約版 1
+- 規約版 2
 - 規約単位の選択 `disabledRules`
 - 例外申請 可
 
