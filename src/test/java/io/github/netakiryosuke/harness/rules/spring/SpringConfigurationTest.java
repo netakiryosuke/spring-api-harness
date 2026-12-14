@@ -87,6 +87,20 @@ class SpringConfigurationTest extends RuleSetTestSupport {
     }
 
     @Test
+    void circularReferenceApprovalsIgnoreLineEndingsButRetainTheConfiguration() throws Exception {
+        String content = "spring.config.activate.on-profile=dev\nspring.main.allow-circular-references=true\n";
+        CheckResult.Finding original = circularFinding(content);
+        Assertions.assertNotNull(original.fingerprint());
+        Assertions.assertEquals(original, circularFinding(content.replace("\n", "\r\n")));
+        Assertions.assertNotEquals(original.fingerprint(), circularFinding(content.replace("dev", "test")).fingerprint());
+    }
+
+    private CheckResult.Finding circularFinding(String content) throws Exception {
+        file("src/main/resources/application.properties", content);
+        return run(SpringRules.SET, List.of(), Map.of()).get("spring.no-circular-references").findings().getFirst();
+    }
+
+    @Test
     void springRejectsCircularReferencesInPropertiesAndFlowYaml() throws Exception {
         file("src/main/resources/application.properties", "spring.main.allow-circular-references=true");
         file("src/main/resources/application-dev.yml", "spring: { main: { allow-circular-references: true } }");

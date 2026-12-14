@@ -43,7 +43,7 @@ final class SpringConfiguration {
             }
             for (Path file : files) {
                 String relative = inputs.base().relativize(file).toString().replace('\\', '/');
-                String content = Files.readString(file);
+                String content = Files.readString(file).replace("\r\n", "\n");
                 int index = 0;
                 for (Object document : documents(file, content)) {
                     if (settings(document, CIRCULAR_KEY).stream().anyMatch("true"::equalsIgnoreCase)) {
