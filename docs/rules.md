@@ -1427,25 +1427,25 @@ class OrderProperties {
 
 既知のDB書き込みを行うApplicationServiceにトランザクション境界を置く。
 
-書き込みを含むユースケースの型またはメソッドに@Transactionalを付けてください。
+同期コールバックでの書き込みも含め、ユースケースの型またはメソッドに@Transactionalを付けてください。
 
 **検出例**
 
 ```java
-// application層の@Service。repositoryはCrudRepositoryで、クラスに@Transactionalはない
-public void place(Order order) { repository.save(order); }
+// application層の@Service。クラスに@Transactionalはない
+public void place(List<Order> orders) { orders.stream().forEach(repository::save); }
 ```
 
 **準拠例**
 
 ```java
 @Transactional
-public void place(Order order) { repository.save(order); }
+public void place(List<Order> orders) { orders.stream().forEach(repository::save); }
 ```
 
 - 規約セット `spring`
 - 検証ツール javac / Spring
-- 規約版 1
+- 規約版 2
 - 規約単位の選択 `disabledRules`
 - 例外申請 可
 

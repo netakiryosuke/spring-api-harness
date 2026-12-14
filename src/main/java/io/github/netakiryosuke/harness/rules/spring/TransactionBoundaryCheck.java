@@ -18,6 +18,9 @@ import java.util.Set;
 final class TransactionBoundaryCheck extends AdviceBoundaryCheck {
     private static final Set<String> TRANSACTIONAL = Set.of("org.springframework.transaction.annotation.Transactional",
             "jakarta.transaction.Transactional", "javax.transaction.Transactional");
+    private static final String STREAM = "java.util.stream.Stream";
+    private static final String BASE_STREAM = "java.util.stream.BaseStream";
+    private static final Set<String> STREAM_FACTORIES = Set.of("of", "ofNullable", "empty", "iterate", "generate");
 
     TransactionBoundaryCheck(JavaAnalysis.Unit unit, List<CheckResult.Finding> findings) {
         super(unit, SpringRules.TRANSACTION, findings);
@@ -49,7 +52,7 @@ final class TransactionBoundaryCheck extends AdviceBoundaryCheck {
                 if (!result[0] && unit.trees().getElement(getCurrentPath()) instanceof ExecutableElement target) {
                     result[0] = writes(target)
                             || selfCall(call, owner, target) && writesIn(target, visited)
-                            || synchronousForEach(target) && callbackWrites(new TreePath(getCurrentPath(),
+                            || synchronousForEach(getCurrentPath(), target) && callbackWrites(new TreePath(getCurrentPath(),
                                     call.getArguments().getFirst()), owner, visited);
                 }
                 return result[0] ? null : super.visitMethodInvocation(call, unused);
@@ -68,14 +71,43 @@ final class TransactionBoundaryCheck extends AdviceBoundaryCheck {
         return result[0];
     }
 
-    private boolean synchronousForEach(ExecutableElement method) {
-        if (!method.getSimpleName().contentEquals("forEach") || method.getParameters().size() != 1) {
+    private boolean synchronousForEach(TreePath call, ExecutableElement method) {
+        String operation = method.getSimpleName().toString();
+        if (!(operation.equals("forEach") || operation.equals("forEachOrdered")) || method.getParameters().size() != 1) {
             return false;
         }
         TypeMirror receiver = method.getEnclosingElement().asType();
         String callbackType = unit.types().erasure(method.getParameters().getFirst().asType()).toString();
-        return callbackType.equals("java.util.function.Consumer") && subtype(receiver, "java.lang.Iterable")
-                || callbackType.equals("java.util.function.BiConsumer") && subtype(receiver, "java.util.Map");
+        if (callbackType.equals("java.util.function.Consumer") && subtype(receiver, STREAM)) {
+            return sequentialStream(call);
+        }
+        return operation.equals("forEach") && (callbackType.equals("java.util.function.Consumer") && subtype(receiver, "java.lang.Iterable")
+                || callbackType.equals("java.util.function.BiConsumer") && subtype(receiver, "java.util.Map"));
+    }
+
+    private boolean sequentialStream(TreePath call) {
+        // 終端側から見て最初の実行方式指定を優先する。引数など由来が不明なStreamは追わない。
+        while (call.getLeaf() instanceof MethodInvocationTree invocation
+                && invocation.getMethodSelect() instanceof MemberSelectTree select) {
+            call = new TreePath(new TreePath(call, select), select.getExpression());
+            if (!(call.getLeaf() instanceof MethodInvocationTree)
+                    || !(unit.trees().getElement(call) instanceof ExecutableElement step)) {
+                return false;
+            }
+            String operation = step.getSimpleName().toString();
+            TypeMirror owner = step.getEnclosingElement().asType();
+            if (subtype(owner, "java.util.Collection")) {
+                return operation.equals("stream") && step.getParameters().isEmpty();
+            }
+            if (!subtype(owner, BASE_STREAM) || operation.equals("parallel")) {
+                return false;
+            }
+            if (operation.equals("sequential")
+                    || name(step.getEnclosingElement()).equals(STREAM) && STREAM_FACTORIES.contains(operation)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private boolean callbackWrites(TreePath path, Element owner, Set<ExecutableElement> visited) {

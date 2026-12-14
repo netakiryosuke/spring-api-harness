@@ -70,13 +70,13 @@ public final class SpringRules {
                 "spring.main.allow-circular-references=true",
                 "spring.main.allow-circular-references=false"));
     /** DB更新をユースケース単位で完了できるよう、既知の書き込みを追跡し境界の注釈を確認する。 */
-    static final Rule TRANSACTION = rule("transaction-boundary", "既知のDB書き込みを行うApplicationServiceにトランザクション境界を置く",
-            "書き込みを含むユースケースの型またはメソッドに@Transactionalを付けてください。",
-            """
-            // application層の@Service。repositoryはCrudRepositoryで、クラスに@Transactionalはない
-            public void place(Order order) { repository.save(order); }
-            """,
-            "@Transactional\npublic void place(Order order) { repository.save(order); }");
+    static final Rule TRANSACTION = new Rule(NAME, "spring.transaction-boundary", "javac / Spring", 2,
+            "既知のDB書き込みを行うApplicationServiceにトランザクション境界を置く",
+            "同期コールバックでの書き込みも含め、ユースケースの型またはメソッドに@Transactionalを付けてください。",
+            new RuleExample("java",
+                    "// application層の@Service。クラスに@Transactionalはない\n"
+                    + "public void place(List<Order> orders) { orders.stream().forEach(repository::save); }",
+                    "@Transactional\npublic void place(List<Order> orders) { orders.stream().forEach(repository::save); }"));
     /** 更新対象がなかった場合にも成功と扱う見落としを防ぐため、更新件数の直接破棄を検出する。 */
     static final Rule UPDATE_COUNT = rule("jdbc-update-count", "Spring JDBCの単一のデータ更新で更新件数を直接捨てない",
             "更新件数を返すか、件数を受け取って操作の契約に合うか検証してください。",

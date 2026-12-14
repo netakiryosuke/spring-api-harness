@@ -149,6 +149,39 @@ class AdviceBoundaryTest extends RuleSetTestSupport {
     }
 
     @Test
+    void followsSequentialStreamWritesOnlyWhenTheirExecutionModeIsKnown() throws Exception {
+        List<Path> sources = List.of(
+                annotation("org.springframework.stereotype.Component", ""),
+                annotation("org.springframework.transaction.annotation.Transactional", ""),
+                file("example/domain/repository/Repo.java",
+                        "package example.domain.repository; public interface Repo { void save(String item); }"),
+                file("example/application/Writer.java", """
+                        package example.application;
+                        import java.util.List;
+                        import java.util.stream.Stream;
+                        import org.springframework.stereotype.Component;
+                        import org.springframework.transaction.annotation.Transactional;
+                        @Component class Writer {
+                            example.domain.repository.Repo repo;
+                            void direct(List<String> xs) { xs.stream().forEach(repo::save); }
+                            void filtered(List<String> xs) { xs.stream().filter(s -> !s.isEmpty()).forEachOrdered(s -> repo.save(s)); }
+                            void explicit(Stream<String> xs) { xs.sequential().forEach(repo::save); }
+                            void factory() { Stream.of("a").forEach(repo::save); }
+                            void parallel(List<String> xs) { xs.parallelStream().forEach(repo::save); }
+                            void switched(List<String> xs) { xs.stream().parallel().forEachOrdered(repo::save); }
+                            void unknown(Stream<String> xs) { xs.forEach(repo::save); }
+                            void lazy(List<String> xs) { xs.stream().peek(repo::save); }
+                            @Transactional void guarded(List<String> xs) { xs.stream().forEach(repo::save); }
+                        }
+                        """));
+        CheckResult result = run(SpringRules.SET, sources, Map.of()).get("spring.transaction-boundary");
+        Assertions.assertEquals(4, result.findings().size(), result.toString());
+        for (String name : List.of("direct", "filtered", "explicit", "factory")) {
+            Assertions.assertTrue(result.findings().stream().anyMatch(finding -> finding.target().contains(name)), result.toString());
+        }
+    }
+
+    @Test
     void springFollowsOnlyKnownSynchronousCallbacksForDatabaseWrites() throws Exception {
         List<Path> sources = List.of(
                 annotation("org.springframework.stereotype.Component", ""),
