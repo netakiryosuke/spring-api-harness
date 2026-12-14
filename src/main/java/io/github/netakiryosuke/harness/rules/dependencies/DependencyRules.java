@@ -8,11 +8,12 @@ public final class DependencyRules {
     /**
      * 利用するライブラリの変更を人間がレビューできるよう、Mavenの直接依存の追加・削除・バージョン変更には個別の承認を求める。
      * Gitのmerge baseとheadのPOMを比較し、一致する承認がない変更を報告する。
+     * 同じPOMのプロファイルで版が変わる場合は、既定値と参照先の両方を比較する。
      * @see PomDependencies
      */
     public static final Rule DIRECT_DEPENDENCIES = new Rule("dependencies", "maven.direct-dependency-change",
             "Git / Maven POM", 2, "直接依存の変更には個別承認を要する",
-            "依存変更を確認し、必要な場合は対象の座標と変更理由をレビューに提示してください。",
+            "プロファイルによる版の上書きも確認し、必要な場合は対象の座標と変更理由をレビューに提示してください。",
             "diff",
             "# pom.xml の example:client\n-<version>1.0</version>\n+<version>2.0</version>",
             "# example:client の版を維持\n <version>1.0</version>");

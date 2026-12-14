@@ -131,20 +131,7 @@ public final class JavaAnalysis implements AutoCloseable {
         DiagnosticCollector<JavaFileObject> diagnostics = new DiagnosticCollector<>();
         StandardJavaFileManager manager = compiler.getStandardFileManager(diagnostics, Locale.ROOT, input.encoding());
         managers.add(manager);
-        manager.setLocationFromPaths(StandardLocation.CLASS_PATH, group.classpath());
-        if (group.files().stream().anyMatch(file -> file.getFileName().toString().equals("module-info.java"))) {
-            manager.setLocationFromPaths(StandardLocation.MODULE_PATH,
-                    group.classpath().stream().filter(path -> !path.equals(inputs.output())).toList());
-            manager.setLocationFromPaths(StandardLocation.SOURCE_PATH,
-                    group.files().stream().filter(file -> file.getFileName().toString().equals("module-info.java"))
-                            .map(Path::getParent).distinct().toList());
-        } else {
-            manager.setLocationFromPaths(StandardLocation.SOURCE_PATH, List.of());
-        }
-        List<String> options = new ArrayList<>(List.of("-proc:none", "-implicit:none"));
-        options.addAll(group.languageOptions());
-        JavacTask task = (JavacTask) compiler.getTask(null, manager, diagnostics, options, null,
-                manager.getJavaFileObjectsFromPaths(group.files()));
+        JavacTask task = createTask(compiler, manager, diagnostics, group, inputs.output());
         Trees trees = Trees.instance(task);
         Iterable<? extends CompilationUnitTree> parsed = task.parse();
         task.analyze();
@@ -159,6 +146,25 @@ public final class JavaAnalysis implements AutoCloseable {
                     tree.getSourceFile().getCharContent(false).toString(), inputs));
         }
         return List.copyOf(units);
+    }
+
+    /** 通常の型解析とJava内SQLの抽出で同じモジュール境界を使う。 */
+    public static JavacTask createTask(JavaCompiler compiler, StandardJavaFileManager manager,
+                                      DiagnosticCollector<JavaFileObject> diagnostics, StaticRuleSet.SourceSet group,
+                                      Path output) throws IOException {
+        manager.setLocationFromPaths(StandardLocation.CLASS_PATH, group.classpath());
+        List<Path> moduleRoots = group.files().stream()
+                .filter(file -> file.getFileName().toString().equals("module-info.java"))
+                .map(Path::getParent).distinct().toList();
+        manager.setLocationFromPaths(StandardLocation.SOURCE_PATH, moduleRoots);
+        if (!moduleRoots.isEmpty()) {
+            manager.setLocationFromPaths(StandardLocation.MODULE_PATH,
+                    group.classpath().stream().filter(path -> !path.equals(output)).toList());
+        }
+        List<String> options = new ArrayList<>(List.of("-proc:none", "-implicit:none"));
+        options.addAll(group.languageOptions());
+        return (JavacTask) compiler.getTask(null, manager, diagnostics, options, null,
+                manager.getJavaFileObjectsFromPaths(group.files()));
     }
 
     @Override

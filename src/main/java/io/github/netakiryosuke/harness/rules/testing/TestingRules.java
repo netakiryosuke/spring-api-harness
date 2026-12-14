@@ -102,7 +102,8 @@ public final class TestingRules {
 
     private static final List<Rule> RULES = List.of(NO_INJECT_MOCKS, GIVEN_WHEN_THEN, USE_MOCKMVC_TESTER, DATA_JDBC_SQL, USE_ASSERTJ);
 
-    public static final StaticRuleSet SET = new StaticRuleSet(NAME, RULES, TestingRules::evaluate);
+    public static final StaticRuleSet SET = new StaticRuleSet(NAME, RULES, Set.of(DataJdbcSql.RESOURCE_ROOTS),
+            TestingRules::evaluate);
 
     private static List<CheckResult> evaluate(StaticRuleSet.Inputs inputs, List<Rule> enabled) {
         Set<Rule> applicable = new HashSet<>();

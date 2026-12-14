@@ -3,8 +3,10 @@ package io.github.netakiryosuke.harness;
 import io.github.netakiryosuke.harness.rules.CheckResult;
 import io.github.netakiryosuke.harness.rules.Rule;
 import io.github.netakiryosuke.harness.rules.RuleCatalog;
+import io.github.netakiryosuke.harness.rules.StaticRuleSet;
 import io.github.netakiryosuke.harness.rules.sql.JavaSqlScanner;
 import io.github.netakiryosuke.harness.rules.sql.SqlRules;
+import org.apache.maven.plugin.MavenPluginManager;
 import org.apache.maven.plugin.MojoExecutionException;
 import org.apache.maven.plugin.MojoFailureException;
 import org.apache.maven.plugins.annotations.LifecyclePhase;
@@ -13,6 +15,7 @@ import org.apache.maven.plugins.annotations.Parameter;
 import org.apache.maven.plugins.annotations.ResolutionScope;
 import tools.jackson.databind.json.JsonMapper;
 
+import javax.inject.Inject;
 import java.io.IOException;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
@@ -32,6 +35,9 @@ import java.util.stream.Stream;
 public final class JavaSqlMojo extends SqlMojo {
     private static final int BATCH_SIZE = 12;
     private static final JsonMapper JSON = JsonMapper.builder().build();
+
+    @Inject
+    private MavenPluginManager plugins;
 
     @Parameter(property = "harness.sqlDialect")
     private String sqlDialect;
@@ -61,7 +67,10 @@ public final class JavaSqlMojo extends SqlMojo {
                 }
                 List<Path> classpath = project.getCompileClasspathElements().stream().map(Path::of).toList();
                 Charset charset = encoding == null ? StandardCharsets.UTF_8 : Charset.forName(encoding);
-                JavaSqlScanner.Scan scan = JavaSqlScanner.scan(base.toRealPath(), sources(base, build), classpath, charset, JavaLanguage.options(project, session, false));
+                Path output = base.resolve(project.getBuild().getOutputDirectory()).normalize();
+                StaticRuleSet.SourceSet main = new StaticRuleSet.SourceSet(sources(base, build),
+                        JavaLanguage.options(project, session, plugins, false), classpath);
+                JavaSqlScanner.Scan scan = JavaSqlScanner.scan(base.toRealPath(), output, main, charset);
                 errors.addAll(scan.errors());
                 count = scan.statements().size();
                 if (count > 0) {
@@ -91,9 +100,8 @@ public final class JavaSqlMojo extends SqlMojo {
             }
             checks.add(result);
         }
-        Reports.finish(build.resolve(Reports.DIRECTORY).resolve("java-sql.sarif"), checks,
-                Map.of("sqlDialect", String.valueOf(sqlDialect), "statements", Integer.toString(count)),
-                () -> Approvals.workingTree(base), getLog());
+        finishModule(base, build, "java-sql", checks,
+                Map.of("sqlDialect", String.valueOf(sqlDialect), "statements", Integer.toString(count)));
     }
 
     private List<Path> sources(Path base, Path build) throws IOException {

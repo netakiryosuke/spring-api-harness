@@ -30,7 +30,7 @@
 | [`java.harness-suppression`](#javaharness-suppression) | `java-quality` | SuppressWarningsでハーネスの規約IDを抑止しない | `disabledRules` | 可 |
 | [`java.mutable-shared-type`](#javamutable-shared-type) | `java-quality` | 既知の非スレッドセーフ型を共有せず、可変キーを避ける | `disabledRules` | 可 |
 | [`java.optional-usage`](#javaoptional-usage) | `java-quality` | Optionalの直接取得、フィールドと引数への使用を禁止する | `disabledRules` | 可 |
-| [`java.text-block`](#javatext-block) | `java-quality` | 複数行の文字列リテラルをテキストブロックにする | `disabledRules` | 可 |
+| [`java.text-block`](#javatext-block) | `java-quality` | Java 15以上で複数行の文字列リテラルをテキストブロックにする | `disabledRules` | 可 |
 | [`java.unnecessary-qualified-type`](#javaunnecessary-qualified-type) | `java-quality` | 不要な完全修飾型名を使用しない | `disabledRules` | 可 |
 | [`java.value-comparison`](#javavalue-comparison) | `java-quality` | 評価対象を左辺に置き、文字列の値をnull安全に比較する | `disabledRules` | 可 |
 | [`layered.application-contract`](#layeredapplication-contract) | `layered` | ApplicationのHTTP型と独自DTO・Commandを禁止する | `disabledRules` | 可 |
@@ -327,7 +327,7 @@ Java・親POM・BOM・プラグイン・Wrapperの変更を確認する。
 
 直接依存の変更には個別承認を要する。
 
-依存変更を確認し、必要な場合は対象の座標と変更理由をレビューに提示してください。
+プロファイルによる版の上書きも確認し、必要な場合は対象の座標と変更理由をレビューに提示してください。
 
 **検出例**
 
@@ -678,7 +678,7 @@ Order order = repository.findById(id).orElseThrow(OrderNotFoundException::new);
 
 ## java.text-block
 
-複数行の文字列リテラルをテキストブロックにする。
+Java 15以上で複数行の文字列リテラルをテキストブロックにする。
 
 複数の行をテキストブロックで記述してください。
 
@@ -1210,7 +1210,7 @@ class OrderErrors {
 
 TransactionalとAsyncのプロキシを経由する。
 
-別Beanから呼び出し、プロキシで扱えるメソッドとして宣言してください。
+別Beanから呼び出し、クラスプロキシを使う場合はクラスと対象メソッドからfinalを外してください。
 
 **検出例**
 

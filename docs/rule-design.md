@@ -14,6 +14,8 @@
 
 規約には、判定する条件と理由をJavadocに書く。同じ入力と目的の単純な規約は同じファイルにまとめ、独自の走査が大きくなったときに実装を分ける。たとえば `var` の検出は、Java規約セット内の `ExplicitTypeCheck` が担当する。 [Java規約](../src/main/java/io/github/netakiryosuke/harness/rules/java/JavaRules.java)・[レイヤー依存規約](../src/main/java/io/github/netakiryosuke/harness/rules/layered/LayeredRules.java)
 
+`check` の `ruleSettings` にキーを追加する場合は、そのキーを定義するセットの `StaticRuleSet.settingKeys` に登録する。複数セットで使うキーは定義元に一度だけ登録する。
+
 ## 追加時の確認
 
 1. 安定した規約IDと版を決める。既存ツールにIDがあれば、`sqlfluff.CP01` のようにツール名を付ける。廃止済みのIDは再利用しない。

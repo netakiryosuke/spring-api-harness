@@ -23,7 +23,7 @@ Corretto 25の `./mvnw -B -ntp verify` で単体98件と利用側ビルド4件�
 
 | 確認した事実 | 改善案・未検証事項 |
 | --- | --- |
-| Domainしかない構成で `layered.requireFourLayers=true` は3層の不足を検出した。末尾の `s` を落とすと `SKIPPED` になり、ビルドが成功した | 未知の `ruleSettings` キーを診断する。意図した規約が実行されたかを利用者が確認しやすくする |
+| Domainしかない構成で `layered.requireFourLayers=true` は3層の不足を検出した。末尾の `s` を落とすと `SKIPPED` になり、ビルドが成功した | 12月14日の開発版で修正を確認。未知のキーは名前を示してERRORになり、親POMから継承した既知のキーは利用できる。 [設定の扱い](architecture.md#規約セットの選択) |
 | `java.unnecessary-qualified-type` の違反の前に空行を1行加えると承認指紋が変わった | 行移動だけなら承認を維持できる識別方法を検討する。対象の変更や同一の違反が複数ある場合に、別の違反へ承認が移らないことも検証する |
 | 単純なJavaクラス500個のコンパイル済み環境で、各2回の `verify` は未導入で1.05〜1.14秒、`java` で1.71〜1.98秒、`java`・`java-quality`・`layered` で2.65〜3.31秒だった | 実際のSpring Bootプロジェクトでの追加時間、誤検知、再承認の頻度は未測定 |
 

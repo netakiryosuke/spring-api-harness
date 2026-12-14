@@ -4,7 +4,7 @@
 
 アプリのプラグインの `executions` に次を追加し、`./mvnw verify` を実行する。`check-java-sql` はモジュールのコンパイル用クラスパスとJDKのコンパイラAPIで呼び出し先・アノテーションの型を解決する。ファイル一覧の指定は不要。処理対象はmainのJavaソースで、テストとビルドディレクトリ内の生成ソースは除く。[JDKコンパイラAPI](https://docs.oracle.com/en/java/javase/25/docs/api/jdk.compiler/com/sun/source/util/JavacTask.html)
 
-対応環境ではPythonとSQLFluffを自動取得する。[SQLランタイムの自動取得](#sqlランタイムの自動取得)
+`module-info.java` がある場合は通常のJava型検査と同じソースパスとモジュールパスを使う。対象のSQLがなければSKIPPEDとなる。SQLがある場合は、対応環境でPythonとSQLFluffを自動取得する。[SQLランタイムの自動取得](#sqlランタイムの自動取得)
 
 ```xml
 <execution>
@@ -61,7 +61,7 @@ OpenAPIは任意。API仕様書をクライアント生成や利用者向けの�
 
 ## Mavenで有効にする
 
-既存のプラグイン設定の `executions` に、利用したい検査だけを追加する。各モジュール・規約セットにつき一つのexecutionに対象ファイルをまとめる。Javaの検査だけを使う場合は追加ランタイムの準備は不要。
+既存のプラグイン設定の `executions` に、利用したい検査だけを追加する。方言などが異なる場合は同じ規約セットを複数のexecutionに分けられる。SQLの検査を分けると、実行順に `sql.sarif`、`sql-2.sarif` のように保存する。Javaの検査だけを使う場合は追加ランタイムの準備は不要。
 
 ```xml
 <execution>

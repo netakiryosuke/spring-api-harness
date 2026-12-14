@@ -6,6 +6,8 @@ import com.sun.source.util.SourcePositions;
 import com.sun.source.util.TreePath;
 import com.sun.source.util.TreePathScanner;
 import com.sun.source.util.Trees;
+import io.github.netakiryosuke.harness.rules.StaticRuleSet;
+import io.github.netakiryosuke.harness.rules.java.JavaAnalysis;
 
 import javax.lang.model.element.Element;
 import javax.lang.model.element.ElementKind;
@@ -21,7 +23,6 @@ import javax.tools.DiagnosticCollector;
 import javax.tools.JavaCompiler;
 import javax.tools.JavaFileObject;
 import javax.tools.StandardJavaFileManager;
-import javax.tools.StandardLocation;
 import javax.tools.ToolProvider;
 import java.io.IOException;
 import java.nio.charset.Charset;
@@ -110,10 +111,9 @@ public final class JavaSqlScanner extends TreePathScanner<Void, Void> {
         return reassigned;
     }
 
-    public static Scan scan(Path base, List<Path> sources, List<Path> classpath, Charset encoding,
-                     List<String> languageOptions) throws IOException {
+    public static Scan scan(Path base, Path output, StaticRuleSet.SourceSet sources, Charset encoding) throws IOException {
         Scan scan = new Scan(new ArrayList<>(), new ArrayList<>());
-        if (sources.isEmpty()) {
+        if (sources.files().isEmpty()) {
             return scan;
         }
         JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
@@ -122,12 +122,7 @@ public final class JavaSqlScanner extends TreePathScanner<Void, Void> {
         }
         DiagnosticCollector<JavaFileObject> diagnostics = new DiagnosticCollector<>();
         try (StandardJavaFileManager manager = compiler.getStandardFileManager(diagnostics, Locale.ROOT, encoding)) {
-            manager.setLocationFromPaths(StandardLocation.CLASS_PATH, classpath);
-            manager.setLocationFromPaths(StandardLocation.SOURCE_PATH, List.of());
-            List<String> options = new ArrayList<>(List.of("-proc:none", "-implicit:none"));
-            options.addAll(languageOptions);
-            JavacTask task = (JavacTask) compiler.getTask(null, manager, diagnostics, options,
-                    null, manager.getJavaFileObjectsFromPaths(sources));
+            JavacTask task = JavaAnalysis.createTask(compiler, manager, diagnostics, sources, output);
             Iterable<? extends CompilationUnitTree> units = task.parse();
             task.analyze();
             for (Diagnostic<? extends JavaFileObject> d : diagnostics.getDiagnostics()) {

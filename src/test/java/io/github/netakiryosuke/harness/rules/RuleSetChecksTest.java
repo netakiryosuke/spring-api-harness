@@ -67,6 +67,21 @@ class RuleSetChecksTest {
     }
 
     @Test
+    void textBlockRuleOnlyChecksSourceSetsKnownToSupportTheSyntax() throws Exception {
+        Path main = file("Legacy.java", "class Legacy { String message = \"a\\nb\"; }");
+        Path test = file("Modern.java", "class Modern { String message = \"c\\nd\"; }");
+        List<StaticRuleSet.SourceSet> groups = List.of(
+                new StaticRuleSet.SourceSet(List.of(main), List.of()),
+                new StaticRuleSet.SourceSet(List.of(test), List.of("--release", "17")));
+        StaticRuleSet.Inputs inputs = new StaticRuleSet.Inputs(base, base.resolve("classes"), List.of(base),
+                List.of(main), "example", () -> new StaticRuleSet.JavaInput(StandardCharsets.UTF_8, groups));
+        CheckResult result = JavaQualityRules.SET.evaluate(inputs, Set.of()).stream()
+                .filter(check -> check.rule().id().equals("java.text-block")).findFirst().orElseThrow();
+        Assertions.assertEquals("FAIL", result.status(), result.toString());
+        Assertions.assertEquals(List.of("Modern.java"), result.findings().stream().map(CheckResult.Finding::file).toList());
+    }
+
+    @Test
     void dddReportsConfiguredRolesAndKeepsPortContracts() throws Exception {
         List<Path> sources = List.of(
                 file("example/domain/entity/Order.java", "package example.domain.entity; public class Order {}"),
@@ -682,6 +697,47 @@ class RuleSetChecksTest {
     }
 
     @Test
+    void inheritedAdviceUsesTheConcreteFinalBeanAndItsInterfaces() throws Exception {
+        List<Path> sources = List.of(
+                annotation("org.springframework.stereotype.Component", ""),
+                annotation("org.springframework.transaction.annotation.Transactional", ""),
+                file("example/application/Services.java", """
+                        package example.application;
+                        import org.springframework.stereotype.Component;
+                        import org.springframework.transaction.annotation.Transactional;
+                        interface Port { void update(); }
+                        class Base {
+                            @Transactional public void update() {}
+                            public void plain() {}
+                        }
+                        @Component final class Service extends Base implements Port {}
+                        @Component final class Standalone extends Base {}
+                        @Component class NonFinal extends Base {}
+                        interface DefaultPort { @Transactional default void save() {} }
+                        @Component final class DefaultService implements DefaultPort {}
+                        class PlainBase { public void plain() {} }
+                        @Component @Transactional final class PlainService extends PlainBase {}
+                        @Component final class OverrideService extends Base implements Port {
+                            @Override public void update() {}
+                        }
+                        """));
+        String id = "spring.proxy-boundary";
+        List<CheckResult.Finding> classProxy = run(SpringRules.SET, sources,
+                Map.of("spring.proxyTargetClass", "true"), List.of()).get(id).findings();
+        Assertions.assertEquals(4, classProxy.size(), classProxy.toString());
+        Assertions.assertTrue(classProxy.stream().anyMatch(f -> f.target().contains(".Service @")
+                && f.message().contains("update()")), classProxy.toString());
+        Assertions.assertTrue(classProxy.stream().anyMatch(f -> f.target().contains(".DefaultService @")
+                && f.message().contains("save()")), classProxy.toString());
+        List<CheckResult.Finding> jdk = run(SpringRules.SET, sources,
+                Map.of("spring.proxyTargetClass", "false"), List.of()).get(id).findings();
+        Assertions.assertEquals(1, jdk.size(), jdk.toString());
+        Assertions.assertTrue(jdk.getFirst().target().contains("Standalone"));
+        Assertions.assertTrue(run(SpringRules.SET, sources, Map.of("spring.adviceMode", "aspectj"), List.of())
+                .get(id).findings().isEmpty());
+    }
+
+    @Test
     void springBootClassProxyAndJdkProxyCheckFinalMethodsAgainstTheActualInterfaceSignature() throws Exception {
         List<Path> sources = List.of(
                 file("org/springframework/boot/SpringApplication.java",
@@ -711,6 +767,35 @@ class RuleSetChecksTest {
         file("src/main/resources/application.properties", "spring.aop.proxy-target-class=${CLASS_PROXY:false}");
         Assertions.assertEquals(2, run(SpringRules.SET, sources, Map.of(), List.of()).get(id).findings().size());
         Assertions.assertEquals("PASS", run(SpringRules.SET, sources, Map.of("spring.adviceMode", "aspectj"), List.of()).get(id).status());
+    }
+
+    @Test
+    void finalClassesNeedAnExposedInterfaceMethodAndAnInterfaceProxy() throws Exception {
+        List<Path> sources = List.of(
+                annotation("org.springframework.transaction.annotation.Transactional", ""),
+                file("example/application/Services.java", """
+                        package example.application;
+                        import org.springframework.transaction.annotation.Transactional;
+                        interface Port { void update(); }
+                        final class Service implements Port {
+                            @Transactional public void update() {}
+                            public void plain() {}
+                        }
+                        @Transactional final class Standalone {
+                            public void write() {}
+                        }
+                        """));
+        String id = "spring.proxy-boundary";
+        List<CheckResult.Finding> classProxy = run(SpringRules.SET, sources,
+                Map.of("spring.proxyTargetClass", "true"), List.of()).get(id).findings();
+        Assertions.assertEquals(2, classProxy.size(), classProxy.toString());
+        Assertions.assertTrue(classProxy.stream().allMatch(finding -> finding.message().contains("finalクラス")));
+        List<CheckResult.Finding> jdk = run(SpringRules.SET, sources,
+                Map.of("spring.proxyTargetClass", "false"), List.of()).get(id).findings();
+        Assertions.assertEquals(1, jdk.size());
+        Assertions.assertTrue(jdk.getFirst().target().contains("write"));
+        Assertions.assertEquals("PASS", run(SpringRules.SET, sources,
+                Map.of("spring.adviceMode", "aspectj"), List.of()).get(id).status());
     }
 
     @Test

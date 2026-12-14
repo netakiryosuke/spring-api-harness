@@ -53,6 +53,8 @@ Java規約とレイヤー依存を検査する場合は、[READMEのプラグイ
 </configuration>
 ```
 
+`ruleSettings` に未知のキーがある場合は、キー名を列挙してERRORにする。親POMからの設定の継承やセット間の共有に対応するため、未選択のセットの既知のキーも受け付ける。
+
 | 設定 | 用途 |
 | --- | --- |
 | `ddd.entities`、`ddd.valueObjects`、`ddd.aggregates`、`ddd.services`、`ddd.repositories` | Domainの役割を識別するパッケージ。カンマ区切りで指定できる。既定は `basePackage.domain` 以下の `entity`、`valueobject`、`aggregate`、`service`、`repository` |
@@ -64,13 +66,17 @@ Java規約とレイヤー依存を検査する場合は、[READMEのプラグイ
 | `spring.configurationDirectory`、`testing.resourceRoots` | Springの設定ファイルを探すディレクトリと、`@Sql` が参照するリソースのディレクトリ。`testing.resourceRoots` はOSのパス区切り文字で指定する |
 | `requireSpringBootManagement`、`versionPropertyCoordinates` | `check-build` がSpring Bootの依存管理を必須とするかと、明示版をプロパティ化する `groupId:artifactId` のリスト。`ruleSettings` の外側で設定する |
 
-型解析では利用側のソースレベルとコンパイル用クラスパスを使用し、注釈プロセッサーは再実行しない。Lombokなどによるソース書き換えを再現できず型を解決できない場合はERRORとなる。テキストブロックは利用側のJava 15以上で判定する。テストセットはMavenのテストソースを検査する。 [規約を追加する手順](rule-design.md)
+型解析では利用側のソースレベルとコンパイル用クラスパスを使用し、注釈プロセッサーは再実行しない。Lombokなどによるソース書き換えを再現できず型を解決できない場合はERRORとなる。テストセットはMavenのテストソースを検査する。 [規約を追加する手順](rule-design.md)
+
+本番とテストのソースレベルを別々に判定する。`release`・`source` の指定がない場合は、利用側のMaven Compiler Pluginの各Goalから既定値を取得する。`java.text-block` はJava 15以上と確認できるソースだけを検査する。
 
 `layered.application-contract` は、Application直下とその配下で、DTO用に設定したパッケージ、または `Dto`・`DTO`・`Command` で終わる型名を検査する。既定の専用パッケージは `application.dto` と `application.command`。宣言されたPortとその契約型は許容する。規約への違反は個別に申請できる。 [規約表](rules.md#layeredapplication-contract)
 
 トランザクション境界の検査は、既知のDB書き込みに加えて、`Iterable.forEach` と `Map.forEach` に直接渡した同期処理も確認する。DTO・入力検査とRESTパスの検査は、Controllerの実装に対応するインターフェースのMappingも参照する。JPA Enumの検査では、`@MappedSuperclass` のアクセス方式をソース上のマッピング注釈から判定できる場合にその永続化属性も確認する。
 
 プロキシ検査は、静的に確認できる `application` の設定と型に付いた `@Proxyable` を読み、Spring Bootの既定はクラスベースとして扱う。外部設定やBeanファクトリーで方式を指定するプロジェクトは、必要に応じて `spring.proxyTargetClass` にその実効値を設定する。プレースホルダーなどで方式を確定できない場合も、自己呼び出しと、どちらの方式でもAdviceを適用できない宣言は検査する。 [Spring Bootのプロキシ方式](https://docs.spring.io/spring-boot/reference/features/aop.html)・[Springのプロキシ機構](https://docs.spring.io/spring-framework/reference/core/aop/proxying.html)
+
+`final` なコンポーネントが `@Transactional` や `@Async` の付いたメソッドを継承している場合も、プロキシが必要なBeanの型で判定する。継承先で実装したインターフェース経由で呼び出せる場合はJDKプロキシを利用できる。
 
 ## 規約を無効にする
 

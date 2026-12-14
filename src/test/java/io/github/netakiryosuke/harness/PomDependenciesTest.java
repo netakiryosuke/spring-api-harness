@@ -32,6 +32,30 @@ class PomDependenciesTest {
     }
 
     @Test
+    void tracksVersionReferencesOverriddenByProfilesEvenWhenDefaultsMatch() throws Exception {
+        String properties = """
+                <properties>
+                  <primary.version>1</primary.version><secondary.version>1</secondary.version><other>old</other>
+                </properties>
+                <profiles><profile><id>dev</id><activation><activeByDefault>true</activeByDefault></activation>
+                  <properties><secondary.version>2</secondary.version></properties>
+                </profile></profiles>
+                """;
+        String primary = dependency("lib", "${primary.version}");
+        String secondary = dependency("lib", "${secondary.version}");
+        PomDependencies before = model(properties, primary);
+        PomDependencies after = model(properties, secondary);
+        List<CheckResult.Finding> changes = before.changesTo("pom.xml", after);
+        Assertions.assertEquals(1, changes.size());
+        Assertions.assertTrue(changes.getFirst().message().contains("${secondary.version}"));
+        Assertions.assertNotEquals(changes.getFirst().fingerprint(),
+                before.changesTo("pom.xml", model(properties.replace(">2<", ">3<"), secondary), true)
+                        .getFirst().fingerprint());
+        Assertions.assertTrue(after.changesTo("pom.xml", model(properties.replace("old", "new"), secondary)).isEmpty());
+        Assertions.assertTrue(before.changesTo("pom.xml", model(properties, dependency("lib", "1"))).isEmpty());
+    }
+
+    @Test
     void ignoresFormattingAndDependencyOrder() throws Exception {
         String a = dependency("a", "2");
         String b = dependency("b", "3");
