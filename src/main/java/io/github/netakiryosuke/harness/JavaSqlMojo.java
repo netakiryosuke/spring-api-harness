@@ -3,6 +3,7 @@ package io.github.netakiryosuke.harness;
 import io.github.netakiryosuke.harness.rules.CheckResult;
 import io.github.netakiryosuke.harness.rules.Rule;
 import io.github.netakiryosuke.harness.rules.RuleCatalog;
+import io.github.netakiryosuke.harness.rules.StaticRuleSet;
 import io.github.netakiryosuke.harness.rules.sql.JavaSqlScanner;
 import io.github.netakiryosuke.harness.rules.sql.SqlRules;
 import org.apache.maven.plugin.MavenPluginManager;
@@ -66,8 +67,10 @@ public final class JavaSqlMojo extends SqlMojo {
                 }
                 List<Path> classpath = project.getCompileClasspathElements().stream().map(Path::of).toList();
                 Charset charset = encoding == null ? StandardCharsets.UTF_8 : Charset.forName(encoding);
-                JavaSqlScanner.Scan scan = JavaSqlScanner.scan(base.toRealPath(), sources(base, build), classpath,
-                        charset, JavaLanguage.options(project, session, plugins, false));
+                Path output = base.resolve(project.getBuild().getOutputDirectory()).normalize();
+                StaticRuleSet.SourceSet main = new StaticRuleSet.SourceSet(sources(base, build),
+                        JavaLanguage.options(project, session, plugins, false), classpath);
+                JavaSqlScanner.Scan scan = JavaSqlScanner.scan(base.toRealPath(), output, main, charset);
                 errors.addAll(scan.errors());
                 count = scan.statements().size();
                 if (count > 0) {

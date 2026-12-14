@@ -1,5 +1,6 @@
 package io.github.netakiryosuke.harness.rules.sql;
 
+import io.github.netakiryosuke.harness.rules.StaticRuleSet;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -12,6 +13,18 @@ import java.util.List;
 
 class JavaSqlScannerTest {
     @TempDir Path directory;
+
+    @Test
+    void resolvesSourcesInANamedModuleWithoutSql() throws IOException {
+        Path module = Files.writeString(directory.resolve("module-info.java"), "module example { requires java.sql; }");
+        Path source = Files.writeString(directory.resolve("Client.java"),
+                "package example; class Client { java.sql.Connection connection; }");
+        StaticRuleSet.SourceSet sources = new StaticRuleSet.SourceSet(List.of(module, source), List.of("--release", "17"));
+        JavaSqlScanner.Scan result = JavaSqlScanner.scan(directory, directory.resolve("classes"), sources,
+                StandardCharsets.UTF_8);
+        Assertions.assertTrue(result.errors().isEmpty(), result.errors().toString());
+        Assertions.assertTrue(result.statements().isEmpty());
+    }
 
     @Test
     void foldsAdditiveSqlConstantsWithJavaNumericPromotion() throws IOException {
@@ -68,6 +81,7 @@ class JavaSqlScannerTest {
                 public interface JdbcClient { void sql(String query); }
                 """);
         Path application = Files.writeString(directory.resolve("Queries.java"), source);
-        return JavaSqlScanner.scan(directory, List.of(jdbc, application), List.of(), StandardCharsets.UTF_8, List.of());
+        StaticRuleSet.SourceSet sources = new StaticRuleSet.SourceSet(List.of(jdbc, application), List.of());
+        return JavaSqlScanner.scan(directory, directory.resolve("classes"), sources, StandardCharsets.UTF_8);
     }
 }
