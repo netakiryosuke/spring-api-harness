@@ -3,6 +3,7 @@ package io.github.netakiryosuke.harness.rules.ddd;
 import com.sun.source.tree.*;
 import io.github.netakiryosuke.harness.rules.CheckResult;
 import io.github.netakiryosuke.harness.rules.Rule;
+import io.github.netakiryosuke.harness.rules.RuleExample;
 import io.github.netakiryosuke.harness.rules.RuleSettings;
 import io.github.netakiryosuke.harness.rules.StaticRuleSet;
 import io.github.netakiryosuke.harness.rules.ddd.DomainSettings.EnumStorage;
@@ -83,7 +84,8 @@ public final class DomainRules {
             "java.net.http", "java.sql", "javax.sql", "org.springframework.data.jpa", "jakarta.persistence", "javax.persistence");
 
     private static Rule rule(String id, String description, String guidance, String detectionExample, String complianceExample) {
-        return new Rule(NAME, "ddd." + id, "javac", 1, description, guidance, "java", detectionExample, complianceExample);
+        return new Rule(NAME, "ddd." + id, "javac", 1, description, guidance,
+                new RuleExample("java", detectionExample, complianceExample));
     }
 
     private static List<CheckResult> evaluate(StaticRuleSet.Inputs inputs, List<Rule> enabled) {

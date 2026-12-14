@@ -1,6 +1,7 @@
 package io.github.netakiryosuke.harness.rules.dependencies;
 
 import io.github.netakiryosuke.harness.rules.Rule;
+import io.github.netakiryosuke.harness.rules.RuleExample;
 
 import java.util.List;
 
@@ -14,9 +15,9 @@ public final class DependencyRules {
     public static final Rule DIRECT_DEPENDENCIES = new Rule("dependencies", "maven.direct-dependency-change",
             "Git / Maven POM", 2, "直接依存の変更には個別承認を要する",
             "プロファイルによる版の上書きも確認し、必要な場合は対象の座標と変更理由をレビューに提示してください。",
-            "diff",
-            "# pom.xml の example:client\n-<version>1.0</version>\n+<version>2.0</version>",
-            "# example:client の版を維持\n <version>1.0</version>");
+            new RuleExample("diff",
+                "# pom.xml の example:client\n-<version>1.0</version>\n+<version>2.0</version>",
+                "# example:client の版を維持\n <version>1.0</version>"));
     /** ビルドの実行環境と依存解決を変える変更を、明示的なレビューの対象にする。 */
     public static final Rule BUILD_CHANGE = rule("build-change", "Java・親POM・BOM・プラグイン・Wrapperの変更を確認する",
             "diff",
@@ -94,7 +95,7 @@ public final class DependencyRules {
     private static Rule rule(String id, String description, String exampleLanguage, String detectionExample, String complianceExample) {
         return new Rule("dependencies", "maven." + id, "Git / Maven POM", 1, description,
                 "意図した設定を確認し、必要に応じて該当箇所のレビューを依頼してください。",
-                exampleLanguage, detectionExample, complianceExample);
+                new RuleExample(exampleLanguage, detectionExample, complianceExample));
     }
 
     private DependencyRules() {}

@@ -1,6 +1,7 @@
 package io.github.netakiryosuke.harness.rules.openapi;
 
 import io.github.netakiryosuke.harness.rules.Rule;
+import io.github.netakiryosuke.harness.rules.RuleExample;
 
 import java.util.List;
 import java.util.stream.Collectors;
@@ -30,8 +31,8 @@ public enum OpenApiRules {
 
     OpenApiRules(String code, String description, String guidance, String detectionExample, String complianceExample) {
         this.code = code;
-        this.definition = new Rule("openapi", "spectral." + code, "Spectral", 1, description, guidance, "yaml",
-                detectionExample, complianceExample);
+        this.definition = new Rule("openapi", "spectral." + code, "Spectral", 1, description, guidance,
+                new RuleExample("yaml", detectionExample, complianceExample));
     }
 
     public static String engineCodes(List<Rule> enabled) {

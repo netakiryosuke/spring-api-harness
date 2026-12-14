@@ -2,6 +2,7 @@ package io.github.netakiryosuke.harness.rules.layered;
 
 import io.github.netakiryosuke.harness.rules.CheckResult;
 import io.github.netakiryosuke.harness.rules.Rule;
+import io.github.netakiryosuke.harness.rules.RuleExample;
 import io.github.netakiryosuke.harness.rules.RuleSettings;
 import io.github.netakiryosuke.harness.rules.RuleSettings.Key;
 import io.github.netakiryosuke.harness.rules.StaticRuleSet;
@@ -69,8 +70,9 @@ public final class LayeredRules {
             new Rule(NAME, "layered.domain-dependency", "ArchUnit", false, 1,
                     "同じベースパッケージ内でdomainから" + String.join("・", FORBIDDEN_TARGET_LAYERS) + "への静的依存を禁止する",
                     "Domainが必要とするインターフェースをDomain側に置き、実装を外側の層に移してください。",
-                    "text", "example.domain.Order -> example.infrastructure.OrderRecord",
-                    "example.infrastructure.OrderRecordMapper -> example.domain.Order"),
+                    new RuleExample("text",
+                        "example.domain.Order -> example.infrastructure.OrderRecord",
+                        "example.infrastructure.OrderRecordMapper -> example.domain.Order")),
             LayeredRules::checkDomainDependencies),
             check("direction", "レイヤー間の依存方向を守る", "許可されたレイヤーまたはPortを経由してください。",
                     "application.PlaceOrder -> infrastructure.JdbcOrderRepository",
@@ -106,8 +108,8 @@ public final class LayeredRules {
     private static DependencyCheck check(String id, String description, String guidance,
                                          String detectionExample, String complianceExample,
                                          BiFunction<Rule, CompiledSources, CheckResult> evaluation) {
-        return new DependencyCheck(new Rule(NAME, "layered." + id, "ArchUnit", 1, description, guidance, "text",
-                detectionExample, complianceExample), evaluation);
+        return new DependencyCheck(new Rule(NAME, "layered." + id, "ArchUnit", 1, description, guidance,
+                new RuleExample("text", detectionExample, complianceExample)), evaluation);
     }
 
     public static final StaticRuleSet SET = new StaticRuleSet(NAME,

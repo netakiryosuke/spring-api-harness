@@ -1,6 +1,7 @@
 package io.github.netakiryosuke.harness.rules.sql;
 
 import io.github.netakiryosuke.harness.rules.Rule;
+import io.github.netakiryosuke.harness.rules.RuleExample;
 
 import java.util.List;
 import java.util.stream.Collectors;
@@ -49,7 +50,8 @@ public enum SqlRules {
              String detectionExample, String complianceExample) {
         this.code = code;
         this.definition = new Rule("sql", code.startsWith("sql.") ? code : "sqlfluff." + code,
-                "SQLFluff", waivable, revision, description, guidance, "sql", detectionExample, complianceExample);
+                "SQLFluff", waivable, revision, description, guidance,
+                new RuleExample("sql", detectionExample, complianceExample));
     }
 
     public static String engineCodes(List<Rule> enabled) {

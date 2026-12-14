@@ -5,6 +5,7 @@ import com.sun.source.util.TreePath;
 import com.sun.source.util.TreePathScanner;
 import io.github.netakiryosuke.harness.rules.CheckResult;
 import io.github.netakiryosuke.harness.rules.Rule;
+import io.github.netakiryosuke.harness.rules.RuleExample;
 import io.github.netakiryosuke.harness.rules.RuleSettings.Key;
 import io.github.netakiryosuke.harness.rules.StaticRuleSet;
 import io.github.netakiryosuke.harness.rules.ddd.DomainSettings;
@@ -55,21 +56,24 @@ public final class SpringRules {
     static final Rule PROPERTIES = new Rule(NAME, "spring.structured-properties", "javac / Spring", 2,
             "設定をConfigurationPropertiesで型付きに管理する",
             "設定はConfigurationPropertiesにまとめ、利用側が指定した設定項目の型に合わせてください。",
-            "java", "@Value(\"${orders.timeout}\")\nprivate Duration timeout;",
-            """
-            @ConfigurationProperties("orders")
-            class OrderProperties {
-                private Duration timeout;
+            new RuleExample("java",
+                "@Value(\"${orders.timeout}\")\nprivate Duration timeout;",
+                """
+                @ConfigurationProperties("orders")
+                class OrderProperties {
+                    private Duration timeout;
 
-                public Duration getTimeout() { return timeout; }
-                public void setTimeout(Duration timeout) { this.timeout = timeout; }
-            }
-            """);
+                    public Duration getTimeout() { return timeout; }
+                    public void setTimeout(Duration timeout) { this.timeout = timeout; }
+                }
+                """));
     /** 循環したBean構成を隠さないため、application設定の循環参照許可を検出する。 */
     static final Rule CIRCULAR = new Rule(NAME, "spring.no-circular-references", "javac / Spring", 1,
             "アプリケーション設定で循環参照を許可しない",
             "循環依存を解消し、spring.main.allow-circular-references=trueを取り除いてください。",
-            "properties", "spring.main.allow-circular-references=true", "spring.main.allow-circular-references=false");
+            new RuleExample("properties",
+                "spring.main.allow-circular-references=true",
+                "spring.main.allow-circular-references=false"));
     /** DB更新をユースケース単位で完了できるよう、既知の書き込みを追跡し境界の注釈を確認する。 */
     static final Rule TRANSACTION = rule("transaction-boundary", "既知のDB書き込みを行うApplicationServiceにトランザクション境界を置く",
             "書き込みを含むユースケースの型またはメソッドに@Transactionalを付けてください。",
@@ -192,8 +196,8 @@ public final class SpringRules {
             "org.springframework.validation.annotation.Validated");
 
     private static Rule rule(String id, String description, String guidance, String detectionExample, String complianceExample) {
-        return new Rule(NAME, "spring." + id, "javac / Spring", 1, description, guidance, "java",
-                detectionExample, complianceExample);
+        return new Rule(NAME, "spring." + id, "javac / Spring", 1, description, guidance,
+                new RuleExample("java", detectionExample, complianceExample));
     }
 
     private static List<CheckResult> evaluate(StaticRuleSet.Inputs inputs, List<Rule> enabled) {
