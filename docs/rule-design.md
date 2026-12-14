@@ -14,12 +14,14 @@
 
 規約には、判定する条件と理由をJavadocに書く。同じ入力と目的の単純な規約は同じファイルにまとめ、独自の走査が大きくなったときに実装を分ける。たとえば `var` の検出は、Java規約セット内の `ExplicitTypeCheck` が担当する。 [Java規約](../src/main/java/io/github/netakiryosuke/harness/rules/java/JavaRules.java)・[レイヤー依存規約](../src/main/java/io/github/netakiryosuke/harness/rules/layered/LayeredRules.java)
 
-`check` の `ruleSettings` にキーを追加する場合は、そのキーを定義するセットの `StaticRuleSet.settingKeys` に登録する。複数セットで使うキーは定義元に一度だけ登録する。
+`check` の `ruleSettings` に設定を追加する場合は、名前と値の変換方法を `RuleSettings.Key<T>` にまとめ、定義元の `StaticRuleSet.settingKeys` に一度だけ登録する。複数のセットで設定を共有する場合は、[Domainの設定](../src/main/java/io/github/netakiryosuke/harness/rules/ddd/DomainSettings.java) のように既定値の決め方も共有する。値は規約が最初に参照したときに変換し、そのモジュールの検査中だけ再利用する。
+
+検査結果は `CheckResult.completed`、`skipped`、`error` で生成する。未承認の違反が一件でもあればFAIL、全件が承認された場合だけWAIVEDになる。SKIPPEDとERRORには理由を付ける。途中で解析に失敗した場合はERRORに検出済みの違反を添えられるが、その実行では承認を適用しない。
 
 ## 追加時の確認
 
 1. 安定した規約IDと版を決める。既存ツールにIDがあれば、`sqlfluff.CP01` のようにツール名を付ける。廃止済みのIDは再利用しない。
-2. セット内に規約と実装を登録し、準拠例・違反例をテストする。規約定義に例の言語名と検出例・準拠例の本文を書き、特定の方言や設定が前提ならコメントで示す。`catalog` が各例をコードブロックに整形する。SQLファイルとJava内SQLは同じSQL規約を使う。SQLFluffで実行された規約の選択が登録と一致することも確かめる。
+2. セット内に規約と実装を登録し、準拠例・違反例をテストする。規約定義では例の言語名と検出例・準拠例の本文を `RuleExample` にまとめ、特定の方言や設定が前提ならコメントで示す。`catalog` が各例をコードブロックに整形する。SQLファイルとJava内SQLは同じSQL規約を使う。SQLFluffで実行された規約の選択が登録と一致することも確かめる。
 3. `./mvnw verify` を実行し、カタログの規約ID、SARIFの診断位置、承認指紋、終了コードを確認する。意味を維持した移動では、既存の規約IDと版を維持する。
 
 実装済みの規約一覧は、アプリから `./mvnw io.github.netakiryosuke:spring-api-harness-maven-plugin:0.5.0:catalog` を実行すると確認できる。出力先は `target/spring-api-harness/catalog.md`。 [例外の単位と承認台帳](ci-governance.md)・[規約原案](../PROMPT.md#8-実現したい規約の例)

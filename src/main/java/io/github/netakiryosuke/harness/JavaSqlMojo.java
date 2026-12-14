@@ -17,9 +17,6 @@ import tools.jackson.databind.json.JsonMapper;
 
 import javax.inject.Inject;
 import java.io.IOException;
-import java.nio.charset.Charset;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -27,7 +24,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
-import java.util.stream.Stream;
 
 /** Spring JDBCとJPAのネイティブSQLをJavaの型情報から特定し、SQLFluffで検証する。 */
 @Mojo(name = "check-java-sql", defaultPhase = LifecyclePhase.VERIFY,
@@ -50,8 +46,9 @@ public final class JavaSqlMojo extends SqlMojo {
 
     @Override
     public void execute() throws MojoExecutionException, MojoFailureException {
-        Path base = project.getBasedir().toPath().toAbsolutePath().normalize();
-        Path build = base.resolve(project.getBuild().getDirectory()).normalize();
+        MavenJavaSources projectSources = new MavenJavaSources(project, session, plugins, encoding);
+        Path base = projectSources.base();
+        Path build = projectSources.build();
         Map<Rule, List<CheckResult.Finding>> findings = new HashMap<>();
         SqlRules.RULES.forEach(rule -> findings.put(rule, new ArrayList<>()));
         List<String> errors = new ArrayList<>();
@@ -65,12 +62,10 @@ public final class JavaSqlMojo extends SqlMojo {
                 if (sqlDialect == null || sqlDialect.isBlank()) {
                     throw new IOException("SQLFluffのsqlDialectを明示してください");
                 }
-                List<Path> classpath = project.getCompileClasspathElements().stream().map(Path::of).toList();
-                Charset charset = encoding == null ? StandardCharsets.UTF_8 : Charset.forName(encoding);
-                Path output = base.resolve(project.getBuild().getOutputDirectory()).normalize();
-                StaticRuleSet.SourceSet main = new StaticRuleSet.SourceSet(sources(base, build),
-                        JavaLanguage.options(project, session, plugins, false), classpath);
-                JavaSqlScanner.Scan scan = JavaSqlScanner.scan(base.toRealPath(), output, main, charset);
+                Path realBase = base.toRealPath();
+                List<Path> files = MavenJavaSources.files(projectSources.mainRoots());
+                StaticRuleSet.SourceSet main = projectSources.mainSourceSet(moduleSources(realBase, files));
+                JavaSqlScanner.Scan scan = JavaSqlScanner.scan(realBase, projectSources.output(), main, projectSources.charset());
                 errors.addAll(scan.errors());
                 count = scan.statements().size();
                 if (count > 0) {
@@ -94,7 +89,7 @@ public final class JavaSqlMojo extends SqlMojo {
             } else if (!enabled.contains(rule)) {
                 result = CheckResult.skipped(rule, "設定またはSQL方言で適用対象外");
             } else if (!errors.isEmpty()) {
-                result = new CheckResult(rule, "ERROR", result.findings(), String.join("\n", errors));
+                result = CheckResult.error(rule, result.findings(), String.join("\n", errors));
             } else if (count == 0) {
                 result = CheckResult.skipped(rule, "対象のJava内SQLがありません");
             }
@@ -104,23 +99,15 @@ public final class JavaSqlMojo extends SqlMojo {
                 Map.of("sqlDialect", String.valueOf(sqlDialect), "statements", Integer.toString(count)));
     }
 
-    private List<Path> sources(Path base, Path build) throws IOException {
-        Path realBase = base.toRealPath();
-        TreeSet<Path> sources = new TreeSet<>();
-        for (String entry : project.getCompileSourceRoots()) {
-            Path root = base.resolve(entry).normalize();
-            if (root.startsWith(build) || !Files.isDirectory(root)) {
-                continue;
+    // 外部ツールに渡すSQLの取得元は、リンク解決後もこのモジュール内に限定する。
+    static List<Path> moduleSources(Path realBase, List<Path> files) throws IOException {
+        Set<Path> sources = new TreeSet<>();
+        for (Path file : files) {
+            Path source = file.toRealPath();
+            if (!source.startsWith(realBase)) {
+                throw new IOException("モジュール外のJavaソース: " + file);
             }
-            try (Stream<Path> paths = Files.walk(root)) {
-                for (Path file : paths.filter(Files::isRegularFile).filter(p -> p.toString().endsWith(".java")).toList()) {
-                    Path source = file.toRealPath();
-                    if (!source.startsWith(realBase)) {
-                        throw new IOException("モジュール外のJavaソース: " + file);
-                    }
-                    sources.add(source);
-                }
-            }
+            sources.add(source);
         }
         return List.copyOf(sources);
     }

@@ -1,6 +1,7 @@
 package io.github.netakiryosuke.harness.rules.testing;
 
 import io.github.netakiryosuke.harness.rules.CheckResult;
+import io.github.netakiryosuke.harness.rules.CheckResult.Status;
 import io.github.netakiryosuke.harness.rules.StaticRuleSet;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -88,13 +89,13 @@ class TestingRulesTest {
 
         CheckResult outcome = result(USE_ASSERTJ);
 
-        Assertions.assertEquals("FAIL", outcome.status(), outcome.toString());
+        Assertions.assertEquals(Status.FAIL, outcome.status(), outcome.toString());
         Assertions.assertEquals(6, outcome.findings().size(), outcome.toString());
         for (int index = 0; index < outcome.findings().size(); index++) {
             assertLocated(outcome.findings().get(index), "src/test/java/example/AssertionsTest.java", 9 + index);
         }
         Assertions.assertTrue(results(Map.of(), Set.of(USE_ASSERTJ)).stream()
-                .anyMatch(result -> result.rule().id().equals(USE_ASSERTJ) && result.status().equals("SKIPPED")));
+                .anyMatch(result -> result.rule().id().equals(USE_ASSERTJ) && result.status() == Status.SKIPPED));
     }
 
     @Test
@@ -121,7 +122,7 @@ class TestingRulesTest {
 
         CheckResult outcome = result(NO_INJECT_MOCKS);
 
-        Assertions.assertEquals("FAIL", outcome.status());
+        Assertions.assertEquals(Status.FAIL, outcome.status());
         Assertions.assertEquals(1, outcome.findings().size());
         assertLocated(outcome.findings().getFirst(), "src/test/java/example/UnitTests.java", 4);
     }
@@ -180,7 +181,7 @@ class TestingRulesTest {
 
         CheckResult outcome = result(GIVEN_WHEN_THEN);
 
-        Assertions.assertEquals("FAIL", outcome.status());
+        Assertions.assertEquals(Status.FAIL, outcome.status());
         Assertions.assertEquals(2, outcome.findings().size());
         assertLocated(outcome.findings().get(0), "src/test/java/example/PhaseTests.java", 20);
         assertLocated(outcome.findings().get(1), "src/test/java/example/PhaseTests.java", 25);
@@ -204,7 +205,7 @@ class TestingRulesTest {
 
         CheckResult outcome = result(GIVEN_WHEN_THEN);
 
-        Assertions.assertEquals("PASS", outcome.status(), outcome.toString());
+        Assertions.assertEquals(Status.PASS, outcome.status(), outcome.toString());
     }
 
     @Test
@@ -240,7 +241,7 @@ class TestingRulesTest {
 
         CheckResult outcome = result(USE_MOCKMVC_TESTER);
 
-        Assertions.assertEquals("FAIL", outcome.status());
+        Assertions.assertEquals(Status.FAIL, outcome.status());
         Assertions.assertEquals(2, outcome.findings().size());
         assertLocated(outcome.findings().get(0), "src/test/java/example/ControllerTests.java", 9);
         assertLocated(outcome.findings().get(1), "src/test/java/example/ControllerTests.java", 10);
@@ -268,7 +269,7 @@ class TestingRulesTest {
 
         CheckResult outcome = result(DATA_JDBC_SQL, Map.of("testing.resourceRoots", "fixtures"));
 
-        Assertions.assertEquals("PASS", outcome.status(), outcome.toString());
+        Assertions.assertEquals(Status.PASS, outcome.status(), outcome.toString());
     }
 
     @Test
@@ -291,7 +292,7 @@ class TestingRulesTest {
 
         CheckResult outcome = result(DATA_JDBC_SQL);
 
-        Assertions.assertEquals("PASS", outcome.status(), outcome.toString());
+        Assertions.assertEquals(Status.PASS, outcome.status(), outcome.toString());
     }
 
     @Test
@@ -343,7 +344,7 @@ class TestingRulesTest {
                 @DataJdbcTest @Seed class RepositoryTests {}
                 """);
         CheckResult result = result(DATA_JDBC_SQL);
-        Assertions.assertEquals("ERROR", result.status(), result.toString());
+        Assertions.assertEquals(Status.ERROR, result.status(), result.toString());
         Assertions.assertTrue(result.reason().contains("AliasFor"), result.toString());
     }
 
@@ -407,7 +408,7 @@ class TestingRulesTest {
         write("src/test/resources/example/DefaultTests.sql", "INSERT INTO events VALUES (1);");
 
         CheckResult result = result(DATA_JDBC_SQL);
-        Assertions.assertEquals("FAIL", result.status(), result.toString());
+        Assertions.assertEquals(Status.FAIL, result.status(), result.toString());
         Assertions.assertEquals(2, result.findings().size(), result.toString());
         List<String> messages = result.findings().stream().map(CheckResult.Finding::message).toList();
         Assertions.assertTrue(messages.stream().anyMatch(message -> message.endsWith("/missing.sql")), result.toString());
@@ -484,7 +485,7 @@ class TestingRulesTest {
 
         CheckResult outcome = result(DATA_JDBC_SQL);
 
-        Assertions.assertEquals("FAIL", outcome.status(), outcome.toString());
+        Assertions.assertEquals(Status.FAIL, outcome.status(), outcome.toString());
         Assertions.assertEquals(3, outcome.findings().size());
         for (CheckResult.Finding finding : outcome.findings()) {
             assertLocated(finding, "src/test/java/example/RepositoryTests.java", 7);
@@ -508,18 +509,18 @@ class TestingRulesTest {
                     @Test void checksTheResult() {}
                 }
                 """);
-        Assertions.assertEquals("FAIL", result(GIVEN_WHEN_THEN).status());
+        Assertions.assertEquals(Status.FAIL, result(GIVEN_WHEN_THEN).status());
 
         List<CheckResult> checks = results(Map.of(), Set.of(GIVEN_WHEN_THEN));
         Assertions.assertTrue(checks.stream().anyMatch(result -> result.rule().id().equals(GIVEN_WHEN_THEN)
-                && result.status().equals("SKIPPED") && result.reason().equals("disabledRules")));
+                && result.status() == Status.SKIPPED && result.reason().equals("disabledRules")));
         Assertions.assertTrue(checks.stream().anyMatch(result -> result.rule().id().equals(NO_INJECT_MOCKS)
-                && result.status().equals("FAIL")));
+                && result.status() == Status.FAIL));
     }
 
     @Test
     void distinguishesNoTargetsFromBrokenTypeResolution() throws IOException {
-        Assertions.assertTrue(results(Map.of()).stream().allMatch(result -> result.status().equals("SKIPPED")));
+        Assertions.assertTrue(results(Map.of()).stream().allMatch(result -> result.status() == Status.SKIPPED));
 
         sqlAnnotations();
         testSource("example/Helper.java", """
@@ -529,13 +530,13 @@ class TestingRulesTest {
                 @DataJdbcTest class Helper { void noFixtures() {} }
                 class Other { @Sql("/irrelevant.sql") void helper() {} }
                 """);
-        Assertions.assertEquals("SKIPPED", result(GIVEN_WHEN_THEN).status());
-        Assertions.assertEquals("SKIPPED", result(DATA_JDBC_SQL).status());
-        Assertions.assertEquals("PASS", result(NO_INJECT_MOCKS).status());
-        Assertions.assertEquals("PASS", result(USE_MOCKMVC_TESTER).status());
+        Assertions.assertEquals(Status.SKIPPED, result(GIVEN_WHEN_THEN).status());
+        Assertions.assertEquals(Status.SKIPPED, result(DATA_JDBC_SQL).status());
+        Assertions.assertEquals(Status.PASS, result(NO_INJECT_MOCKS).status());
+        Assertions.assertEquals(Status.PASS, result(USE_MOCKMVC_TESTER).status());
 
         testSource("example/Broken.java", "package example; class Broken { Missing dependency; }");
-        Assertions.assertTrue(results(Map.of()).stream().allMatch(result -> result.status().equals("ERROR")));
+        Assertions.assertTrue(results(Map.of()).stream().allMatch(result -> result.status() == Status.ERROR));
     }
 
     private static void assertLocated(CheckResult.Finding finding, String file, int line) {

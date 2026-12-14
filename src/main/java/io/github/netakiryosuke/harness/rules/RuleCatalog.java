@@ -11,6 +11,7 @@ import io.github.netakiryosuke.harness.rules.spring.SpringRules;
 import io.github.netakiryosuke.harness.rules.testing.TestingRules;
 
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -24,6 +25,7 @@ public final class RuleCatalog {
     private static final List<Rule> RULES = Stream.concat(STATIC_SETS.stream().flatMap(set -> set.rules().stream()),
             Stream.of(DependencyRules.RULES, SqlRules.RULES, OpenApiRules.RULES).flatMap(List::stream)).toList();
     private static final Map<String, Rule> BY_ID = indexById();
+    private static final Set<String> SETTING_NAMES = settingNames();
 
     public static List<Rule> rules() {
         return RULES;
@@ -40,12 +42,22 @@ public final class RuleCatalog {
 
     public static void validateSettingKeys(Set<String> keys) {
         // 親POMからの継承とセット間の共有があるため、未選択のセットの設定も受け付ける。
-        List<String> unknown = keys.stream()
-                .filter(key -> STATIC_SETS.stream().noneMatch(set -> set.settingKeys().contains(key)))
-                .sorted().toList();
+        List<String> unknown = keys.stream().filter(key -> !SETTING_NAMES.contains(key)).sorted().toList();
         if (!unknown.isEmpty()) {
             throw new IllegalArgumentException("ruleSettingsに不明な設定キーがあります: " + unknown);
         }
+    }
+
+    private static Set<String> settingNames() {
+        Set<String> names = new HashSet<>();
+        for (StaticRuleSet set : STATIC_SETS) {
+            for (RuleSettings.Key<?> key : set.settingKeys()) {
+                if (!names.add(key.name())) {
+                    throw new IllegalStateException("設定キーの定義が重複しています: " + key.name());
+                }
+            }
+        }
+        return Set.copyOf(names);
     }
 
     public static Rule byId(String id) {

@@ -1,6 +1,7 @@
 package io.github.netakiryosuke.harness.rules.java;
 
 import io.github.netakiryosuke.harness.rules.CheckResult;
+import io.github.netakiryosuke.harness.rules.CheckResult.Status;
 import io.github.netakiryosuke.harness.rules.StaticRuleSet;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -29,7 +30,7 @@ class JavaImportRulesTest {
                 }
                 """);
         CheckResult result = check(JavaRules.SET, "java.no-static-import", "8", sample);
-        Assertions.assertEquals("FAIL", result.status(), result.toString());
+        Assertions.assertEquals(Status.FAIL, result.status(), result.toString());
         Assertions.assertEquals(List.of("java.util.Collections.emptyList", "java.lang.Math.*"),
                 result.findings().stream().map(CheckResult.Finding::target).toList());
         Assertions.assertEquals(List.of(2, 3), result.findings().stream().map(CheckResult.Finding::line).toList());
@@ -50,7 +51,7 @@ class JavaImportRulesTest {
                 }
                 """);
         CheckResult result = check(JavaQualityRules.SET, "java.unnecessary-qualified-type", "21", sample);
-        Assertions.assertEquals("FAIL", result.status(), result.toString());
+        Assertions.assertEquals(Status.FAIL, result.status(), result.toString());
         Assertions.assertEquals(List.of("java.io.File", "java.util.Map", "java.lang.String", "java.util.Collections",
                         "java.time.Instant", "java.lang.Override"),
                 result.findings().stream().map(finding -> finding.message().split(" ")[0]).toList());
@@ -84,7 +85,7 @@ class JavaImportRulesTest {
                 }
                 """);
         CheckResult result = check(JavaQualityRules.SET, "java.unnecessary-qualified-type", "8", sample);
-        Assertions.assertEquals("PASS", result.status(), result.toString());
+        Assertions.assertEquals(Status.PASS, result.status(), result.toString());
     }
 
     @Test
@@ -98,7 +99,7 @@ class JavaImportRulesTest {
                 }
                 """);
         CheckResult result = check(JavaQualityRules.SET, "java.unnecessary-qualified-type", "8", projectDate, sample);
-        Assertions.assertEquals("PASS", result.status(), result.toString());
+        Assertions.assertEquals(Status.PASS, result.status(), result.toString());
     }
 
     @Test
@@ -178,7 +179,7 @@ class JavaImportRulesTest {
     private void assertQualifiedTypeLines(List<Path> sources, Integer... lines) {
         CheckResult result = check(JavaQualityRules.SET, "java.unnecessary-qualified-type", "21",
                 sources.toArray(Path[]::new));
-        Assertions.assertEquals("FAIL", result.status(), result.toString());
+        Assertions.assertEquals(Status.FAIL, result.status(), result.toString());
         Assertions.assertEquals(List.of(lines), result.findings().stream().map(CheckResult.Finding::line).toList(),
                 result.toString());
         assertLocated(result);

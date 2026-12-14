@@ -2,6 +2,7 @@ package io.github.netakiryosuke.harness;
 
 import io.github.netakiryosuke.harness.rules.Rule;
 import io.github.netakiryosuke.harness.rules.RuleCatalog;
+import io.github.netakiryosuke.harness.rules.RuleExample;
 import org.apache.maven.plugin.AbstractMojo;
 import org.apache.maven.plugin.MojoExecutionException;
 import org.apache.maven.plugins.annotations.Mojo;
@@ -70,8 +71,9 @@ public final class CatalogMojo extends AbstractMojo {
             text.append("\n## ").append(rule.id()).append("\n\n")
                     .append(rule.description()).append("。\n\n")
                     .append(rule.guidance()).append("\n\n");
-            appendExample(text, "検出例", rule.exampleLanguage(), rule.detectionExample());
-            appendExample(text, "準拠例", rule.exampleLanguage(), rule.complianceExample());
+            RuleExample example = rule.example();
+            appendExample(text, "検出例", example.language(), example.detection());
+            appendExample(text, "準拠例", example.language(), example.compliance());
             text.append("- 規約セット `").append(rule.set()).append("`\n")
                     .append("- 検証ツール ").append(rule.tool()).append('\n')
                     .append("- 規約版 ").append(rule.revision()).append('\n')

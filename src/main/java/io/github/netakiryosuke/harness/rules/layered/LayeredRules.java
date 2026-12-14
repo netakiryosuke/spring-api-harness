@@ -2,7 +2,11 @@ package io.github.netakiryosuke.harness.rules.layered;
 
 import io.github.netakiryosuke.harness.rules.CheckResult;
 import io.github.netakiryosuke.harness.rules.Rule;
+import io.github.netakiryosuke.harness.rules.RuleExample;
+import io.github.netakiryosuke.harness.rules.RuleSettings;
+import io.github.netakiryosuke.harness.rules.RuleSettings.Key;
 import io.github.netakiryosuke.harness.rules.StaticRuleSet;
+import io.github.netakiryosuke.harness.rules.ddd.DomainSettings;
 
 import com.tngtech.archunit.core.domain.Dependency;
 import com.tngtech.archunit.core.domain.JavaClass;
@@ -22,7 +26,6 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.function.Predicate;
 import java.util.Set;
 import java.util.function.BiFunction;
@@ -34,7 +37,14 @@ public final class LayeredRules {
     /** domainからの参照を検査する、アプリケーションのベースパッケージ直下の層。 */
     private static final List<String> FORBIDDEN_TARGET_LAYERS = List.of("application", "infrastructure", "presentation");
     private static final List<String> DTO_SUFFIXES = List.of("Dto", "DTO", "Command");
-    private static final String REQUIRE_FOUR_LAYERS = "layered.requireFourLayers";
+    private static final Key<Boolean> REQUIRE_FOUR_LAYERS = new Key<>("layered.requireFourLayers", value -> switch (value) {
+        case "true" -> true;
+        case "false" -> false;
+        default -> throw new IllegalArgumentException("layered.requireFourLayersにはtrueまたはfalseを指定してください");
+    });
+    private static final Key<List<String>> APPLICATION_DTOS = Key.list("layered.applicationDtoPackages");
+    private static final Key<List<String>> FOREIGN_INTERNALS = Key.list("layered.foreignInternalPackages");
+    private static final Key<String> SLICE_PATTERN = Key.text("layered.slicePattern");
     /** 四層構成を採用したモジュールで、各層に本番ソースの型があるか検査する。 */
     private static final DependencyCheck FOUR_LAYERS = check("four-layers",
             "presentation・application・domain・infrastructureの四層に本番の型を置く",
@@ -60,8 +70,9 @@ public final class LayeredRules {
             new Rule(NAME, "layered.domain-dependency", "ArchUnit", false, 1,
                     "同じベースパッケージ内でdomainから" + String.join("・", FORBIDDEN_TARGET_LAYERS) + "への静的依存を禁止する",
                     "Domainが必要とするインターフェースをDomain側に置き、実装を外側の層に移してください。",
-                    "text", "example.domain.Order -> example.infrastructure.OrderRecord",
-                    "example.infrastructure.OrderRecordMapper -> example.domain.Order"),
+                    new RuleExample("text",
+                        "example.domain.Order -> example.infrastructure.OrderRecord",
+                        "example.infrastructure.OrderRecordMapper -> example.domain.Order")),
             LayeredRules::checkDomainDependencies),
             check("direction", "レイヤー間の依存方向を守る", "許可されたレイヤーまたはPortを経由してください。",
                     "application.PlaceOrder -> infrastructure.JdbcOrderRepository",
@@ -97,27 +108,21 @@ public final class LayeredRules {
     private static DependencyCheck check(String id, String description, String guidance,
                                          String detectionExample, String complianceExample,
                                          BiFunction<Rule, CompiledSources, CheckResult> evaluation) {
-        return new DependencyCheck(new Rule(NAME, "layered." + id, "ArchUnit", 1, description, guidance, "text",
-                detectionExample, complianceExample), evaluation);
+        return new DependencyCheck(new Rule(NAME, "layered." + id, "ArchUnit", 1, description, guidance,
+                new RuleExample("text", detectionExample, complianceExample)), evaluation);
     }
 
     public static final StaticRuleSet SET = new StaticRuleSet(NAME,
             CHECKS.stream().map(DependencyCheck::rule).toList(),
-            Set.of(REQUIRE_FOUR_LAYERS, "layered.applicationDtoPackages", "layered.foreignInternalPackages",
-                    "layered.slicePattern"), LayeredRules::evaluate);
+            Set.of(REQUIRE_FOUR_LAYERS, APPLICATION_DTOS, FOREIGN_INTERNALS, SLICE_PATTERN), LayeredRules::evaluate);
 
     private record DependencyCheck(Rule rule, BiFunction<Rule, CompiledSources, CheckResult> check) {}
 
     private record CompiledSources(Path base, List<Path> roots, String basePackage, JavaClasses classes,
-                                   Map<String, String> settings, Set<Path> sources) {
-        List<String> packages(String key, String fallback) {
-            return Stream.of(settings.getOrDefault(key, fallback).split(",")).map(String::strip)
-                    .filter(value -> !value.isEmpty()).toList();
-        }
-
+                                   RuleSettings settings, Set<Path> sources) {
         List<String> portPackages() {
-            return Stream.concat(packages("ddd.ports", basePackage + ".application.port").stream(),
-                    packages("ddd.portContracts", basePackage + ".application.port.contract").stream()).toList();
+            return Stream.concat(DomainSettings.ports(settings, basePackage).stream(),
+                    DomainSettings.portContracts(settings, basePackage).stream()).toList();
         }
 
         boolean in(JavaClass type, String layer) {
@@ -126,16 +131,23 @@ public final class LayeredRules {
     }
 
     private static List<CheckResult> evaluate(StaticRuleSet.Inputs inputs, List<Rule> enabled) throws IOException {
-        String requireFourLayers = inputs.settings().getOrDefault(REQUIRE_FOUR_LAYERS, "false");
-        if (enabled.contains(FOUR_LAYERS.rule()) && !requireFourLayers.equals("true")) {
-            List<Rule> otherRules = enabled.stream().filter(rule -> !rule.equals(FOUR_LAYERS.rule())).toList();
-            List<CheckResult> results = new ArrayList<>(evaluateCompiledSources(inputs, otherRules));
-            results.add(requireFourLayers.equals("false")
-                    ? CheckResult.skipped(FOUR_LAYERS.rule(), REQUIRE_FOUR_LAYERS + "が無効")
-                    : CheckResult.error(FOUR_LAYERS.rule(), REQUIRE_FOUR_LAYERS + "にはtrueまたはfalseを指定してください"));
-            return results;
+        if (!enabled.contains(FOUR_LAYERS.rule())) {
+            return evaluateCompiledSources(inputs, enabled);
         }
-        return evaluateCompiledSources(inputs, enabled);
+        CheckResult inactive;
+        try {
+            inactive = inputs.settings().getOrDefault(REQUIRE_FOUR_LAYERS, false) ? null
+                    : CheckResult.skipped(FOUR_LAYERS.rule(), REQUIRE_FOUR_LAYERS.name() + "が無効");
+        } catch (IllegalArgumentException invalid) {
+            inactive = CheckResult.error(FOUR_LAYERS.rule(), invalid.getMessage());
+        }
+        if (inactive == null) {
+            return evaluateCompiledSources(inputs, enabled);
+        }
+        List<Rule> otherRules = enabled.stream().filter(rule -> !rule.equals(FOUR_LAYERS.rule())).toList();
+        List<CheckResult> results = new ArrayList<>(evaluateCompiledSources(inputs, otherRules));
+        results.add(inactive);
+        return results;
     }
 
     private static List<CheckResult> evaluateCompiledSources(StaticRuleSet.Inputs inputs, List<Rule> enabled) throws IOException {
@@ -243,14 +255,14 @@ public final class LayeredRules {
 
     /** モジュール内のスライスと依存辺をArchUnitで比較する。 */
     private static CheckResult checkCycles(Rule rule, CompiledSources input) {
-        String pattern = input.settings().getOrDefault("layered.slicePattern", input.basePackage() + ".(*)..");
+        String pattern = input.settings().getOrDefault(SLICE_PATTERN, input.basePackage() + ".(*)..");
         return evaluateDependencyRule(rule, SlicesRuleDefinition.slices().matching(pattern).should().beFreeOfCycles()
                 .allowEmptyShould(true), input);
     }
 
     /** 利用側が列挙した他モジュールの内部パッケージを境界として扱う。 */
     private static CheckResult checkModuleInternals(Rule rule, CompiledSources input) {
-        List<String> internals = input.packages("layered.foreignInternalPackages", "");
+        List<String> internals = input.settings().getOrDefault(FOREIGN_INTERNALS, List.of());
         return internals.isEmpty() ? CheckResult.skipped(rule, "他モジュールの非公開パッケージが未設定")
                 : checkEdges(rule, input, edge -> internals.stream()
                 .anyMatch(pkg -> belongs(edge.getTargetClass().getPackageName(), pkg)));
@@ -258,7 +270,7 @@ public final class LayeredRules {
 
     /** HTTPの入口はRepositoryを直接参照せず、DomainServiceや値型は参照できる。 */
     private static CheckResult checkControllerRepository(Rule rule, CompiledSources input) {
-        List<String> repositories = input.packages("ddd.repositories", input.basePackage() + ".domain.repository");
+        List<String> repositories = DomainSettings.repositories(input.settings(), input.basePackage());
         return checkEdges(rule, input, edge -> (edge.getOriginClass().isAnnotatedWith("org.springframework.stereotype.Controller")
                 || edge.getOriginClass().isAnnotatedWith("org.springframework.web.bind.annotation.RestController")
                 || edge.getOriginClass().isMetaAnnotatedWith("org.springframework.stereotype.Controller"))
@@ -281,8 +293,8 @@ public final class LayeredRules {
     /** 専用パッケージへの配置と命名から、個別承認が必要なApplicationの独自契約を特定する。 */
     private static CheckResult checkApplicationContract(Rule rule, CompiledSources input) {
         List<String> ports = input.portPackages();
-        List<String> dtoPackages = input.packages("layered.applicationDtoPackages",
-                input.basePackage() + ".application.dto," + input.basePackage() + ".application.command");
+        List<String> dtoPackages = input.settings().getOrDefault(APPLICATION_DTOS,
+                List.of(input.basePackage() + ".application.dto", input.basePackage() + ".application.command"));
         CheckResult edges = checkEdges(rule, input, edge -> input.in(edge.getOriginClass(), "application")
                 && List.of("org.springframework.http", "org.springframework.web", "jakarta.servlet", "javax.servlet").stream()
                 .anyMatch(pkg -> belongs(edge.getTargetClass().getPackageName(), pkg)));

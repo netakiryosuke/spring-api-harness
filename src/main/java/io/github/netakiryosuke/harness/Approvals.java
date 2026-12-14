@@ -147,7 +147,7 @@ final class Approvals {
     }
 
     CheckResult apply(String module, CheckResult check) {
-        if (!waivable(check.rule()) || !"FAIL".equals(check.status())) {
+        if (!waivable(check.rule()) || check.status() != CheckResult.Status.FAIL) {
             return check;
         }
         Set<String> seen = new HashSet<>();
@@ -169,8 +169,9 @@ final class Approvals {
                 findings.add(finding.withApproval(approval));
             }
         }
-        boolean allApproved = !findings.isEmpty() && findings.stream().allMatch(f -> f.approval() != null);
-        return new CheckResult(check.rule(), allApproved ? "WAIVED" : "FAIL", findings, check.reason());
+        boolean allApproved = findings.stream().allMatch(f -> f.approval() != null);
+        return new CheckResult(check.rule(), allApproved ? CheckResult.Status.WAIVED : CheckResult.Status.FAIL,
+                findings, check.reason());
     }
 
     private static boolean blank(String value) {

@@ -5,6 +5,7 @@ import com.sun.source.util.TreePath;
 import com.sun.source.util.TreePathScanner;
 import io.github.netakiryosuke.harness.rules.CheckResult;
 import io.github.netakiryosuke.harness.rules.Rule;
+import io.github.netakiryosuke.harness.rules.RuleExample;
 import io.github.netakiryosuke.harness.rules.RuleCatalog;
 import io.github.netakiryosuke.harness.rules.StaticRuleSet;
 
@@ -89,8 +90,8 @@ public final class JavaQualityRules {
             "GREATER_THAN", "GREATER_THAN_EQUAL");
 
     private static Rule rule(String suffix, String description, String guidance, String detectionExample, String complianceExample) {
-        return new Rule(SET_NAME, "java." + suffix, "javac", 1, description, guidance, "java",
-                detectionExample, complianceExample);
+        return new Rule(SET_NAME, "java." + suffix, "javac", 1, description, guidance,
+                new RuleExample("java", detectionExample, complianceExample));
     }
 
     private static Map<Rule, JavaAnalysis.Check> checks() {
@@ -110,9 +111,9 @@ public final class JavaQualityRules {
         for (int i = 0; i < enabled.size(); i++) {
             CheckResult first = main.get(i);
             CheckResult second = test.get(i);
-            if (first.status().equals("ERROR") || second.status().equals("SKIPPED")) {
+            if (first.status() == CheckResult.Status.ERROR || second.status() == CheckResult.Status.SKIPPED) {
                 result.add(first);
-            } else if (second.status().equals("ERROR") || first.status().equals("SKIPPED")) {
+            } else if (second.status() == CheckResult.Status.ERROR || first.status() == CheckResult.Status.SKIPPED) {
                 result.add(second);
             } else {
                 List<CheckResult.Finding> findings = new ArrayList<>(first.findings());

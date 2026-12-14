@@ -7,6 +7,7 @@ import com.sun.source.util.SourcePositions;
 import com.sun.source.util.Trees;
 import io.github.netakiryosuke.harness.rules.CheckResult;
 import io.github.netakiryosuke.harness.rules.Rule;
+import io.github.netakiryosuke.harness.rules.RuleExample;
 import io.github.netakiryosuke.harness.rules.StaticRuleSet;
 
 import javax.tools.Diagnostic;
@@ -30,11 +31,11 @@ public final class JavaRules {
     /** メンバーの定義元を呼び出しから追えるよう、個別・ワイルドカードのstatic importを禁止する。 */
     private static final Rule STATIC_IMPORT = new Rule(NAME, "java.no-static-import", "javac", 1,
             "static importを使用しない", "宣言元の型をimportし、型名を付けてメンバーを参照してください。",
-            "java", "import static java.util.Objects.requireNonNull;", "import java.util.Objects;");
+            new RuleExample("java", "import static java.util.Objects.requireNonNull;", "import java.util.Objects;"));
     private static final List<SyntaxCheck> CHECKS = List.of(
             new SyntaxCheck(new Rule(NAME, "java.no-var", "javac", 1, "Javaの型宣言でvarを使用しない",
                     "変数やパターンには型を明示してください。ラムダ引数はvarを外して型を省略することもできます。",
-                    "java", "var name = \"Ada\";", "String name = \"Ada\";"),
+                    new RuleExample("java", "var name = \"Ada\";", "String name = \"Ada\";")),
                     ExplicitTypeCheck::inspect),
             new SyntaxCheck(STATIC_IMPORT, JavaRules::inspectStaticImports));
 
@@ -73,7 +74,7 @@ public final class JavaRules {
                 Iterable<? extends CompilationUnitTree> units = task.parse();
                 for (Diagnostic<? extends JavaFileObject> issue : diagnostics.getDiagnostics()) {
                     if (issue.getKind() == Diagnostic.Kind.ERROR) {
-                        return enabled.stream().map(rule -> new CheckResult(rule, "ERROR", findings.get(rule), issue.toString())).toList();
+                        return enabled.stream().map(rule -> CheckResult.error(rule, findings.get(rule), issue.toString())).toList();
                     }
                 }
                 for (CompilationUnitTree unit : units) {
