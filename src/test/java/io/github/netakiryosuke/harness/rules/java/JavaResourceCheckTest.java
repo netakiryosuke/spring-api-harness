@@ -1,6 +1,7 @@
 package io.github.netakiryosuke.harness.rules.java;
 
 import io.github.netakiryosuke.harness.rules.CheckResult;
+import io.github.netakiryosuke.harness.rules.CheckResult.Status;
 import io.github.netakiryosuke.harness.rules.StaticRuleSet;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -145,7 +146,7 @@ class JavaResourceCheckTest {
                 }
                 """);
 
-        Assertions.assertEquals("PASS", result.status(), result.toString());
+        Assertions.assertEquals(Status.PASS, result.status(), result.toString());
     }
 
     private CheckResult check(String body) throws IOException {
@@ -166,7 +167,7 @@ class JavaResourceCheckTest {
     }
 
     private static void assertFindings(CheckResult result, Set<String> methods) {
-        Assertions.assertEquals("FAIL", result.status(), result.toString());
+        Assertions.assertEquals(Status.FAIL, result.status(), result.toString());
         Assertions.assertEquals(methods.size(), result.findings().size(), result.toString());
         Assertions.assertEquals(methods, result.findings().stream().map(CheckResult.Finding::target)
                 .map(target -> target.substring(target.indexOf('#') + 1, target.indexOf('(')))

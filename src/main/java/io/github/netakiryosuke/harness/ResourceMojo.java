@@ -91,7 +91,7 @@ public final class ResourceMojo extends SqlMojo {
             }
             for (Rule rule : rules) {
                 checks.add(disabled.contains(rule.id()) ? CheckResult.skipped(rule, "disabledRules")
-                        : new CheckResult(rule, "ERROR", findings.get(rule), e.toString()));
+                        : CheckResult.error(rule, findings.get(rule), e.toString()));
             }
         }
         Map<String, String> inputs = Map.of("resourceSet", resourceSet, "configuration", resourceSet.equals("sql")

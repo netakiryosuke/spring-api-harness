@@ -16,6 +16,8 @@
 
 `check` の `ruleSettings` にキーを追加する場合は、そのキーを定義するセットの `StaticRuleSet.settingKeys` に登録する。複数セットで使うキーは定義元に一度だけ登録する。
 
+検査結果は `CheckResult.completed`、`skipped`、`error` で生成する。未承認の違反が一件でもあればFAIL、全件が承認された場合だけWAIVEDになる。SKIPPEDとERRORには理由を付ける。途中で解析に失敗した場合はERRORに検出済みの違反を添えられるが、その実行では承認を適用しない。
+
 ## 追加時の確認
 
 1. 安定した規約IDと版を決める。既存ツールにIDがあれば、`sqlfluff.CP01` のようにツール名を付ける。廃止済みのIDは再利用しない。

@@ -122,7 +122,7 @@ public final class TestingRules {
                     }
                 });
         return JavaAnalysis.evaluate(inputs, enabled, true, checks).stream().map(result -> {
-            if ("PASS".equals(result.status()) && !applicable.contains(result.rule())) {
+            if (result.status() == CheckResult.Status.PASS && !applicable.contains(result.rule())) {
                 if (GIVEN_WHEN_THEN.equals(result.rule())) {
                     return CheckResult.skipped(result.rule(), NO_JUNIT_TESTS);
                 }

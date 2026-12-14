@@ -110,9 +110,9 @@ public final class JavaQualityRules {
         for (int i = 0; i < enabled.size(); i++) {
             CheckResult first = main.get(i);
             CheckResult second = test.get(i);
-            if (first.status().equals("ERROR") || second.status().equals("SKIPPED")) {
+            if (first.status() == CheckResult.Status.ERROR || second.status() == CheckResult.Status.SKIPPED) {
                 result.add(first);
-            } else if (second.status().equals("ERROR") || first.status().equals("SKIPPED")) {
+            } else if (second.status() == CheckResult.Status.ERROR || first.status() == CheckResult.Status.SKIPPED) {
                 result.add(second);
             } else {
                 List<CheckResult.Finding> findings = new ArrayList<>(first.findings());

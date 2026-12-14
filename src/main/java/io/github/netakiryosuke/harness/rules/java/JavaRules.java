@@ -73,7 +73,7 @@ public final class JavaRules {
                 Iterable<? extends CompilationUnitTree> units = task.parse();
                 for (Diagnostic<? extends JavaFileObject> issue : diagnostics.getDiagnostics()) {
                     if (issue.getKind() == Diagnostic.Kind.ERROR) {
-                        return enabled.stream().map(rule -> new CheckResult(rule, "ERROR", findings.get(rule), issue.toString())).toList();
+                        return enabled.stream().map(rule -> CheckResult.error(rule, findings.get(rule), issue.toString())).toList();
                     }
                 }
                 for (CompilationUnitTree unit : units) {

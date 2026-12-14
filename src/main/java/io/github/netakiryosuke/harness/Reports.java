@@ -1,6 +1,7 @@
 package io.github.netakiryosuke.harness;
 
 import io.github.netakiryosuke.harness.rules.CheckResult;
+import io.github.netakiryosuke.harness.rules.CheckResult.Status;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
@@ -38,7 +39,7 @@ final class Reports {
             inputs.put("approvalModule", scope.module());
             checks = checks.stream().map(c -> scope.approvals().apply(scope.module(), c)).toList();
         } catch (IOException e) {
-            checks = checks.stream().map(c -> new CheckResult(c.rule(), "ERROR", c.findings(),
+            checks = checks.stream().map(c -> CheckResult.error(c.rule(), c.findings(),
                     e + (c.reason().isEmpty() ? "" : " / " + c.reason()))).toList();
         }
         report(output, checks, inputs, approvals, log);
@@ -56,10 +57,11 @@ final class Reports {
                     .put("revision", check.rule().revision());
             definition.putObject("shortDescription").put("text", check.rule().description());
             definition.putObject("help").put("text", check.rule().guidance());
-            ObjectNode properties = run.putObject("properties").put("status", check.status()).put("reason", check.reason());
+            ObjectNode properties = run.putObject("properties").put("status", check.status().name()).put("reason", check.reason());
             inputs.forEach(properties::put);
-            ObjectNode invocation = run.putArray("invocations").addObject().put("executionSuccessful", !"ERROR".equals(check.status()));
-            if ("ERROR".equals(check.status())) {
+            boolean successful = check.status() != Status.ERROR;
+            ObjectNode invocation = run.putArray("invocations").addObject().put("executionSuccessful", successful);
+            if (!successful) {
                 invocation.putArray("toolExecutionNotifications").addObject().put("level", "error")
                         .putObject("message").put("text", check.reason());
             }
@@ -70,8 +72,7 @@ final class Reports {
                 if (!finding.file().isEmpty()) {
                     location(result, finding);
                 }
-                boolean eligible = approvals.waivable(check.rule()) && finding.fingerprint() != null
-                        && !"ERROR".equals(check.status());
+                boolean eligible = successful && approvals.waivable(check.rule()) && finding.fingerprint() != null;
                 ObjectNode detail = result.putObject("properties").put("waivable", eligible);
                 String diagnostic = consoleDiagnostic(check.rule().id(), finding);
                 if (eligible) {
@@ -84,16 +85,16 @@ final class Reports {
                             .put("status", "accepted").put("justification", approval.reason())
                             .putObject("properties").put("approvedBy", approval.approvedBy())
                             .put("approvedAt", approval.approvedAt()).put("disposition", approval.disposition());
-                    detail.put("status", "WAIVED");
+                    detail.put("status", Status.WAIVED.name());
                     log.info("WAIVED " + diagnostic + " (" + approval.approvedBy() + ")");
                 } else {
-                    detail.put("status", "FAIL");
+                    detail.put("status", Status.FAIL.name());
                     log.error(diagnostic + (eligible ? " [修正優先・例外申請可 " + finding.fingerprint() + "]"
                             : " [例外申請不可・修正が必要]"));
                 }
             }
             log.info(check.status() + " " + check.rule().id() + " " + check.reason());
-            if ("FAIL".equals(check.status())) {
+            if (check.status() == Status.FAIL) {
                 log.info(check.rule().guidance());
             }
         }
@@ -102,10 +103,10 @@ final class Reports {
         } catch (IOException e) {
             throw new MojoExecutionException("検証結果を保存できません: " + output, e);
         }
-        if (checks.stream().anyMatch(c -> "ERROR".equals(c.status()))) {
+        if (checks.stream().anyMatch(c -> c.status() == Status.ERROR)) {
             throw new MojoExecutionException("検査を完了できません: " + output);
         }
-        if (checks.stream().anyMatch(c -> "FAIL".equals(c.status()))) {
+        if (checks.stream().anyMatch(c -> c.status() == Status.FAIL)) {
             throw new MojoFailureException("未解決の規約違反があります: " + output);
         }
     }

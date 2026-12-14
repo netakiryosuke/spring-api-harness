@@ -1,5 +1,6 @@
 package io.github.netakiryosuke.harness.rules;
 
+import io.github.netakiryosuke.harness.rules.CheckResult.Status;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
@@ -26,7 +27,7 @@ class StaticRuleSetTest {
 
         List<CheckResult> results = set.evaluate(null, Set.of(SECOND.id()));
         Assertions.assertEquals(List.of(FIRST, SECOND), results.stream().map(CheckResult::rule).toList());
-        Assertions.assertEquals(List.of("PASS", "SKIPPED"), results.stream().map(CheckResult::status).toList());
+        Assertions.assertEquals(List.of(Status.PASS, Status.SKIPPED), results.stream().map(CheckResult::status).toList());
     }
 
     @Test
@@ -50,7 +51,7 @@ class StaticRuleSetTest {
         StaticRuleSet set = new StaticRuleSet("test", List.of(FIRST, SECOND), (inputs, enabled) -> reported);
         List<CheckResult> results = set.evaluate(null, Set.of());
         Assertions.assertEquals(List.of(FIRST, SECOND), results.stream().map(CheckResult::rule).toList());
-        Assertions.assertTrue(results.stream().allMatch(result -> "ERROR".equals(result.status()) && result.reason().contains(id)));
+        Assertions.assertTrue(results.stream().allMatch(result -> result.status() == Status.ERROR && result.reason().contains(id)));
     }
 
     private static Rule rule(String id) {

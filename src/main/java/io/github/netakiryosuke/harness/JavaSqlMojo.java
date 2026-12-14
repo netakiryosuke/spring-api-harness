@@ -94,7 +94,7 @@ public final class JavaSqlMojo extends SqlMojo {
             } else if (!enabled.contains(rule)) {
                 result = CheckResult.skipped(rule, "設定またはSQL方言で適用対象外");
             } else if (!errors.isEmpty()) {
-                result = new CheckResult(rule, "ERROR", result.findings(), String.join("\n", errors));
+                result = CheckResult.error(rule, result.findings(), String.join("\n", errors));
             } else if (count == 0) {
                 result = CheckResult.skipped(rule, "対象のJava内SQLがありません");
             }
