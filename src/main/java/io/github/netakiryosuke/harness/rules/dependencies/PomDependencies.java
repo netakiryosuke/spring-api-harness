@@ -118,19 +118,33 @@ public final class PomDependencies {
         if (!named(dependency, "dependency")) {
             throw new IllegalArgumentException("未知のdependencies子要素");
         }
-        String version = value(dependency, "version", "(managed)");
-        Matcher property = PROPERTY.matcher(version);
-        if (property.matches()) {
-            String key = property.group(1);
-            version = scalar(propertyField(project, key), key);
-        }
+        String declaration = value(dependency, "version", "(managed)");
+        Matcher property = PROPERTY.matcher(declaration);
+        String key = property.matches() ? property.group(1) : null;
+        String version = key == null ? declaration : scalar(propertyField(project, key), key);
         String coordinate = String.join(":", value(dependency, "groupId", null),
                 value(dependency, "artifactId", null), value(dependency, "type", "jar"),
                 value(dependency, "classifier", ""));
-        if (coordinate.contains("${") || version.contains("${") || versions.put(coordinate, version) != null) {
+        if (coordinate.contains("${") || version.contains("${") || versions.containsKey(coordinate)) {
             throw new IllegalArgumentException("重複または解決不能な直接依存: " + coordinate);
         }
+        // 既定値が等しくても、プロファイルが上書きするプロパティへの参照変更は実効版を変え得る。
+        versions.put(coordinate, key != null && overriddenInProfile(project, key, version)
+                ? declaration + " (既定値 " + version + ")" : version);
         return coordinate;
+    }
+
+    private static boolean overriddenInProfile(Element project, String key, String version) {
+        Element profiles = child(project, "profiles");
+        if (profiles != null) {
+            for (Element profile : children(profiles)) {
+                Element override = child(child(profile, "properties"), key);
+                if (override != null && !version.equals(override.getTextContent().strip())) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     private static void trackProperties(Element project, TreeSet<String> pending, Map<String, String> shared,
