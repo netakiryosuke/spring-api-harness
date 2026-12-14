@@ -45,10 +45,12 @@ public final class JavaQualityRules {
             "// Java 15以降\nString sql = \"SELECT id\\n\" + \"FROM orders\";",
             "String sql = \"\"\"\n    SELECT id\n    FROM orders\"\"\";");
     /** 元の例外を原因に残し、障害の発生箇所を追えるようにする。 */
-    static final Rule CAUSE = rule("exception-cause", "変換前の例外を原因として保持する",
-            "新しい例外にメッセージと元の例外を渡してください。",
-            "catch (IOException e) {\n    throw new IllegalStateException(\"読込失敗\");\n}",
-            "catch (IOException e) {\n    throw new IllegalStateException(\"読込失敗\", e);\n}");
+    static final Rule CAUSE = new Rule(SET_NAME, "java.exception-cause", "javac", 2,
+            "変換前の例外を原因として保持する",
+            "捕捉した例外を直接、または原因を保持した別の例外を経由してコンストラクタに渡してください。",
+            new RuleExample("java",
+                    "catch (IOException e) {\n    throw new IllegalStateException(\"読込失敗\");\n}",
+                    "catch (IOException e) {\n    throw new IllegalStateException(\"読込失敗\", e);\n}"));
     /** Filesから直接取得したリソースを閉じる。ストリームの中間操作は元のリソースの所有権を引き継ぐ。 */
     static final Rule CLOSE = rule("close-resource", "直接取得したI/Oリソースを解放する",
             "try-with-resourcesでリソースを閉じるか、呼び出し側へ所有権を返してください。",
@@ -295,9 +297,7 @@ public final class JavaQualityRules {
                     }
                     if (path.getLeaf() instanceof CatchTree caught) {
                         Element original = unit.trees().getElement(new TreePath(path, caught.getParameter()));
-                        boolean carried = creation.getArguments().stream().anyMatch(argument ->
-                                original != null && original.equals(unit.trees().getElement(TreePath.getPath(unit.tree(), argument))));
-                        if (!carried) {
+                        if (!carriesCause(new TreePath(getCurrentPath(), creation), original)) {
                             report(node, "変換後の例外に、このcatchで捕捉した例外を渡してください");
                         }
                         break;
@@ -305,6 +305,21 @@ public final class JavaQualityRules {
                 }
             }
             return super.visitThrow(node, unused);
+        }
+
+        private boolean carriesCause(TreePath expression, Element original) {
+            Tree node = expression.getLeaf();
+            if (node instanceof ParenthesizedTree parentheses) {
+                return carriesCause(new TreePath(expression, parentheses.getExpression()), original);
+            }
+            if (node instanceof TypeCastTree cast) {
+                return carriesCause(new TreePath(expression, cast.getExpression()), original);
+            }
+            // メッセージ生成や別の値の構築に使っただけでは、例外の原因は保持されない。
+            if (node instanceof NewClassTree wrapper && subtype(unit.trees().getTypeMirror(expression), "java.lang.Throwable")) {
+                return wrapper.getArguments().stream().anyMatch(argument -> carriesCause(new TreePath(expression, argument), original));
+            }
+            return original != null && original.equals(unit.trees().getElement(expression));
         }
 
         @Override
