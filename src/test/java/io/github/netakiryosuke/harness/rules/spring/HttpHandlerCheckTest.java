@@ -38,6 +38,27 @@ class HttpHandlerCheckTest extends RuleSetTestSupport {
     }
 
     @Test
+    void checksAllFixedPathCombinationsAfterNormalizingSlashes() throws Exception {
+        List<Path> sources = List.of(
+                annotation("org.springframework.web.bind.annotation.RestController", ""),
+                annotation("org.springframework.web.bind.annotation.GetMapping", "String[] value() default {};"),
+                annotation("org.springframework.web.bind.annotation.RequestMapping", "String[] path() default {};"),
+                file("example/Orders.java", """
+                        package example;
+                        import org.springframework.web.bind.annotation.*;
+                        @RestController @RequestMapping(path = {"/orders/", "/Legacy/", "${prefix}"})
+                        class Orders {
+                            @GetMapping({"/items/", "Latest"}) void get() {}
+                        }
+                        """));
+        CheckResult paths = run(SpringRules.SET, sources, Map.of("spring.pathPattern", "/[a-z/]+")).get("spring.rest-path");
+        Assertions.assertEquals(3, paths.findings().size(), paths.toString());
+        for (String path : List.of("/orders/Latest", "/Legacy/items", "/Legacy/Latest")) {
+            Assertions.assertTrue(paths.findings().stream().anyMatch(finding -> finding.message().endsWith(path)), paths.toString());
+        }
+    }
+
+    @Test
     void mappingChecksKeepIndependentFailuresAndRespectDisabledRules() throws Exception {
         List<Path> sources = List.of(
                 annotation("org.springframework.web.bind.annotation.RestController", ""),

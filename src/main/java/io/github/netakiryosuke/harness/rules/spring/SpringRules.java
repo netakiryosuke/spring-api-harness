@@ -12,9 +12,7 @@ import io.github.netakiryosuke.harness.rules.java.SourceScanner;
 
 import javax.lang.model.element.*;
 import javax.lang.model.type.DeclaredType;
-import javax.lang.model.type.ExecutableType;
 import javax.lang.model.type.TypeMirror;
-import javax.lang.model.util.ElementFilter;
 import java.io.IOException;
 import java.util.*;
 import java.util.regex.Pattern;
@@ -150,9 +148,10 @@ public final class SpringRules {
 
     private static final List<Rule> RULES = List.of(INJECTION, LOCATOR, QUALIFIER, PROPERTIES, TRANSACTION, PROXY,
             METHODS, DTO, SQL, VALIDATION, BODY_CONSTRAINTS, PATH, ERRORS, CIRCULAR);
-    private static final Key<List<String>> REST_DTOS = Key.list("spring.restDtoPackages");
-    private static final Key<Pattern> PATH_PATTERN = new Key<>("spring.pathPattern", Pattern::compile);
-    private static final Key<Pattern> VARIABLE_PATTERN = new Key<>("spring.pathVariablePattern", Pattern::compile);
+    private static final Set<Rule> HTTP_RULES = Set.of(METHODS, DTO, VALIDATION, BODY_CONSTRAINTS, PATH);
+    static final Key<List<String>> REST_DTOS = Key.list("spring.restDtoPackages");
+    static final Key<Pattern> PATH_PATTERN = new Key<>("spring.pathPattern", Pattern::compile);
+    static final Key<Pattern> VARIABLE_PATTERN = new Key<>("spring.pathVariablePattern", Pattern::compile);
     private static final Key<List<String>> DURATIONS = Key.list("spring.durationProperties");
     private static final Key<List<String>> SIZES = Key.list("spring.sizeProperties");
     private static final Key<Boolean> ASPECTJ = new Key<>("spring.adviceMode", "aspectj"::equalsIgnoreCase);
@@ -169,23 +168,13 @@ public final class SpringRules {
             "org.springframework.boot.autoconfigure.AutoConfiguration");
     private static final Set<String> VALUE = Set.of("org.springframework.beans.factory.annotation.Value");
     private static final Set<String> CONFIG_PROPERTIES = Set.of("org.springframework.boot.context.properties.ConfigurationProperties");
-    private static final Set<String> CONTROLLER = Set.of("org.springframework.stereotype.Controller",
+    static final Set<String> CONTROLLER = Set.of("org.springframework.stereotype.Controller",
             "org.springframework.web.bind.annotation.RestController");
-    private static final Set<String> REST = Set.of("org.springframework.web.bind.annotation.RestController",
-            "org.springframework.web.bind.annotation.ResponseBody");
     private static final Set<String> ADVICE = Set.of("org.springframework.web.bind.annotation.RestControllerAdvice");
     private static final Set<String> EXCEPTION_HANDLER = Set.of("org.springframework.web.bind.annotation.ExceptionHandler");
-    private static final String WEB = "org.springframework.web.bind.annotation.";
-    private static final Map<String, String> HTTP_METHOD = Map.of("GetMapping", "get", "PostMapping", "post",
-            "PutMapping", "put", "PatchMapping", "patch", "DeleteMapping", "delete");
-    private static final String REQUEST_MAPPING = WEB + "RequestMapping";
-    private static final Set<String> COMPOSED_MAPPINGS = Set.of(WEB + "GetMapping", WEB + "PostMapping",
-            WEB + "PutMapping", WEB + "PatchMapping", WEB + "DeleteMapping");
     static final Set<String> JDBC_APIS = Set.of("org.springframework.jdbc.core.JdbcOperations",
             "org.springframework.jdbc.core.namedparam.NamedParameterJdbcOperations", "org.springframework.jdbc.core.simple.JdbcClient");
     static final Set<String> ENTITY_MANAGER = Set.of("jakarta.persistence.EntityManager", "javax.persistence.EntityManager");
-    private static final Set<String> BODY_VALIDATION = Set.of("jakarta.validation.Valid", "javax.validation.Valid",
-            "org.springframework.validation.annotation.Validated");
 
     private static Rule rule(String id, String description, String guidance, String detectionExample, String complianceExample) {
         return new Rule(NAME, "spring." + id, "javac / Spring", 1, description, guidance,
@@ -199,8 +188,9 @@ public final class SpringRules {
                 && (!rule.equals(PATH) || inputs.settings().contains(PATH_PATTERN))
                 && results.stream().noneMatch(result -> result.rule().equals(rule))).toList();
         Map<Rule, JavaAnalysis.Check> checks = new HashMap<>();
+        Map<TypeElement, ControllerMappings> controllers = new HashMap<>();
         for (Rule rule : sourceRules) {
-            checks.put(rule, sourceCheck(rule, proxyMode));
+            checks.put(rule, sourceCheck(rule, proxyMode, controllers));
         }
         results.addAll(JavaAnalysis.evaluate(inputs, sourceRules, false, checks));
         if (enabled.contains(PATH) && !inputs.settings().contains(PATH_PATTERN)) {
@@ -212,7 +202,8 @@ public final class SpringRules {
         return results;
     }
 
-    private static JavaAnalysis.Check sourceCheck(Rule rule, SpringConfiguration.ProxyMode proxyMode) {
+    private static JavaAnalysis.Check sourceCheck(Rule rule, SpringConfiguration.ProxyMode proxyMode,
+                                                  Map<TypeElement, ControllerMappings> controllers) {
         if (rule.equals(PROXY)) {
             return (unit, findings) -> {
                 if (!unit.inputs().settings().getOrDefault(ASPECTJ, false)) {
@@ -222,6 +213,9 @@ public final class SpringRules {
         }
         if (rule.equals(TRANSACTION)) {
             return (unit, findings) -> new TransactionBoundaryCheck(unit, findings).scan(unit.tree(), null);
+        }
+        if (HTTP_RULES.contains(rule)) {
+            return (unit, findings) -> new HttpHandlerCheck(unit, rule, findings, controllers).scan(unit.tree(), null);
         }
         return (unit, findings) -> new Inspector(unit, rule, findings).scan(unit.tree(), null);
     }
@@ -245,16 +239,8 @@ public final class SpringRules {
 
         @Override
         public Void visitClass(ClassTree node, Void unused) {
-            if (currentElement() instanceof TypeElement type) {
-                if (rule.equals(PROPERTIES)) {
-                    checkProperties(node, type);
-                }
-                if (httpRule() && annotated(type, CONTROLLER)) {
-                    ElementFilter.methodsIn(unit.elements().getAllMembers(type)).stream()
-                            .filter(method -> !method.getEnclosingElement().equals(type)
-                                    && !method.getModifiers().contains(Modifier.ABSTRACT))
-                            .forEach(method -> checkHttp(node, method, type));
-                }
+            if (rule.equals(PROPERTIES) && currentElement() instanceof TypeElement type) {
+                checkProperties(node, type);
             }
             return super.visitClass(node, unused);
         }
@@ -310,9 +296,6 @@ public final class SpringRules {
             if (rule.equals(ERRORS) && annotated(method, EXCEPTION_HANDLER)) {
                 checkErrorHandler(node, method, owner);
             }
-            if (httpRule() && annotated(owner, CONTROLLER)) {
-                checkHttp(node, method, (TypeElement) owner);
-            }
             return super.visitMethod(node, unused);
         }
 
@@ -328,173 +311,6 @@ public final class SpringRules {
         private boolean containsType(TypeMirror type, String expected) {
             return subtype(type, expected) || type instanceof DeclaredType declaration && declaration.getTypeArguments()
                     .stream().anyMatch(argument -> containsType(argument, expected));
-        }
-
-        private boolean httpRule() {
-            return rule.equals(METHODS) || rule.equals(PATH) || rule.equals(DTO) || rule.equals(VALIDATION)
-                    || rule.equals(BODY_CONSTRAINTS);
-        }
-
-        private void checkHttp(Tree node, ExecutableElement method, TypeElement owner) {
-            List<TypeElement> hierarchy = SpringAnnotations.hierarchy(unit.types(), owner);
-            List<ExecutableElement> declarations = new ArrayList<>();
-            declarations.add(method);
-            hierarchy.stream().filter(type -> !type.equals(owner)).flatMap(type -> ElementFilter.methodsIn(type.getEnclosedElements()).stream())
-                    .filter(candidate -> unit.elements().overrides(method, candidate, owner)).forEach(declarations::add);
-            List<SpringAnnotations.Resolved> mappings = firstMappings(declarations);
-            if (mappings.isEmpty()) {
-                return;
-            }
-            ExecutableType signature = (ExecutableType) unit.types().asMemberOf((DeclaredType) owner.asType(), method);
-            if (rule.equals(METHODS)) {
-                Set<String> verbs = new HashSet<>();
-                for (SpringAnnotations.Resolved mapping : mappings) {
-                    String type = mapping.name();
-                    String verb = HTTP_METHOD.get(type.substring(WEB.length()));
-                    if (verb != null) {
-                        verbs.add(verb);
-                    }
-                    mapping.values("method").stream().filter(VariableElement.class::isInstance)
-                            .map(VariableElement.class::cast).map(value -> value.getSimpleName().toString().toLowerCase(Locale.ROOT))
-                            .forEach(verbs::add);
-                }
-                if (verbs.size() == 1 && !verbs.contains(method.getSimpleName().toString())) {
-                    reportHttp(node, node, method, "HTTPメソッドと一致する名前は " + verbs.iterator().next() + " です");
-                }
-            }
-            if (rule.equals(PATH)) {
-                Pattern pattern = unit.inputs().settings().get(PATH_PATTERN);
-                List<String> suffixes = paths(mappings);
-                for (String prefix : paths(firstMappings(hierarchy))) {
-                    for (String suffix : suffixes) {
-                        String path = ("/" + prefix + "/" + suffix).replaceAll("/{2,}", "/");
-                        if (path.length() > 1 && path.endsWith("/")) {
-                            path = path.substring(0, path.length() - 1);
-                        }
-                        if (!path.contains("${") && !pattern.matcher(path).matches()) {
-                            reportHttp(node, node, method, "Mappingのパスが命名形式と一致しません: " + path);
-                        }
-                    }
-                }
-            }
-            if (rule.equals(DTO) && (annotated(owner, REST) || declarations.stream().anyMatch(declaration -> annotated(declaration, REST))
-                    || subtype(signature.getReturnType(), "org.springframework.http.HttpEntity"))) {
-                checkDtos(node, method, declarations, signature);
-            }
-            if (rule.equals(VALIDATION) || rule.equals(BODY_CONSTRAINTS)) {
-                checkInputValidation(node, method, declarations, signature);
-            }
-        }
-
-        private void checkInputValidation(Tree node, ExecutableElement method, List<ExecutableElement> declarations,
-                                          ExecutableType signature) {
-            RequestBodyConstraints constraints = new RequestBodyConstraints(unit);
-            for (int i = 0; i < method.getParameters().size(); i++) {
-                List<VariableElement> parameters = correspondingParameters(declarations, i);
-                if (signature.getParameterTypes().get(i) instanceof DeclaredType body
-                        && parameters.stream().anyMatch(parameter -> annotated(parameter, Set.of(WEB + "RequestBody")))) {
-                    boolean applicationObject = constraints.applicationObject(body);
-                    if (rule.equals(BODY_CONSTRAINTS) && applicationObject && !constraints.hasConstraint(body)) {
-                        reportHttpInput(node, method, i, "Bean Validation制約がないRequestBodyの型: " + body);
-                    } else if (rule.equals(VALIDATION) && parameters.stream().noneMatch(parameter -> annotated(parameter, BODY_VALIDATION))
-                            && (applicationObject ? constraints.hasConstraint(body) : constrained((TypeElement) body.asElement(), new HashSet<>()))) {
-                        reportHttpInput(node, method, i, "入力の検証またはパス変数の設定が規約に一致しません");
-                    }
-                }
-                if (rule.equals(VALIDATION) && unit.inputs().settings().contains(VARIABLE_PATTERN) && parameters.stream()
-                        .filter(parameter -> annotated(parameter, Set.of(WEB + "PathVariable"))).findFirst()
-                        .filter(parameter -> !unit.inputs().settings().get(VARIABLE_PATTERN)
-                                .matcher(pathVariableName(parameter)).matches()).isPresent()) {
-                    reportHttpInput(node, method, i, "入力の検証またはパス変数の設定が規約に一致しません");
-                }
-            }
-        }
-
-        private void reportHttp(Tree declaration, Tree site, ExecutableElement method, String message) {
-            report(site, declaration instanceof ClassTree ? method + ": " + message : message);
-        }
-
-        private void reportHttpInput(Tree declaration, ExecutableElement method, int index, String message) {
-            if (declaration instanceof MethodTree tree) {
-                report(tree.getParameters().get(index), message);
-            } else {
-                reportHttp(declaration, declaration, method,
-                        "引数 " + method.getParameters().get(index).getSimpleName() + ": " + message);
-            }
-        }
-
-        private List<SpringAnnotations.Resolved> firstMappings(Collection<? extends Element> declarations) {
-            return declarations.stream().map(this::mappings).filter(matches -> !matches.isEmpty()).findFirst().orElse(List.of());
-        }
-
-        private static List<VariableElement> correspondingParameters(List<ExecutableElement> declarations, int index) {
-            return declarations.stream().map(declaration -> (VariableElement) declaration.getParameters().get(index)).toList();
-        }
-
-        private List<SpringAnnotations.Resolved> mappings(Element element) {
-            List<SpringAnnotations.Resolved> result = new ArrayList<>();
-            for (AnnotationMirror annotation : element.getAnnotationMirrors()) {
-                List<SpringAnnotations.Resolved> request = SpringAnnotations.find(unit.elements(), annotation, Set.of(REQUEST_MAPPING));
-                result.addAll(request.isEmpty() ? SpringAnnotations.find(unit.elements(), annotation, COMPOSED_MAPPINGS) : request);
-            }
-            return result;
-        }
-
-        private static String pathVariableName(VariableElement parameter) {
-            for (AnnotationMirror annotation : parameter.getAnnotationMirrors()) {
-                if (annotationName(annotation).equals(WEB + "PathVariable")) {
-                    for (String key : List.of("name", "value")) {
-                        for (Object value : SpringAnnotations.explicitValues(annotation, key)) {
-                            if (value instanceof String name && !name.isBlank()) {
-                                return name;
-                            }
-                        }
-                    }
-                }
-            }
-            return parameter.getSimpleName().toString();
-        }
-
-        private boolean constrained(TypeElement type, Set<TypeElement> visited) {
-            if (!visited.add(type)) {
-                return false;
-            }
-            return annotated(type, Set.of("jakarta.validation.Constraint", "javax.validation.Constraint"))
-                    || type.getEnclosedElements().stream().anyMatch(member -> annotated(member,
-                    Set.of("jakarta.validation.Constraint", "javax.validation.Constraint", "jakarta.validation.Valid", "javax.validation.Valid")))
-                    || unit.types().directSupertypes(type.asType()).stream().map(unit.types()::asElement)
-                    .anyMatch(parent -> parent instanceof TypeElement ancestor && constrained(ancestor, visited));
-        }
-
-        private void checkDtos(Tree node, ExecutableElement method, List<ExecutableElement> declarations,
-                               ExecutableType signature) {
-            if (dedicatedDto(signature.getReturnType())) {
-                Tree site = node instanceof MethodTree tree ? tree.getReturnType() : node;
-                reportHttp(node, site, method, "RESTレスポンスに専用の型を使用しています");
-            }
-            for (int i = 0; i < method.getParameters().size(); i++) {
-                if (dedicatedDto(signature.getParameterTypes().get(i)) && correspondingParameters(declarations, i).stream()
-                        .anyMatch(candidate -> annotated(candidate, Set.of(WEB + "RequestBody")))) {
-                    reportHttpInput(node, method, i, "RESTリクエストボディに専用の型を使用しています");
-                }
-            }
-        }
-
-        private boolean dedicatedDto(TypeMirror type) {
-            if (type instanceof javax.lang.model.type.ArrayType array) {
-                return dedicatedDto(array.getComponentType());
-            }
-            if (type instanceof javax.lang.model.type.WildcardType wildcard) {
-                return dedicatedDto(wildcard.getExtendsBound());
-            }
-            if (!(type instanceof DeclaredType declared)) {
-                return false;
-            }
-            Element element = declared.asElement();
-            String pkg = unit.elements().getPackageOf(element).getQualifiedName().toString();
-            return inLayer(unit, element, "presentation")
-                    || matchesPackage(pkg, unit.inputs().settings().getOrDefault(REST_DTOS, List.of()))
-                    || declared.getTypeArguments().stream().anyMatch(this::dedicatedDto);
         }
 
         @Override
@@ -568,16 +384,6 @@ public final class SpringRules {
 
     static boolean matchesPackage(String pkg, List<String> choices) {
         return choices.stream().anyMatch(choice -> pkg.equals(choice) || pkg.startsWith(choice + "."));
-    }
-
-    private static List<String> paths(List<SpringAnnotations.Resolved> mappings) {
-        Set<String> values = new LinkedHashSet<>();
-        for (SpringAnnotations.Resolved mapping : mappings) {
-            for (String key : List.of("path", "value")) {
-                mapping.values(key).stream().filter(String.class::isInstance).map(String.class::cast).forEach(values::add);
-            }
-        }
-        return values.isEmpty() ? List.of("") : List.copyOf(values);
     }
 
     private SpringRules() {}
