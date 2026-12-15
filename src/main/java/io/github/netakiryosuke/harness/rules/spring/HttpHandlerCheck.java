@@ -25,6 +25,7 @@ final class HttpHandlerCheck extends SourceScanner {
     private static final Set<String> REST = Set.of(ControllerMappings.WEB + "RestController", ControllerMappings.WEB + "ResponseBody");
     private static final Set<String> REQUEST_BODY = Set.of(ControllerMappings.WEB + "RequestBody");
     private static final String PATH_VARIABLE = ControllerMappings.WEB + "PathVariable";
+    private static final String JSPECIFY_NULLABLE = "org.jspecify.annotations.Nullable";
     private static final Set<String> PATH_VARIABLES = Set.of(PATH_VARIABLE);
     private static final Set<String> BODY_VALIDATION = Set.of("jakarta.validation.Valid", "javax.validation.Valid",
             "org.springframework.validation.annotation.Validated");
@@ -125,10 +126,10 @@ final class HttpHandlerCheck extends SourceScanner {
                 continue;
             }
             TypeMirror type = handler.signature().getParameterTypes().get(i);
-            if (subtype(type, "java.util.Optional")) {
+            VariableElement parameter = handler.method().getParameters().get(i);
+            if (subtype(type, "java.util.Optional") || nullable(parameter)) {
                 continue;
             }
-            VariableElement parameter = handler.method().getParameters().get(i);
             Optional<String> explicit = explicitName(annotation);
             if (explicit.isEmpty() && (subtype(type, "java.util.Map") || unit.trees().getPath(parameter) == null)) {
                 continue;
@@ -138,6 +139,15 @@ final class HttpHandlerCheck extends SourceScanner {
                 reportHttpInput(node, handler.method(), i, "必須のPathVariableがMappingのパスにありません: " + name);
             }
         }
+    }
+
+    private static boolean nullable(VariableElement parameter) {
+        // Springは引数の宣言注釈を単純名で、型の注釈は最上位のJSpecifyだけで判定する。
+        return parameter.getAnnotationMirrors().stream().anyMatch(annotation ->
+                annotation.getAnnotationType().asElement().getSimpleName().contentEquals("Nullable")
+                        && SpringAnnotations.runtimeVisible(annotation))
+                || !parameter.asType().getKind().isPrimitive() && parameter.asType().getAnnotationMirrors().stream()
+                        .anyMatch(annotation -> annotationName(annotation).equals(JSPECIFY_NULLABLE));
     }
 
     private boolean invalidPathVariable(List<VariableElement> parameters) {

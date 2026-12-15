@@ -8,6 +8,7 @@ import io.github.netakiryosuke.harness.rules.CheckResult;
 import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.VariableElement;
+import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -145,58 +146,59 @@ final class JavaResourceCheck extends SourceScanner {
         for (StatementTree statement : following) {
             uses.scan(new TreePath(owner, statement), null);
         }
-        if (releases.isEmpty() || flow(following, releases) == Flow.EARLY_RETURN) {
+        if (releases.isEmpty() || flow(following, releases).contains(Flow.EARLY_RETURN)) {
             report(node, UNRELEASED_FILE);
         }
     }
 
-    private enum Flow {
-        OPEN, HANDLED, EARLY_RETURN;
+    // 解放済みの経路は追跡を終える。所有権を返す経路はfinallyで返却先が変わり得る。
+    private enum Flow { OPEN, TRANSFER, EARLY_RETURN }
 
-        Flow merge(Flow alternative) {
-            if (this == EARLY_RETURN || alternative == EARLY_RETURN) {
-                return EARLY_RETURN;
-            }
-            return this == HANDLED && alternative == HANDLED ? HANDLED : OPEN;
-        }
-    }
-
-    private static Flow flow(List<? extends StatementTree> statements, Set<Tree> releases) {
+    private static EnumSet<Flow> flow(List<? extends StatementTree> statements, Set<Tree> releases) {
+        EnumSet<Flow> paths = EnumSet.of(Flow.OPEN);
         for (StatementTree statement : statements) {
-            Flow state = flow(statement, releases);
-            if (state != Flow.OPEN) {
-                return state;
+            if (!paths.remove(Flow.OPEN)) {
+                break;
             }
+            paths.addAll(flow(statement, releases));
         }
-        return Flow.OPEN;
+        return paths;
     }
 
     /** 同一ブロックからの明示的なreturnを扱う。例外経路やループの実行回数は推定しない。 */
-    private static Flow flow(StatementTree statement, Set<Tree> releases) {
-        if (releases.contains(statement)) {
-            return Flow.HANDLED;
-        }
+    private static EnumSet<Flow> flow(StatementTree statement, Set<Tree> releases) {
         if (statement instanceof ReturnTree) {
-            return Flow.EARLY_RETURN;
+            return EnumSet.of(releases.contains(statement) ? Flow.TRANSFER : Flow.EARLY_RETURN);
+        }
+        if (releases.contains(statement)) {
+            return EnumSet.noneOf(Flow.class);
         }
         if (statement instanceof BlockTree block) {
             return flow(block.getStatements(), releases);
         }
+        if (statement instanceof SynchronizedTree locked) {
+            return flow(locked.getBlock(), releases);
+        }
         if (statement instanceof IfTree branch) {
-            return flow(branch.getThenStatement(), releases).merge(flow(branch.getElseStatement(), releases));
+            EnumSet<Flow> paths = flow(branch.getThenStatement(), releases);
+            paths.addAll(flow(branch.getElseStatement(), releases));
+            return paths;
         }
         if (statement instanceof TryTree attempt) {
-            // finallyの無条件の解放は、tryやcatchからのreturnより先に実行される。
-            Flow cleanup = flow(attempt.getFinallyBlock(), releases);
-            if (cleanup == Flow.HANDLED) {
-                return Flow.HANDLED;
-            }
-            Flow state = flow(attempt.getBlock(), releases);
+            EnumSet<Flow> paths = flow(attempt.getBlock(), releases);
             for (CatchTree caught : attempt.getCatches()) {
-                state = state.merge(flow(caught.getBlock(), releases));
+                paths.addAll(flow(caught.getBlock(), releases));
             }
-            return state == Flow.OPEN ? cleanup : state;
+            if (paths.isEmpty() || attempt.getFinallyBlock() == null) {
+                return paths;
+            }
+            EnumSet<Flow> cleanup = flow(attempt.getFinallyBlock(), releases);
+            // finallyが解放もreturnもせず完了した経路だけ、元の制御フローを引き継ぐ。
+            if (cleanup.remove(Flow.OPEN)) {
+                cleanup.addAll(paths);
+            }
+            return cleanup;
         }
-        return Flow.OPEN;
+        return EnumSet.of(Flow.OPEN);
     }
 }

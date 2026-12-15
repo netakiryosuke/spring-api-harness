@@ -103,13 +103,13 @@ SQL・OpenAPIで `resourceRules` を併用する場合は、選択した規約�
 ### 開発版で広げた検査範囲
 
 - [AssertJの検証](rules.md#testingno-discarded-assert-that) は、テストソースで `org.assertj.core.api` の `assertThat` を単独の文として呼んだ場合に報告する。戻り値を使うチェーン、代入、引数、returnは対象外。検証オブジェクトを渡した先の処理は追跡しない。
-- [必須のパス変数](rules.md#springrequired-path-variable) は、クラスとメソッドのパスを組み合わせた結果が一つに確定する場合に、`@PathVariable` の `name`、`value`、省略時はソース上の引数名を照合する。`required=false`、`Optional`、名前のない `Map`、複数のパス、外部設定や正規表現を含むパスは対象外。`spring.pathPattern` の設定は不要。
+- [必須のパス変数](rules.md#springrequired-path-variable) は、クラスとメソッドのパスを組み合わせた結果が一つに確定する場合に、`@PathVariable` の `name`、`value`、省略時はソース上の引数名を照合する。`required=false`、`Optional`、名前のない `Map`、複数のパス、外部設定や正規表現を含むパスは対象外。[Spring MVCの省略可能な引数](https://docs.spring.io/spring-framework/reference/web/webmvc/mvc-controller/ann-methods/typeconversion.html) に合わせ、実行時に参照できる引数の宣言注釈 `@Nullable` と、参照型の最上位に付いたJSpecifyの `@Nullable` も除く。`spring.pathPattern` の設定は不要。
 - [JDBCの更新件数](rules.md#springjdbc-update-count) は `JdbcClient.sql(...).update()`、`JdbcOperations` と `NamedParameterJdbcOperations` の `update` が返す件数を単独の文で捨てる場合に報告する。SQLのリテラルまたは定数が `INSERT`、`UPDATE`、`DELETE`、`MERGE` で始まる場合が対象。DDL、バッチ、生成キー取得、動的SQL、先頭がコメントやCTEのSQLは対象外。期待件数は利用側の契約に従って検証する。
 - [型付き設定](rules.md#springstructured-properties) は業務コードで `Environment` の `getProperty` または `getRequiredProperty` に文字列リテラルを渡す場合に報告する。設定クラス、`config` 層、`@Bean` メソッドはこの直接参照の検査から除く。
 - [トランザクション境界](rules.md#springtransaction-boundary) は、既知のDB書き込みに加えて、`Iterable.forEach` と `Map.forEach` に直接渡した同期処理も確認する。`Stream.forEach` と `forEachOrdered` は、`Collection.stream()`、`Stream.of(...)` などの生成処理や明示的な `sequential()` から逐次実行を確認できる場合に限り、直接渡したラムダ式・メソッド参照をたどる。並列実行、実行方式が不明なStream、遅延実行される中間操作のコールバックは対象外。
 - [現在時刻](rules.md#dddclock) はApplicationとDomainで `Instant::now` などの参照先も確認する。`Clock` を受け取るオーバーロードは許容する。
-- [例外の原因](rules.md#javaexception-cause) は、catchした例外を別の例外のコンストラクタ経由で渡す形も認識する。メッセージの取得だけでは原因を保持したと判定しない。独自コンストラクタの実装までは解析しない。
-- [リソース解放](rules.md#javaclose-resource) は、同じブロックで取得後に `if` などから解放を飛び越えてreturnする場合も報告する。try-with-resources、`finally` での解放、リソース自体を返す処理を区別する。ループ、switch、暗黙の例外を含む全経路の解放保証は行わない。
+- [例外の原因](rules.md#javaexception-cause) は、catchした例外を別の例外のコンストラクタ経由で渡す形も認識する。`Throwable` またはそのサブタイプを取る仮引数をたどる。[例外をデータとして受け取るコンストラクタ](https://docs.oracle.com/en/java/javase/24/docs/api/java.management/javax/management/BadAttributeValueExpException.html) の `Object` 引数やメッセージだけに渡す場合は報告する。独自コンストラクタの実装までは解析しない。
+- [リソース解放](rules.md#javaclose-resource) は、同じブロックで取得後に `if` や `synchronized` から解放を飛び越えてreturnする場合も報告する。try-with-resourcesや `finally` で解放する場合と、リソース自体を返す場合を区別する。`finally` で別の値を返して所有権の移譲を取り消すと、解放漏れになり得る。ループ、switch、暗黙の例外を含む全経路の解放保証は行わない。
 
 ### import・レイヤー・入力制約
 

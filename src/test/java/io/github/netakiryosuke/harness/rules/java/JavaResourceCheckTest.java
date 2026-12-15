@@ -139,6 +139,50 @@ class JavaResourceCheckTest {
     }
 
     @Test
+    void distinguishesAClosedResourceFromAReturnOverriddenByFinally() throws IOException {
+        CheckResult result = check("""
+                Stream<String> overridden(Path path, boolean skip) throws IOException {
+                    Stream<String> lines = Files.lines(path);
+                    try { return lines; }
+                    finally { if (skip) return Stream.empty(); }
+                }
+                Stream<String> conditional(Path path, boolean skip) throws IOException {
+                    Stream<String> lines = Files.lines(path);
+                    try { if (skip) return lines; lines.close(); }
+                    finally { return Stream.empty(); }
+                }
+                Stream<String> preserved(Path path, boolean skip) throws IOException {
+                    Stream<String> lines = Files.lines(path);
+                    try { return lines; }
+                    finally { if (skip) return lines.map(String::trim); }
+                }
+                Stream<String> released(Path path, boolean skip) throws IOException {
+                    Stream<String> lines = Files.lines(path);
+                    try { return lines; }
+                    finally { if (skip) { lines.close(); return Stream.empty(); } }
+                }
+                """);
+        assertFindings(result, Set.of("overridden", "conditional"));
+    }
+
+    @Test
+    void checksEarlyReturnsInsideSynchronizedBlocks() throws IOException {
+        CheckResult result = check("""
+                void leak(Path path, boolean skip) throws IOException {
+                    BufferedReader reader = Files.newBufferedReader(path);
+                    synchronized (this) { if (skip) return; }
+                    reader.close();
+                }
+                void safe(Path path, boolean skip) throws IOException {
+                    BufferedReader reader = Files.newBufferedReader(path);
+                    synchronized (this) { if (skip) { reader.close(); return; } }
+                    reader.close();
+                }
+                """);
+        assertFindings(result, Set.of("leak"));
+    }
+
+    @Test
     void permitsClosingOrReturningAnAcquiredResourceThroughAStreamPipeline() throws IOException {
         CheckResult result = check("""
                 Stream<String> handOff(Path path) throws IOException { return Files.lines(path); }

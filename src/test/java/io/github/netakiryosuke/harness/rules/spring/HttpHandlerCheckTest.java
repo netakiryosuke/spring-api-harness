@@ -46,8 +46,32 @@ class HttpHandlerCheckTest extends RuleSetTestSupport {
         Assertions.assertEquals(Status.PASS, result.status(), result.toString());
     }
 
+    @Test
+    void respectsNullableParametersAndTopLevelJSpecifyTypesOnly() throws Exception {
+        CheckResult result = pathVariables("""
+                @RestController class Api {
+                    @GetMapping("/orders") void get(
+                        @PathVariable @org.springframework.lang.Nullable String legacy,
+                        @PathVariable @org.jspecify.annotations.Nullable String annotated,
+                        @PathVariable List<@org.jspecify.annotations.Nullable String> items,
+                        @PathVariable @local.Nullable String hidden,
+                        @PathVariable @org.jspecify.annotations.Nullable int count) {}
+                }
+                """);
+        Assertions.assertEquals(Status.FAIL, result.status(), result.toString());
+        Assertions.assertEquals(List.of(8, 9, 10), result.findings().stream().map(CheckResult.Finding::line).toList(),
+                result.toString());
+    }
+
     private CheckResult pathVariables(String controller) throws Exception {
         List<Path> sources = List.of(
+                annotation("org.springframework.lang.Nullable", ""),
+                file("org/jspecify/annotations/Nullable.java", """
+                        package org.jspecify.annotations;
+                        import java.lang.annotation.*;
+                        @Target(ElementType.TYPE_USE) @Retention(RetentionPolicy.RUNTIME) public @interface Nullable {}
+                        """),
+                file("local/Nullable.java", "package local; public @interface Nullable {}"),
                 annotation("org.springframework.web.bind.annotation.RestController", ""),
                 annotation("org.springframework.web.bind.annotation.GetMapping", "String[] value() default {};"),
                 annotation("org.springframework.web.bind.annotation.RequestMapping", "String[] value() default {};"),

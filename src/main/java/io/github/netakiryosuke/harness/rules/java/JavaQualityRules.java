@@ -82,6 +82,7 @@ public final class JavaQualityRules {
 
     private static final Set<String> OPTIONAL_TYPES = Set.of("java.util.Optional", "java.util.OptionalInt",
             "java.util.OptionalLong", "java.util.OptionalDouble");
+    private static final String THROWABLE = "java.lang.Throwable";
     private static final Set<String> OPTIONAL_GET = Set.of("get", "getAsInt", "getAsLong", "getAsDouble");
     private static final Set<String> SHARED_TYPES = Set.of("java.text.SimpleDateFormat", "java.text.DecimalFormat",
             "java.security.MessageDigest", "java.util.Calendar");
@@ -313,9 +314,17 @@ public final class JavaQualityRules {
             if (node instanceof TypeCastTree cast) {
                 return carriesCause(new TreePath(expression, cast.getExpression()), original);
             }
-            // メッセージ生成や別の値の構築に使っただけでは、例外の原因は保持されない。
-            if (node instanceof NewClassTree wrapper && subtype(unit.trees().getTypeMirror(expression), "java.lang.Throwable")) {
-                return wrapper.getArguments().stream().anyMatch(argument -> carriesCause(new TreePath(expression, argument), original));
+            if (node instanceof NewClassTree wrapper && subtype(unit.trees().getTypeMirror(expression), THROWABLE)
+                    && unit.trees().getElement(expression) instanceof ExecutableElement constructor) {
+                // 例外をObject型のデータやメッセージとして渡すだけでは原因チェーンに残らない。
+                List<? extends VariableElement> parameters = constructor.getParameters();
+                for (int i = 0; i < Math.min(parameters.size(), wrapper.getArguments().size()); i++) {
+                    if (subtype(parameters.get(i).asType(), THROWABLE)
+                            && carriesCause(new TreePath(expression, wrapper.getArguments().get(i)), original)) {
+                        return true;
+                    }
+                }
+                return false;
             }
             return original != null && original.equals(unit.trees().getElement(expression));
         }

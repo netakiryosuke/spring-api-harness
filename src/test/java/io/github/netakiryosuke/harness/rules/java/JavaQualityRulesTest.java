@@ -39,6 +39,30 @@ class JavaQualityRulesTest extends RuleSetTestSupport {
     }
 
     @Test
+    void checksTheSelectedConstructorParameterForDirectAndNestedCauses() throws Exception {
+        Path source = file("Errors.java", """
+                class Errors {
+                    static class Failure extends RuntimeException {
+                        Failure(Object data) {}
+                        Failure(IllegalArgumentException cause) { super(cause); }
+                    }
+                    void translate(int n) {
+                        try { throw new IllegalArgumentException(); }
+                        catch (IllegalArgumentException original) {
+                            if (n == 1) throw new Failure(original);
+                            if (n == 2) throw new Failure((Object) original);
+                            if (n == 3) throw new Failure(new RuntimeException(original));
+                            throw new RuntimeException(new javax.management.BadAttributeValueExpException(original));
+                        }
+                    }
+                }
+                """);
+        CheckResult result = run(JavaQualityRules.SET, List.of(source), Map.of()).get("java.exception-cause");
+        Assertions.assertEquals(List.of(10, 11, 12), result.findings().stream().map(CheckResult.Finding::line).toList(),
+                result.toString());
+    }
+
+    @Test
     void javaQualityDistinguishesTypedCallsAndReportsIndividualViolations() throws Exception {
         Path source = file("example/Client.java", """
                 package example;
