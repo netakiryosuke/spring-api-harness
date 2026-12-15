@@ -18,6 +18,12 @@
 
 検査結果は `CheckResult.completed`、`skipped`、`error` で生成する。未承認の違反が一件でもあればFAIL、全件が承認された場合だけWAIVEDになる。SKIPPEDとERRORには理由を付ける。途中で解析に失敗した場合はERRORに検出済みの違反を添えられるが、その実行では承認を適用しない。
 
+## 例外承認の対象を決める
+
+規約ごとに、どの変更で再承認が必要かを決める。診断の行・列と台帳の `target`・`fingerprint` は別々に検証する。Javaの型解析では `JavaAnalysis.Unit.finding` が [JavaStatement](../src/main/java/io/github/netakiryosuke/harness/rules/java/JavaStatement.java) を使い、文や宣言を基準に位置を求める。ソース本文は指紋の計算に使い、台帳の対象名には含めない。
+
+同じ違反の行移動、対象の変更、同じ違反の複製をテストする。重複した指紋は `Approvals.apply` が照合対象から外す。対象が定まらないときは指紋を付けずに報告する。 [検査別の照合範囲](ci-governance.md#開発版で承認を引き継ぐ条件)
+
 ## Spring規約の追加先
 
 [SpringRules](../src/main/java/io/github/netakiryosuke/harness/rules/spring/SpringRules.java) に規約を登録する。プロキシを経由できるかは `ProxyBoundaryCheck`、DBへの書き込みにトランザクション境界があるかは `TransactionBoundaryCheck` が判定する。両者が使うオーバーライドと自己呼び出しの判定は `AdviceBoundaryCheck` に置く。
