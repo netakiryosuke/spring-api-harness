@@ -303,7 +303,14 @@ public final class LayeredRules {
             if (input.in(type, "application") && ports.stream().noneMatch(pkg -> belongs(type.getPackageName(), pkg))
                     && (dtoPackages.stream().anyMatch(pkg -> belongs(type.getPackageName(), pkg))
                     || !type.isInterface() && !type.isEnum() && DTO_SUFFIXES.stream().anyMatch(type.getSimpleName()::endsWith))) {
-                findings.add(finding(rule, input, type.getSourceCodeLocation(), type, type.getName()));
+                CheckResult.Finding report = finding(input, type.getSourceCodeLocation(), type, type.getName());
+                try {
+                    findings.add(report.file().isEmpty() ? report : report.identifiedBy(type.getName(),
+                            rule.fingerprint(report.file(), type.getName(), ContractSignature.of(type))));
+                } catch (IOException e) {
+                    findings.add(report);
+                    return CheckResult.error(rule, findings, type.getName() + " の契約を読み取れません: " + e.getMessage());
+                }
             }
         }
         return CheckResult.completed(rule, findings);
@@ -317,7 +324,7 @@ public final class LayeredRules {
         List<CheckResult.Finding> findings = new ArrayList<>();
         for (JavaClass type : input.classes()) {
             type.getDirectDependenciesFromSelf().stream().filter(test)
-                    .map(edge -> finding(rule, input, edge.getSourceCodeLocation(), type, edge.getDescription()))
+                    .map(edge -> dependencyFinding(rule, input, edge))
                     .forEach(findings::add);
         }
         return CheckResult.completed(rule, findings);
@@ -328,8 +335,7 @@ public final class LayeredRules {
         List<CheckResult.Finding> findings = new ArrayList<>();
         result.handleViolations((Collection<Dependency> dependencies, String message) -> {
             for (Dependency dependency : dependencies) {
-                findings.add(finding(definition, input, dependency.getSourceCodeLocation(),
-                        dependency.getOriginClass(), dependency.getDescription()));
+                findings.add(dependencyFinding(definition, input, dependency));
             }
         }, new Dependency[0]);
         if (result.hasViolation() && findings.isEmpty()) {
@@ -338,14 +344,23 @@ public final class LayeredRules {
         return CheckResult.completed(definition, findings.stream().distinct().toList());
     }
 
-    private static CheckResult.Finding finding(Rule rule, CompiledSources input, SourceCodeLocation location,
-                                                JavaClass type, String target) {
+    private static CheckResult.Finding dependencyFinding(Rule rule, CompiledSources input, Dependency dependency) {
+        SourceCodeLocation location = dependency.getSourceCodeLocation();
+        String description = dependency.getDescription();
+        CheckResult.Finding report = finding(input, location, dependency.getOriginClass(), description);
+        // ArchUnitの説明には末尾にソース位置が付く。診断には残し、承認は依存元と依存先に結び付ける。
+        String suffix = " in " + location;
+        String target = description.endsWith(suffix)
+                ? description.substring(0, description.length() - suffix.length()) : description;
+        return report.file().isEmpty() ? report : report.identifiedBy(target, rule.fingerprint(report.file(), target));
+    }
+
+    private static CheckResult.Finding finding(CompiledSources input, SourceCodeLocation location, JavaClass type, String message) {
         Path relative = Path.of(type.getPackageName().replace('.', '/')).resolve(location.getSourceFileName());
         String file = input.roots().stream().map(root -> root.resolve(relative)).filter(Files::isRegularFile)
                 .map(input.base()::relativize).map(Path::toString).map(s -> s.replace('\\', '/'))
                 .findFirst().orElse("");
-        CheckResult.Finding report = new CheckResult.Finding(file, location.getLineNumber(), 0, target);
-        return file.isEmpty() ? report : report.identifiedBy(target, rule.fingerprint(file, target));
+        return new CheckResult.Finding(file, location.getLineNumber(), 0, message);
     }
 
     private LayeredRules() {}

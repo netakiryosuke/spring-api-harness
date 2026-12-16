@@ -12,7 +12,7 @@ class CheckResultTest {
     private static final CheckResult.Finding FINDING = new CheckResult.Finding("Sample.java", 1, 1, "型の省略")
             .identifiedBy("var name", RULE.fingerprint("Sample.java", "var name"));
     private static final CheckResult.Approval APPROVAL =
-            new CheckResult.Approval("accepted", "reviewer", "2026-01-15", "互換性を確認済み");
+            new CheckResult.Approval("accepted", "reviewer", "2026-01-15", "互換性を確認済み", null);
 
     @Test
     void rejectsInconsistentFindingsAndApprovals() {

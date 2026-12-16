@@ -63,7 +63,7 @@ def exercise(root):
                   file=finding["properties"]["file"], target=finding["properties"]["target"],
                   fingerprint=finding["partialFingerprints"]["harnessFinding/v1"],
                   disposition="accepted", approvedBy="Fixture reviewer", approvedAt="2026-01-15T09:30+09:00",
-                  reason="Fixture compatibility test")
+                  reason="Fixture compatibility test", approvalRef="https://example.org/pull/42#discussion_r123")
     ledger = {"exceptions": [record]}
     (repo / LEDGER).write_text(json.dumps(ledger), encoding="utf-8")
     check(repo, base, head, "FAIL", "FAIL")
@@ -71,7 +71,9 @@ def exercise(root):
     other = root / "another checkout"
     git(root, "clone", "-q", str(repo), str(other))
     waived = check(other, base, approved, "WAIVED", "WAIVED")
-    assert waived["results"][0]["suppressions"][0]["properties"]["approvedAt"] == record["approvedAt"]
+    approval = waived["results"][0]["suppressions"][0]["properties"]
+    assert approval["approvedAt"] == record["approvedAt"]
+    assert approval["approvalRef"] == record["approvalRef"]
     write_pom(other, a=2, b=1)
     mixed = commit(other, "Add B")
     check(other, base, mixed, "FAIL", "WAIVED", "FAIL")

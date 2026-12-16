@@ -1,5 +1,8 @@
 package io.github.netakiryosuke.harness.rules.sql;
 
+import io.github.netakiryosuke.harness.rules.CheckResult;
+import io.github.netakiryosuke.harness.rules.Rule;
+import io.github.netakiryosuke.harness.rules.RuleCatalog;
 import io.github.netakiryosuke.harness.rules.StaticRuleSet;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -24,6 +27,66 @@ class JavaSqlScannerTest {
                 StandardCharsets.UTF_8);
         Assertions.assertTrue(result.errors().isEmpty(), result.errors().toString());
         Assertions.assertTrue(result.statements().isEmpty());
+    }
+
+    @Test
+    void fingerprintsTheSqlCallAndDialectIndependentlyOfItsJavaLine() throws IOException {
+        String source = """
+                import org.springframework.jdbc.core.simple.JdbcClient;
+                class Queries {
+                    static final String SQL = "SELECT * FROM orders";
+                    void run(JdbcClient client) { client.sql(SQL); }
+                }
+                """;
+        CheckResult.Finding original = wildcard(source, "postgres");
+        CheckResult.Finding moved = wildcard(source.replace("client.sql", "\r\n  client.sql"), "postgres");
+        Assertions.assertNotNull(original.fingerprint());
+        Assertions.assertNotEquals(original.line(), moved.line());
+        Assertions.assertEquals(original.target(), moved.target());
+        Assertions.assertEquals(original.fingerprint(), moved.fingerprint());
+        Assertions.assertNotEquals(original.fingerprint(), wildcard(source, "mysql").fingerprint());
+        for (String changed : List.of(source.replace("orders", "products"), source.replace("run", "find"))) {
+            Assertions.assertNotEquals(original.fingerprint(), wildcard(changed, "postgres").fingerprint());
+        }
+    }
+
+    private CheckResult.Finding wildcard(String source, String dialect) throws IOException {
+        Rule rule = RuleCatalog.byId("sql.no-select-wildcard");
+        return scan(source).statements().getFirst().finding(rule, dialect, 1, "1:8 *", rule.description());
+    }
+
+    @Test
+    void bindsIdenticalSqlToEachNamedQueryAnnotation() throws IOException {
+        String source = """
+                package jakarta.persistence;
+                @interface NamedNativeQuery { String name(); String query(); Class<?> resultClass(); }
+                @interface NamedNativeQueries { NamedNativeQuery[] value(); }
+                @NamedNativeQueries({
+                    @NamedNativeQuery(name = "first", query = "SELECT * FROM orders", resultClass = String.class),
+                    @NamedNativeQuery(name = "second", query = "SELECT * FROM orders", resultClass = String.class)
+                })
+                class Queries {}
+                """;
+        List<String> original = fingerprints(source);
+        Assertions.assertEquals(2, original.size());
+        Assertions.assertNotNull(original.getFirst());
+        Assertions.assertNotNull(original.getLast());
+        Assertions.assertNotEquals(original.getFirst(), original.getLast());
+        Assertions.assertEquals(original, fingerprints("\r\n" + source.replace("\n", "\r\n")));
+        Assertions.assertEquals(List.of(original.getFirst(), original.getFirst()), fingerprints(source.replace("second", "first")));
+        for (String changed : List.of(source.replace("first", "other"), source.replaceFirst("String\\.class", "Long.class"))) {
+            List<String> updated = fingerprints(changed);
+            Assertions.assertNotEquals(original.getFirst(), updated.getFirst());
+            Assertions.assertEquals(original.getLast(), updated.getLast());
+        }
+    }
+
+    private List<String> fingerprints(String source) throws IOException {
+        Rule rule = RuleCatalog.byId("sql.no-select-wildcard");
+        JavaSqlScanner.Scan scan = scan(source);
+        Assertions.assertTrue(scan.errors().isEmpty(), scan.errors().toString());
+        return scan.statements().stream()
+                .map(statement -> statement.finding(rule, "postgres", 1, "1:8 *", rule.description()).fingerprint()).toList();
     }
 
     @Test

@@ -35,7 +35,11 @@ final class Approvals {
             .disable(MapperFeature.ALLOW_COERCION_OF_SCALARS).build();
 
     record Entry(String module, String ruleId, String file, String target, String fingerprint,
-                 String disposition, String approvedBy, String approvedAt, String reason) {}
+                 String disposition, String approvedBy, String approvedAt, String reason, String approvalRef) {
+        CheckResult.Approval approval() {
+            return new CheckResult.Approval(disposition, approvedBy, approvedAt, reason, approvalRef);
+        }
+    }
     record Ledger(List<String> nonWaivableRules, List<Entry> exceptions) {}
     record Scope(String module, Approvals approvals) {}
     private record Key(String module, String ruleId, String fingerprint) {}
@@ -105,6 +109,10 @@ final class Approvals {
             }
             Rule rule = resolveRule(e.ruleId());
             validateApprovedAt(e);
+            String reference = e.approvalRef();
+            if (reference != null && (reference.isBlank() || reference.chars().anyMatch(Character::isISOControl))) {
+                throw new IOException("approvalRefには承認を確認できる参照先を1行で指定してください: " + rule.id());
+            }
             if (!rule.waivable() || denied.contains(rule.id())) {
                 throw new IOException("申請不可の規約の承認を取り消してください: " + rule.id());
             }
@@ -165,7 +173,7 @@ final class Approvals {
             } else {
                 Entry e = entries.get(new Key(module, check.rule().id(), id));
                 CheckResult.Approval approval = e != null && e.file().equals(finding.file()) && e.target().equals(finding.target())
-                        ? new CheckResult.Approval(e.disposition(), e.approvedBy(), e.approvedAt(), e.reason()) : null;
+                        ? e.approval() : null;
                 findings.add(finding.withApproval(approval));
             }
         }

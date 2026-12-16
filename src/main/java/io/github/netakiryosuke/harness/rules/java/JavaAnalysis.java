@@ -10,7 +10,6 @@ import io.github.netakiryosuke.harness.rules.CheckResult;
 import io.github.netakiryosuke.harness.rules.Rule;
 import io.github.netakiryosuke.harness.rules.StaticRuleSet;
 
-import javax.lang.model.element.Element;
 import javax.lang.model.util.Elements;
 import javax.lang.model.util.Types;
 import javax.tools.Diagnostic;
@@ -49,19 +48,15 @@ public final class JavaAnalysis implements AutoCloseable {
             if (start < 0 || end <= start || end > source.length()) {
                 return new CheckResult.Finding(path, 0, 0, message);
             }
-            TreePath owner = TreePath.getPath(tree, node);
-            while (owner != null && owner.getLeaf().getKind() != Tree.Kind.METHOD
-                    && !(owner.getLeaf() instanceof com.sun.source.tree.ClassTree)) {
-                owner = owner.getParentPath();
-            }
-            Element element = owner == null ? null : trees.getElement(owner);
-            String scope = element == null ? path : element.getEnclosingElement() + "#" + element;
-            String subject = source.substring((int) start, (int) end).replace("\r\n", "\n");
             long line = tree.getLineMap().getLineNumber(start);
             long column = tree.getLineMap().getColumnNumber(start);
-            return new CheckResult.Finding(path, (int) line, (int) column, message)
-                    .identifiedBy(scope + " @ " + line + ":" + column,
-                            rule.fingerprint(path, scope, Long.toString(line), Long.toString(column), subject, message));
+            CheckResult.Finding finding = new CheckResult.Finding(path, (int) line, (int) column, message);
+            JavaStatement statement = JavaStatement.resolve(TreePath.getPath(tree, node), trees, source);
+            if (statement == null) {
+                return finding;
+            }
+            String subject = source.substring((int) start, (int) end).replace("\r\n", "\n");
+            return statement.identify(rule, finding, node.getKind().name(), subject, message);
         }
     }
 

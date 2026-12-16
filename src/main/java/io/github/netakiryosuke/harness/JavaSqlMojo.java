@@ -132,14 +132,12 @@ public final class JavaSqlMojo extends SqlMojo {
                 if (!enabled.contains(rule)) {
                     throw new IOException("未知のSQLFluff診断: " + diagnostic.code());
                 }
-                if (diagnostic.line() < 1 || diagnostic.column() < 1 || diagnostic.message() == null) {
-                    throw new IOException("SQLFluffの診断の位置またはメッセージが不正です");
+                if (diagnostic.line() < 1 || diagnostic.column() < 1 || diagnostic.message() == null
+                        || diagnostic.target() == null || diagnostic.target().isBlank()) {
+                    throw new IOException("SQLFluffの診断の位置・対象・メッセージが不正です");
                 }
-                int line = statement.javaLine(diagnostic.line());
-                String message = diagnostic.message() + " (SQL " + diagnostic.target() + ")";
-                String target = "SQL @ " + statement.expressionLine() + ": " + diagnostic.target();
-                findings.get(rule).add(new CheckResult.Finding(statement.file(), line, 0, message)
-                        .identifiedBy(target, rule.fingerprint(statement.file(), target, statement.sql(), sqlDialect)));
+                findings.get(rule).add(statement.finding(rule, sqlDialect, diagnostic.line(),
+                        diagnostic.target(), diagnostic.message()));
             }
         }
     }

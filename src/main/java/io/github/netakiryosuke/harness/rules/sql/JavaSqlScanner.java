@@ -6,8 +6,11 @@ import com.sun.source.util.SourcePositions;
 import com.sun.source.util.TreePath;
 import com.sun.source.util.TreePathScanner;
 import com.sun.source.util.Trees;
+import io.github.netakiryosuke.harness.rules.CheckResult;
+import io.github.netakiryosuke.harness.rules.Rule;
 import io.github.netakiryosuke.harness.rules.StaticRuleSet;
 import io.github.netakiryosuke.harness.rules.java.JavaAnalysis;
+import io.github.netakiryosuke.harness.rules.java.JavaStatement;
 
 import javax.lang.model.element.Element;
 import javax.lang.model.element.ElementKind;
@@ -48,9 +51,17 @@ public final class JavaSqlScanner extends TreePathScanner<Void, Void> {
     private static final String SPRING_NATIVE = "org.springframework.data.jpa.repository.NativeQuery";
     private static final Set<String> JPA_NATIVE = Set.of("jakarta.persistence.NamedNativeQuery", "javax.persistence.NamedNativeQuery");
 
-    public record Statement(String file, int expressionLine, boolean plainTextBlock, String sql) {
+    public record Statement(String file, int expressionLine, boolean plainTextBlock, String sql, JavaStatement source) {
         public int javaLine(int sqlLine) {
             return plainTextBlock ? expressionLine + sqlLine : expressionLine;
+        }
+
+        public CheckResult.Finding finding(Rule rule, String dialect, int sqlLine, String sqlTarget, String message) {
+            CheckResult.Finding finding = new CheckResult.Finding(file, javaLine(sqlLine), 0, message + " (SQL " + sqlTarget + ")");
+            if (source == null) {
+                return finding;
+            }
+            return source.identify(rule, finding, "SQL " + sqlTarget, sql, dialect);
         }
     }
 
@@ -227,7 +238,8 @@ public final class JavaSqlScanner extends TreePathScanner<Void, Void> {
 
     private void capture(ExpressionTree expression) {
         int line = line(expression);
-        Object value = constant(TreePath.getPath(getCurrentPath(), expression));
+        TreePath path = TreePath.getPath(getCurrentPath(), expression);
+        Object value = constant(path);
         if (!(value instanceof String text) || text.isBlank()) {
             scan.errors.add(file + ":" + line + " SQLを静的に確定できません");
             return;
@@ -238,7 +250,7 @@ public final class JavaSqlScanner extends TreePathScanner<Void, Void> {
         // エスケープや定数参照ではSQLの改行とJavaの改行が一致しないため、式の行を使う。
         boolean block = expression instanceof LiteralTree && raw.startsWith("\"\"\"")
                 && raw.indexOf("\"\"\"", 3) == raw.length() - 3 && raw.indexOf('\\') < 0;
-        scan.statements.add(new Statement(file, line, block, text));
+        scan.statements.add(new Statement(file, line, block, text, JavaStatement.resolve(path, trees, source)));
     }
 
     private Object constant(TreePath path) {
