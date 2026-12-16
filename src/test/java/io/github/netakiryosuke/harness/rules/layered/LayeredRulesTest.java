@@ -84,6 +84,23 @@ class LayeredRulesTest extends RuleSetTestSupport {
         Assertions.assertNotEquals(signature, contract(generic.replace("T amount", "private T amount")).fingerprint());
     }
 
+    @Test
+    void reorderingRecordComponentsOfTheSameTypeChangesTheContract() throws Exception {
+        String original = "record OrderCommand(String from, String to) {}";
+        String reordered = "record OrderCommand(String to, String from) {}";
+        CheckResult.Finding before = contract(original);
+        CheckResult.Finding after = contract(reordered);
+        Assertions.assertNotNull(before.fingerprint());
+        Assertions.assertNotNull(after.fingerprint());
+        Assertions.assertEquals(before.target(), after.target());
+        Assertions.assertNotEquals(before.fingerprint(), after.fingerprint());
+
+        String first = "String start() { return from; }";
+        String second = "String end() { return to; }";
+        Assertions.assertEquals(contract(original.replace("{}", "{" + first + second + "}")).fingerprint(),
+                contract(original.replace("{}", "{" + second + first + "}")).fingerprint());
+    }
+
     private CheckResult.Finding contract(String declaration) throws Exception {
         List<Path> sources = List.of(file("example/application/OrderCommand.java", "package example.application;\n" + declaration));
         compile(sources);

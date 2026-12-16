@@ -24,6 +24,8 @@
 
 同じ違反の行移動、対象の変更、同じ違反の複製をテストする。重複した指紋は `Approvals.apply` が照合対象から外す。対象が定まらないときは指紋を付けずに報告する。 [検査別の照合範囲](ci-governance.md#開発版で承認を引き継ぐ条件)
 
+ApplicationのDTO・Commandのうち、recordはコンポーネントの宣言順がコンストラクタの引数に対応する。ArchUnitのフィールド集合からは順序を取得できないため、[ContractSignature](../src/main/java/io/github/netakiryosuke/harness/rules/layered/ContractSignature.java) で対象のクラスファイルの `Record` 属性を読む。ArchUnitに同梱されたASMを使っているため、ArchUnitの更新時は同じ型のコンポーネントを入れ替えるテストで動作を確認する。
+
 ## Spring規約の追加先
 
 [SpringRules](../src/main/java/io/github/netakiryosuke/harness/rules/spring/SpringRules.java) に規約を登録する。プロキシを経由できるかは `ProxyBoundaryCheck`、DBへの書き込みにトランザクション境界があるかは `TransactionBoundaryCheck` が判定する。両者が使うオーバーライドと自己呼び出しの判定は `AdviceBoundaryCheck` に置く。

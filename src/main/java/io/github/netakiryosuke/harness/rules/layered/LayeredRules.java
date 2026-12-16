@@ -304,8 +304,13 @@ public final class LayeredRules {
                     && (dtoPackages.stream().anyMatch(pkg -> belongs(type.getPackageName(), pkg))
                     || !type.isInterface() && !type.isEnum() && DTO_SUFFIXES.stream().anyMatch(type.getSimpleName()::endsWith))) {
                 CheckResult.Finding report = finding(input, type.getSourceCodeLocation(), type, type.getName());
-                findings.add(report.file().isEmpty() ? report : report.identifiedBy(type.getName(),
-                        rule.fingerprint(report.file(), type.getName(), ContractSignature.of(type))));
+                try {
+                    findings.add(report.file().isEmpty() ? report : report.identifiedBy(type.getName(),
+                            rule.fingerprint(report.file(), type.getName(), ContractSignature.of(type))));
+                } catch (IOException e) {
+                    findings.add(report);
+                    return CheckResult.error(rule, findings, type.getName() + " の契約を読み取れません: " + e.getMessage());
+                }
             }
         }
         return CheckResult.completed(rule, findings);
