@@ -14,6 +14,42 @@ import java.util.stream.Collectors;
 
 class SpringConfigurationTest extends RuleSetTestSupport {
     @Test
+    void detectsRequiredPropertyReadsOnEnvironmentOnlyForLiteralBusinessKeys() throws Exception {
+        List<Path> sources = List.of(
+                annotation("org.springframework.context.annotation.Configuration", ""),
+                annotation("org.springframework.context.annotation.Bean", ""),
+                file("org/springframework/core/env/PropertyResolver.java", """
+                        package org.springframework.core.env;
+                        public interface PropertyResolver {
+                            String getRequiredProperty(String key);
+                            <T> T getRequiredProperty(String key, Class<T> type);
+                        }
+                        """),
+                file("org/springframework/core/env/Environment.java",
+                        "package org.springframework.core.env; public interface Environment extends PropertyResolver {}"),
+                file("example/Client.java", """
+                        package example;
+                        import org.springframework.core.env.*;
+                        import org.springframework.context.annotation.*;
+                        class Client {
+                            String read(Environment env, PropertyResolver other, String key) {
+                                env.getRequiredProperty("orders.limit", Integer.class);
+                                other.getRequiredProperty("orders.limit");
+                                env.getRequiredProperty(key);
+                                return env.getRequiredProperty("orders.url");
+                            }
+                            @Bean String url(Environment env) { return env.getRequiredProperty("orders.url"); }
+                        }
+                        @Configuration class Config {
+                            String url(Environment env) { return env.getRequiredProperty("orders.url"); }
+                        }
+                        """));
+        CheckResult result = run(SpringRules.SET, sources, Map.of()).get("spring.structured-properties");
+        Assertions.assertEquals(Status.FAIL, result.status(), result.toString());
+        Assertions.assertEquals(List.of(6, 9), result.findings().stream().map(CheckResult.Finding::line).toList());
+    }
+
+    @Test
     void typedSpringPropertiesAllowClassesAndKeepConfiguredFieldChecks() throws Exception {
         List<Path> sources = List.of(
                 annotation("org.springframework.boot.context.properties.ConfigurationProperties", """

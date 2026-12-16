@@ -48,9 +48,9 @@ public final class SpringRules {
             OrderService(@ForOrders OrderRepository repository) { /* ... */ }
             """);
     /** 設定の所在と型を明示するため、直接取得と利用側が型を指定した設定フィールドを調べる。 */
-    static final Rule PROPERTIES = new Rule(NAME, "spring.structured-properties", "javac / Spring", 2,
+    static final Rule PROPERTIES = new Rule(NAME, "spring.structured-properties", "javac / Spring", 3,
             "設定をConfigurationPropertiesで型付きに管理する",
-            "設定はConfigurationPropertiesにまとめ、利用側が指定した設定項目の型に合わせてください。",
+            "ValueやEnvironmentのgetProperty・getRequiredPropertyによる直接参照を避け、設定をConfigurationPropertiesにまとめてください。",
             new RuleExample("java",
                 "@Value(\"${orders.timeout}\")\nprivate Duration timeout;",
                 """
@@ -70,13 +70,18 @@ public final class SpringRules {
                 "spring.main.allow-circular-references=true",
                 "spring.main.allow-circular-references=false"));
     /** DB更新をユースケース単位で完了できるよう、既知の書き込みを追跡し境界の注釈を確認する。 */
-    static final Rule TRANSACTION = rule("transaction-boundary", "既知のDB書き込みを行うApplicationServiceにトランザクション境界を置く",
-            "書き込みを含むユースケースの型またはメソッドに@Transactionalを付けてください。",
-            """
-            // application層の@Service。repositoryはCrudRepositoryで、クラスに@Transactionalはない
-            public void place(Order order) { repository.save(order); }
-            """,
-            "@Transactional\npublic void place(Order order) { repository.save(order); }");
+    static final Rule TRANSACTION = new Rule(NAME, "spring.transaction-boundary", "javac / Spring", 2,
+            "既知のDB書き込みを行うApplicationServiceにトランザクション境界を置く",
+            "同期コールバックでの書き込みも含め、ユースケースの型またはメソッドに@Transactionalを付けてください。",
+            new RuleExample("java",
+                    "// application層の@Service。クラスに@Transactionalはない\n"
+                    + "public void place(List<Order> orders) { orders.stream().forEach(repository::save); }",
+                    "@Transactional\npublic void place(List<Order> orders) { orders.stream().forEach(repository::save); }"));
+    /** 更新対象がなかった場合にも成功と扱う見落としを防ぐため、更新件数の直接破棄を検出する。 */
+    static final Rule UPDATE_COUNT = rule("jdbc-update-count", "Spring JDBCの単一のデータ更新で更新件数を直接捨てない",
+            "更新件数を返すか、件数を受け取って操作の契約に合うか検証してください。",
+            "jdbcClient.sql(\"DELETE FROM orders WHERE id = ?\").param(id).update();",
+            "return jdbcClient.sql(\"DELETE FROM orders WHERE id = ?\").param(id).update();");
     /** プロキシで扱えないクラス・メソッド宣言や、同一Bean内の自己呼び出しを検出する。 */
     static final Rule PROXY = rule("proxy-boundary", "TransactionalとAsyncのプロキシを経由する",
             "別Beanから呼び出し、クラスプロキシを使う場合はクラスと対象メソッドからfinalを外してください。",
@@ -128,6 +133,11 @@ public final class SpringRules {
             "Mappingのパスを利用側の命名規約に合わせてください。",
             "// spring.pathPattern=/[a-z/-]+\n@GetMapping(\"/OrderItems\")",
             "// spring.pathPattern=/[a-z/-]+\n@GetMapping(\"/order-items\")");
+    /** 固定パスに存在しない必須の変数を要求すると、リクエストから引数を解決できない。 */
+    static final Rule PATH_VARIABLE = rule("required-path-variable", "必須のPathVariableを単一の固定Mappingに含める",
+            "クラスとメソッドを合わせたパスに変数を宣言するか、PathVariableの名前を合わせてください。",
+            "@GetMapping(\"/orders/{id}\")\nOrder get(@PathVariable(\"orderId\") long id) { return orders.get(id); }",
+            "@GetMapping(\"/orders/{id}\")\nOrder get(@PathVariable(\"id\") long id) { return orders.get(id); }");
     /** エラー応答の形式を統一するため、例外ハンドラーの場所と宣言上の戻り値を確認する。 */
     static final Rule ERRORS = rule("problem-detail", "共通のAdviceでProblemDetailによるエラー応答を組み立てる",
             "例外処理をRestControllerAdviceに集約し、ProblemDetailまたはErrorResponseを使ってください。",
@@ -146,9 +156,9 @@ public final class SpringRules {
             }
             """);
 
-    private static final List<Rule> RULES = List.of(INJECTION, LOCATOR, QUALIFIER, PROPERTIES, TRANSACTION, PROXY,
-            METHODS, DTO, SQL, VALIDATION, BODY_CONSTRAINTS, PATH, ERRORS, CIRCULAR);
-    private static final Set<Rule> HTTP_RULES = Set.of(METHODS, DTO, VALIDATION, BODY_CONSTRAINTS, PATH);
+    private static final List<Rule> RULES = List.of(INJECTION, LOCATOR, QUALIFIER, PROPERTIES, TRANSACTION, UPDATE_COUNT, PROXY,
+            METHODS, DTO, SQL, VALIDATION, BODY_CONSTRAINTS, PATH, PATH_VARIABLE, ERRORS, CIRCULAR);
+    private static final Set<Rule> HTTP_RULES = Set.of(METHODS, DTO, VALIDATION, BODY_CONSTRAINTS, PATH, PATH_VARIABLE);
     static final Key<List<String>> REST_DTOS = Key.list("spring.restDtoPackages");
     static final Key<Pattern> PATH_PATTERN = new Key<>("spring.pathPattern", Pattern::compile);
     static final Key<Pattern> VARIABLE_PATTERN = new Key<>("spring.pathVariablePattern", Pattern::compile);
@@ -167,13 +177,16 @@ public final class SpringRules {
     private static final Set<String> CONFIGURATION = Set.of("org.springframework.context.annotation.Configuration",
             "org.springframework.boot.autoconfigure.AutoConfiguration");
     private static final Set<String> VALUE = Set.of("org.springframework.beans.factory.annotation.Value");
+    private static final Set<String> PROPERTY_READS = Set.of("getProperty", "getRequiredProperty");
     private static final Set<String> CONFIG_PROPERTIES = Set.of("org.springframework.boot.context.properties.ConfigurationProperties");
     static final Set<String> CONTROLLER = Set.of("org.springframework.stereotype.Controller",
             "org.springframework.web.bind.annotation.RestController");
     private static final Set<String> ADVICE = Set.of("org.springframework.web.bind.annotation.RestControllerAdvice");
     private static final Set<String> EXCEPTION_HANDLER = Set.of("org.springframework.web.bind.annotation.ExceptionHandler");
+    static final String JDBC_CLIENT = "org.springframework.jdbc.core.simple.JdbcClient";
+    static final String STATEMENT_SPEC = JDBC_CLIENT + ".StatementSpec";
     static final Set<String> JDBC_APIS = Set.of("org.springframework.jdbc.core.JdbcOperations",
-            "org.springframework.jdbc.core.namedparam.NamedParameterJdbcOperations", "org.springframework.jdbc.core.simple.JdbcClient");
+            "org.springframework.jdbc.core.namedparam.NamedParameterJdbcOperations", JDBC_CLIENT);
     static final Set<String> ENTITY_MANAGER = Set.of("jakarta.persistence.EntityManager", "javax.persistence.EntityManager");
 
     private static Rule rule(String id, String description, String guidance, String detectionExample, String complianceExample) {
@@ -213,6 +226,9 @@ public final class SpringRules {
         }
         if (rule.equals(TRANSACTION)) {
             return (unit, findings) -> new TransactionBoundaryCheck(unit, findings).scan(unit.tree(), null);
+        }
+        if (rule.equals(UPDATE_COUNT)) {
+            return (unit, findings) -> new JdbcUpdateCountCheck(unit, findings).scan(unit.tree(), null);
         }
         if (HTTP_RULES.contains(rule)) {
             return (unit, findings) -> new HttpHandlerCheck(unit, rule, findings, controllers).scan(unit.tree(), null);
@@ -339,8 +355,8 @@ public final class SpringRules {
                     && subtype(type, "org.springframework.beans.factory.BeanFactory") && inBusinessCode()) {
                 report(node, "業務コードでBeanFactoryからBeanを検索しています");
             }
-            if (rule.equals(PROPERTIES) && methodName.equals("getProperty") && !node.getArguments().isEmpty()
-                    && node.getArguments().getFirst() instanceof LiteralTree && inBusinessCode()
+            if (rule.equals(PROPERTIES) && PROPERTY_READS.contains(methodName) && !node.getArguments().isEmpty()
+                    && node.getArguments().getFirst().getKind() == Tree.Kind.STRING_LITERAL && inBusinessCode()
                     && node.getMethodSelect() instanceof MemberSelectTree select
                     && subtype(this.type(select.getExpression()), "org.springframework.core.env.Environment")) {
                 report(node, "業務コードでEnvironmentから設定を直接取得しています");

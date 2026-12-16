@@ -16,6 +16,7 @@ import javax.lang.model.util.ElementFilter;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Pattern;
 
@@ -24,6 +25,7 @@ final class HttpHandlerCheck extends SourceScanner {
     private static final Set<String> REST = Set.of(ControllerMappings.WEB + "RestController", ControllerMappings.WEB + "ResponseBody");
     private static final Set<String> REQUEST_BODY = Set.of(ControllerMappings.WEB + "RequestBody");
     private static final String PATH_VARIABLE = ControllerMappings.WEB + "PathVariable";
+    private static final String JSPECIFY_NULLABLE = "org.jspecify.annotations.Nullable";
     private static final Set<String> PATH_VARIABLES = Set.of(PATH_VARIABLE);
     private static final Set<String> BODY_VALIDATION = Set.of("jakarta.validation.Valid", "javax.validation.Valid",
             "org.springframework.validation.annotation.Validated");
@@ -68,6 +70,8 @@ final class HttpHandlerCheck extends SourceScanner {
                 Pattern pattern = unit.inputs().settings().get(SpringRules.PATH_PATTERN);
                 controller.paths(handler).filter(path -> !path.contains("${") && !pattern.matcher(path).matches())
                         .forEach(path -> reportHttp(node, node, method, "Mappingのパスが命名形式と一致しません: " + path));
+            } else if (rule.equals(SpringRules.PATH_VARIABLE)) {
+                controller.fixedPathVariables(handler).ifPresent(names -> checkRequiredVariables(node, handler, names));
             } else if (rule.equals(SpringRules.DTO)) {
                 if (annotated(owner, REST) || handler.declarations().stream().anyMatch(declaration -> annotated(declaration, REST))
                         || subtype(handler.signature().getReturnType(), "org.springframework.http.HttpEntity")) {
@@ -113,6 +117,39 @@ final class HttpHandlerCheck extends SourceScanner {
         }
     }
 
+    private void checkRequiredVariables(Tree node, Handler handler, Set<String> names) {
+        for (int i = 0; i < handler.method().getParameters().size(); i++) {
+            AnnotationMirror annotation = handler.parameters(i).stream()
+                    .flatMap(parameter -> parameter.getAnnotationMirrors().stream())
+                    .filter(candidate -> annotationName(candidate).equals(PATH_VARIABLE)).findFirst().orElse(null);
+            if (annotation == null || SpringAnnotations.explicitValues(annotation, "required").contains(false)) {
+                continue;
+            }
+            TypeMirror type = handler.signature().getParameterTypes().get(i);
+            VariableElement parameter = handler.method().getParameters().get(i);
+            if (subtype(type, "java.util.Optional") || nullable(parameter)) {
+                continue;
+            }
+            Optional<String> explicit = explicitName(annotation);
+            if (explicit.isEmpty() && (subtype(type, "java.util.Map") || unit.trees().getPath(parameter) == null)) {
+                continue;
+            }
+            String name = explicit.orElseGet(() -> parameter.getSimpleName().toString());
+            if (!names.contains(name)) {
+                reportHttpInput(node, handler.method(), i, "必須のPathVariableがMappingのパスにありません: " + name);
+            }
+        }
+    }
+
+    private static boolean nullable(VariableElement parameter) {
+        // Springは引数の宣言注釈を単純名で、型の注釈は最上位のJSpecifyだけで判定する。
+        return parameter.getAnnotationMirrors().stream().anyMatch(annotation ->
+                annotation.getAnnotationType().asElement().getSimpleName().contentEquals("Nullable")
+                        && SpringAnnotations.runtimeVisible(annotation))
+                || !parameter.asType().getKind().isPrimitive() && parameter.asType().getAnnotationMirrors().stream()
+                        .anyMatch(annotation -> annotationName(annotation).equals(JSPECIFY_NULLABLE));
+    }
+
     private boolean invalidPathVariable(List<VariableElement> parameters) {
         return unit.inputs().settings().contains(SpringRules.VARIABLE_PATTERN) && parameters.stream()
                 .filter(parameter -> annotated(parameter, PATH_VARIABLES)).findFirst()
@@ -121,18 +158,13 @@ final class HttpHandlerCheck extends SourceScanner {
     }
 
     private static String pathVariableName(VariableElement parameter) {
-        for (AnnotationMirror annotation : parameter.getAnnotationMirrors()) {
-            if (annotationName(annotation).equals(PATH_VARIABLE)) {
-                for (String key : List.of("name", "value")) {
-                    for (Object value : SpringAnnotations.explicitValues(annotation, key)) {
-                        if (value instanceof String name && !name.isBlank()) {
-                            return name;
-                        }
-                    }
-                }
-            }
-        }
-        return parameter.getSimpleName().toString();
+        return parameter.getAnnotationMirrors().stream().filter(annotation -> annotationName(annotation).equals(PATH_VARIABLE))
+                .findFirst().flatMap(HttpHandlerCheck::explicitName).orElseGet(() -> parameter.getSimpleName().toString());
+    }
+
+    private static Optional<String> explicitName(AnnotationMirror annotation) {
+        return List.of("name", "value").stream().flatMap(key -> SpringAnnotations.explicitValues(annotation, key).stream())
+                .filter(String.class::isInstance).map(String.class::cast).filter(name -> !name.isBlank()).findFirst();
     }
 
     private boolean constrained(TypeElement type, Set<TypeElement> visited) {

@@ -15,6 +15,54 @@ import java.util.Set;
 
 class JavaQualityRulesTest extends RuleSetTestSupport {
     @Test
+    void followsExceptionConstructorsButNotMessageOrDataArguments() throws Exception {
+        Path source = file("Errors.java", """
+                class Errors {
+                    record Message(Throwable error) {}
+                    static class Failure extends RuntimeException { Failure(Message message) {} }
+                    void translate(int n) {
+                        try { throw new IllegalArgumentException(); }
+                        catch (RuntimeException original) {
+                            if (n == 1) throw new RuntimeException(original);
+                            if (n == 2) throw new RuntimeException("outer", new IllegalStateException("inner", original));
+                            if (n == 3) throw new RuntimeException((Throwable) (original));
+                            if (n == 4) throw new RuntimeException(new IllegalStateException(original.getMessage()));
+                            if (n == 5) throw new Failure(new Message(original));
+                            throw new RuntimeException(new IllegalArgumentException("other"));
+                        }
+                    }
+                }
+                """);
+        CheckResult result = run(JavaQualityRules.SET, List.of(source), Map.of()).get("java.exception-cause");
+        Assertions.assertEquals(Status.FAIL, result.status(), result.toString());
+        Assertions.assertEquals(List.of(10, 11, 12), result.findings().stream().map(CheckResult.Finding::line).toList());
+    }
+
+    @Test
+    void checksTheSelectedConstructorParameterForDirectAndNestedCauses() throws Exception {
+        Path source = file("Errors.java", """
+                class Errors {
+                    static class Failure extends RuntimeException {
+                        Failure(Object data) {}
+                        Failure(IllegalArgumentException cause) { super(cause); }
+                    }
+                    void translate(int n) {
+                        try { throw new IllegalArgumentException(); }
+                        catch (IllegalArgumentException original) {
+                            if (n == 1) throw new Failure(original);
+                            if (n == 2) throw new Failure((Object) original);
+                            if (n == 3) throw new Failure(new RuntimeException(original));
+                            throw new RuntimeException(new javax.management.BadAttributeValueExpException(original));
+                        }
+                    }
+                }
+                """);
+        CheckResult result = run(JavaQualityRules.SET, List.of(source), Map.of()).get("java.exception-cause");
+        Assertions.assertEquals(List.of(10, 11, 12), result.findings().stream().map(CheckResult.Finding::line).toList(),
+                result.toString());
+    }
+
+    @Test
     void javaQualityDistinguishesTypedCallsAndReportsIndividualViolations() throws Exception {
         Path source = file("example/Client.java", """
                 package example;

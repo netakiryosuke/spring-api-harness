@@ -47,11 +47,13 @@
 | [`spring.constructor-injection`](#springconstructor-injection) | `spring` | 本番Beanはコンストラクタで依存を受け取る | `disabledRules` | 可 |
 | [`spring.controller-no-sql`](#springcontroller-no-sql) | `spring` | ControllerからSQLを直接実行しない | `disabledRules` | 可 |
 | [`spring.http-method-name`](#springhttp-method-name) | `spring` | HTTP Mappingに対応するメソッド名を使う | `disabledRules` | 可 |
+| [`spring.jdbc-update-count`](#springjdbc-update-count) | `spring` | Spring JDBCの単一のデータ更新で更新件数を直接捨てない | `disabledRules` | 可 |
 | [`spring.no-circular-references`](#springno-circular-references) | `spring` | アプリケーション設定で循環参照を許可しない | `disabledRules` | 可 |
 | [`spring.no-service-locator`](#springno-service-locator) | `spring` | 業務コードでBeanを直接生成・検索しない | `disabledRules` | 可 |
 | [`spring.problem-detail`](#springproblem-detail) | `spring` | 共通のAdviceでProblemDetailによるエラー応答を組み立てる | `disabledRules` | 可 |
 | [`spring.proxy-boundary`](#springproxy-boundary) | `spring` | TransactionalとAsyncのプロキシを経由する | `disabledRules` | 可 |
 | [`spring.request-body-constraints`](#springrequest-body-constraints) | `spring` | RequestBodyのオブジェクトにBean Validation制約を定義する | `disabledRules` | 可 |
+| [`spring.required-path-variable`](#springrequired-path-variable) | `spring` | 必須のPathVariableを単一の固定Mappingに含める | `disabledRules` | 可 |
 | [`spring.rest-domain-contract`](#springrest-domain-contract) | `spring` | RESTのリクエストボディ・レスポンスに専用DTOを作らない | `disabledRules` | 可 |
 | [`spring.rest-input`](#springrest-input) | `spring` | RESTボディのBean Validationと選択したパス変数の形式を使う | `disabledRules` | 可 |
 | [`spring.rest-path`](#springrest-path) | `spring` | APIパスを設定した命名形式にする | `disabledRules` | 可 |
@@ -68,6 +70,7 @@
 | [`sqlfluff.RF02`](#sqlfluffrf02) | `sql` | 複数表を参照するクエリの列を修飾する | `disabledRules` / `resourceRules` | 可 |
 | [`testing.data-jdbc-sql`](#testingdata-jdbc-sql) | `testing` | DataJdbcTestの@Sqlはモジュールのリソースを参照し、DDLはリソースに置く | `disabledRules` | 可 |
 | [`testing.given-when-then`](#testinggiven-when-then) | `testing` | JUnitテストにGiven・When・Thenの構造コメントを置く | `disabledRules` | 可 |
+| [`testing.no-discarded-assert-that`](#testingno-discarded-assert-that) | `testing` | AssertJのassertThatで作った検証オブジェクトを単独の文で捨てない | `disabledRules` | 可 |
 | [`testing.no-inject-mocks`](#testingno-inject-mocks) | `testing` | テストでMockitoの@InjectMocksを使用しない | `disabledRules` | 可 |
 | [`testing.use-assertj`](#testinguse-assertj) | `testing` | テストの値や例外の検証にAssertJを使う | `disabledRules` | 可 |
 | [`testing.use-mockmvc-tester`](#testinguse-mockmvc-tester) | `testing` | MVCテストでMockMvc.performの代わりにMockMvcTesterを使う | `disabledRules` | 可 |
@@ -76,25 +79,23 @@
 
 業務コードでClockを経由する。
 
-Clockを注入し、now(clock)またはclock.instant()を使用してください。
+Clockを注入し、now(clock)またはclock.instant()を使用してください。メソッド参照でもClockを経由してください。
 
 **検出例**
 
 ```java
-// Applicationの処理
-Instant placedAt = Instant.now();
+Supplier<Instant> now = Instant::now;
 ```
 
 **準拠例**
 
 ```java
-// コンストラクタから受け取った clock を使う
-Instant placedAt = Instant.now(clock);
+Supplier<Instant> now = clock::instant;
 ```
 
 - 規約セット `ddd`
 - 検証ツール javac
-- 規約版 1
+- 規約版 2
 - 規約単位の選択 `disabledRules`
 - 例外申請 可
 
@@ -529,7 +530,7 @@ String name = "Ada";
 
 直接取得したI/Oリソースを解放する。
 
-try-with-resourcesでリソースを閉じるか、呼び出し側へ所有権を返してください。
+早期returnでも解放できるようにtry-with-resourcesを使うか、呼び出し側へ所有権を返してください。
 
 **検出例**
 
@@ -547,7 +548,7 @@ try (BufferedReader reader = Files.newBufferedReader(path)) {
 
 - 規約セット `java-quality`
 - 検証ツール javac
-- 規約版 1
+- 規約版 2
 - 規約単位の選択 `disabledRules`
 - 例外申請 可
 
@@ -579,7 +580,7 @@ List<Order> findAll() { return List.of(); }
 
 変換前の例外を原因として保持する。
 
-新しい例外にメッセージと元の例外を渡してください。
+捕捉した例外を直接、または原因を保持した別の例外を経由してコンストラクタに渡してください。
 
 **検出例**
 
@@ -599,7 +600,7 @@ catch (IOException e) {
 
 - 規約セット `java-quality`
 - 検証ツール javac
-- 規約版 1
+- 規約版 2
 - 規約単位の選択 `disabledRules`
 - 例外申請 可
 
@@ -1124,6 +1125,30 @@ List<Order> get() { return listOrders.get(); }
 - 規約単位の選択 `disabledRules`
 - 例外申請 可
 
+## spring.jdbc-update-count
+
+Spring JDBCの単一のデータ更新で更新件数を直接捨てない。
+
+更新件数を返すか、件数を受け取って操作の契約に合うか検証してください。
+
+**検出例**
+
+```java
+jdbcClient.sql("DELETE FROM orders WHERE id = ?").param(id).update();
+```
+
+**準拠例**
+
+```java
+return jdbcClient.sql("DELETE FROM orders WHERE id = ?").param(id).update();
+```
+
+- 規約セット `spring`
+- 検証ツール javac / Spring
+- 規約版 1
+- 規約単位の選択 `disabledRules`
+- 例外申請 可
+
 ## spring.no-circular-references
 
 アプリケーション設定で循環参照を許可しない。
@@ -1259,6 +1284,32 @@ record Order(@NotBlank String name) {}
 - 規約単位の選択 `disabledRules`
 - 例外申請 可
 
+## spring.required-path-variable
+
+必須のPathVariableを単一の固定Mappingに含める。
+
+クラスとメソッドを合わせたパスに変数を宣言するか、PathVariableの名前を合わせてください。
+
+**検出例**
+
+```java
+@GetMapping("/orders/{id}")
+Order get(@PathVariable("orderId") long id) { return orders.get(id); }
+```
+
+**準拠例**
+
+```java
+@GetMapping("/orders/{id}")
+Order get(@PathVariable("id") long id) { return orders.get(id); }
+```
+
+- 規約セット `spring`
+- 検証ツール javac / Spring
+- 規約版 1
+- 規約単位の選択 `disabledRules`
+- 例外申請 可
+
 ## spring.rest-domain-contract
 
 RESTのリクエストボディ・レスポンスに専用DTOを作らない。
@@ -1343,7 +1394,7 @@ Mappingのパスを利用側の命名規約に合わせてください。
 
 設定をConfigurationPropertiesで型付きに管理する。
 
-設定はConfigurationPropertiesにまとめ、利用側が指定した設定項目の型に合わせてください。
+ValueやEnvironmentのgetProperty・getRequiredPropertyによる直接参照を避け、設定をConfigurationPropertiesにまとめてください。
 
 **検出例**
 
@@ -1366,7 +1417,7 @@ class OrderProperties {
 
 - 規約セット `spring`
 - 検証ツール javac / Spring
-- 規約版 2
+- 規約版 3
 - 規約単位の選択 `disabledRules`
 - 例外申請 可
 
@@ -1374,25 +1425,25 @@ class OrderProperties {
 
 既知のDB書き込みを行うApplicationServiceにトランザクション境界を置く。
 
-書き込みを含むユースケースの型またはメソッドに@Transactionalを付けてください。
+同期コールバックでの書き込みも含め、ユースケースの型またはメソッドに@Transactionalを付けてください。
 
 **検出例**
 
 ```java
-// application層の@Service。repositoryはCrudRepositoryで、クラスに@Transactionalはない
-public void place(Order order) { repository.save(order); }
+// application層の@Service。クラスに@Transactionalはない
+public void place(List<Order> orders) { orders.stream().forEach(repository::save); }
 ```
 
 **準拠例**
 
 ```java
 @Transactional
-public void place(Order order) { repository.save(order); }
+public void place(List<Order> orders) { orders.stream().forEach(repository::save); }
 ```
 
 - 規約セット `spring`
 - 検証ツール javac / Spring
-- 規約版 1
+- 規約版 2
 - 規約単位の選択 `disabledRules`
 - 例外申請 可
 
@@ -1682,6 +1733,30 @@ void looksUpOrder() {
     // Then
     Assertions.assertThat(actual.id()).isEqualTo(id);
 }
+```
+
+- 規約セット `testing`
+- 検証ツール javac
+- 規約版 1
+- 規約単位の選択 `disabledRules`
+- 例外申請 可
+
+## testing.no-discarded-assert-that
+
+AssertJのassertThatで作った検証オブジェクトを単独の文で捨てない。
+
+isEqualToなどの検証を続けるか、検証オブジェクトをヘルパーに渡してください。
+
+**検出例**
+
+```java
+Assertions.assertThat(actual);
+```
+
+**準拠例**
+
+```java
+Assertions.assertThat(actual).isEqualTo(expected);
 ```
 
 - 規約セット `testing`

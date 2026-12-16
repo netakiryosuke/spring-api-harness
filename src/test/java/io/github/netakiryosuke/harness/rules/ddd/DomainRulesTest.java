@@ -12,6 +12,31 @@ import java.util.Map;
 
 class DomainRulesTest extends RuleSetTestSupport {
     @Test
+    void checksTheResolvedOverloadOfNowInBusinessMethodReferences() throws Exception {
+        List<Path> sources = List.of(
+                file("example/application/Time.java", """
+                        package example.application;
+                        import java.time.*;
+                        import java.util.function.*;
+                        class Time {
+                            Supplier<Instant> current = Instant::now;
+                            Function<ZoneId, LocalDate> zoned = LocalDate::now;
+                            Function<Clock, LocalDate> fixed = LocalDate::now;
+                            Supplier<Instant> custom = Time::now;
+                            static Instant now() { return Instant.EPOCH; }
+                            Supplier<Instant> using(Clock clock) { return clock::instant; }
+                        }
+                        """),
+                file("example/infrastructure/Timer.java", """
+                        package example.infrastructure;
+                        class Timer { java.util.function.Supplier<java.time.Instant> now = java.time.Instant::now; }
+                        """));
+        CheckResult result = run(DomainRules.SET, sources, Map.of()).get("ddd.clock");
+        Assertions.assertEquals(Status.FAIL, result.status(), result.toString());
+        Assertions.assertEquals(List.of(5, 6), result.findings().stream().map(CheckResult.Finding::line).toList());
+    }
+
+    @Test
     void invalidStorageIsReportedOnlyByTheEnumRule() throws Exception {
         Path source = file("example/Order.java", "package example; class Order {}");
         Map<String, CheckResult> runs = run(DomainRules.SET, List.of(source),
