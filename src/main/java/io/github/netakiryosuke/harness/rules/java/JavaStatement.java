@@ -1,5 +1,6 @@
 package io.github.netakiryosuke.harness.rules.java;
 
+import com.sun.source.tree.AnnotationTree;
 import com.sun.source.tree.BlockTree;
 import com.sun.source.tree.ClassTree;
 import com.sun.source.tree.CompilationUnitTree;
@@ -34,16 +35,7 @@ public record JavaStatement(String scope, String text, int offset) {
 
     static JavaStatement containing(TreePath path, SourcePositions positions, CharSequence source, String scope) {
         CompilationUnitTree unit = path.getCompilationUnit();
-        Tree anchor = path.getLeaf();
-        for (TreePath cursor = path; cursor.getParentPath() != null; cursor = cursor.getParentPath()) {
-            Tree leaf = cursor.getLeaf();
-            TreePath parent = cursor.getParentPath();
-            if (parent.getLeaf() instanceof BlockTree && parent.getParentPath().getLeaf() instanceof MethodTree
-                    || parent.getLeaf() instanceof ClassTree && (leaf instanceof VariableTree || leaf instanceof BlockTree)
-                    || parent.getLeaf() instanceof MethodTree && leaf instanceof VariableTree) {
-                anchor = leaf;
-            }
-        }
+        Tree anchor = anchor(path);
         long from = positions.getStartPosition(unit, anchor);
         long to = positions.getEndPosition(unit, anchor);
         long start = positions.getStartPosition(unit, path.getLeaf());
@@ -53,6 +45,24 @@ public record JavaStatement(String scope, String text, int offset) {
         String text = source.subSequence((int) from, (int) to).toString().replace("\r\n", "\n");
         int offset = source.subSequence((int) from, (int) start).toString().replace("\r\n", "\n").length();
         return new JavaStatement(scope, text, offset);
+    }
+
+    private static Tree anchor(TreePath path) {
+        Tree anchor = null;
+        for (TreePath cursor = path; cursor.getParentPath() != null; cursor = cursor.getParentPath()) {
+            Tree leaf = cursor.getLeaf();
+            TreePath parent = cursor.getParentPath();
+            if (parent.getLeaf() instanceof BlockTree && parent.getParentPath().getLeaf() instanceof MethodTree
+                    || parent.getLeaf() instanceof ClassTree && (leaf instanceof VariableTree || leaf instanceof BlockTree)
+                    || parent.getLeaf() instanceof MethodTree method
+                    && (leaf instanceof VariableTree || leaf == method.getReturnType())) {
+                anchor = leaf;
+            } else if (anchor == null && leaf instanceof AnnotationTree) {
+                // コンテナ注釈に並んだ別のクエリの変更は、この一件の承認に影響させない。
+                anchor = leaf;
+            }
+        }
+        return anchor == null ? path.getLeaf() : anchor;
     }
 
     public CheckResult.Finding identify(Rule rule, CheckResult.Finding finding, String kind, String subject, String detail) {

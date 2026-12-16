@@ -149,6 +149,21 @@ class ApprovalsTest {
     }
 
     @Test
+    void distinguishesRepeatedReferencesWithinAMethodReturnType() throws Exception {
+        String source = "interface Client { java.util.List<java.util.List<String>> find(); }";
+        CheckResult first = qualifiedTypes(source);
+        Assertions.assertEquals(2, first.findings().size());
+        Approvals store = approvals(first.rule(), first.findings().getLast());
+        CheckResult moved = store.apply(PROJECT, qualifiedTypes("\r\n" + source));
+        Assertions.assertNull(moved.findings().getFirst().approval());
+        Assertions.assertNotNull(moved.findings().getLast().approval());
+
+        CheckResult changed = store.apply(PROJECT, qualifiedTypes(source.replace("String", "Integer")));
+        Assertions.assertEquals(2, changed.findings().size());
+        Assertions.assertTrue(changed.findings().stream().allMatch(finding -> finding.approval() == null));
+    }
+
+    @Test
     void cannotApproveOneOfTwoIdenticalStaticImportsByOrder() throws Exception {
         String member = "import static java.lang.Math.PI;\n";
         CheckResult first = javaCheck(member + "class Client {}", JavaRules.SET, "java.no-static-import");

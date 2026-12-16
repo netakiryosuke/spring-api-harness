@@ -56,6 +56,40 @@ class JavaSqlScannerTest {
     }
 
     @Test
+    void bindsIdenticalSqlToEachNamedQueryAnnotation() throws IOException {
+        String source = """
+                package jakarta.persistence;
+                @interface NamedNativeQuery { String name(); String query(); Class<?> resultClass(); }
+                @interface NamedNativeQueries { NamedNativeQuery[] value(); }
+                @NamedNativeQueries({
+                    @NamedNativeQuery(name = "first", query = "SELECT * FROM orders", resultClass = String.class),
+                    @NamedNativeQuery(name = "second", query = "SELECT * FROM orders", resultClass = String.class)
+                })
+                class Queries {}
+                """;
+        List<String> original = fingerprints(source);
+        Assertions.assertEquals(2, original.size());
+        Assertions.assertNotNull(original.getFirst());
+        Assertions.assertNotNull(original.getLast());
+        Assertions.assertNotEquals(original.getFirst(), original.getLast());
+        Assertions.assertEquals(original, fingerprints("\r\n" + source.replace("\n", "\r\n")));
+        Assertions.assertEquals(List.of(original.getFirst(), original.getFirst()), fingerprints(source.replace("second", "first")));
+        for (String changed : List.of(source.replace("first", "other"), source.replaceFirst("String\\.class", "Long.class"))) {
+            List<String> updated = fingerprints(changed);
+            Assertions.assertNotEquals(original.getFirst(), updated.getFirst());
+            Assertions.assertEquals(original.getLast(), updated.getLast());
+        }
+    }
+
+    private List<String> fingerprints(String source) throws IOException {
+        Rule rule = RuleCatalog.byId("sql.no-select-wildcard");
+        JavaSqlScanner.Scan scan = scan(source);
+        Assertions.assertTrue(scan.errors().isEmpty(), scan.errors().toString());
+        return scan.statements().stream()
+                .map(statement -> statement.finding(rule, "postgres", 1, "1:8 *", rule.description()).fingerprint()).toList();
+    }
+
+    @Test
     void foldsAdditiveSqlConstantsWithJavaNumericPromotion() throws IOException {
         JavaSqlScanner.Scan result = scan("""
                 import org.springframework.jdbc.core.simple.JdbcClient;
